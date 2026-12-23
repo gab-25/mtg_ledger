@@ -28,3 +28,5 @@ docs/superpowers/
 reference/
 spikes/
 .superpowers/
+ui/node_modules/
+ui/dist/
