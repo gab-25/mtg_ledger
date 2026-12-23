@@ -140,7 +140,7 @@ async fn bulk_file(
     client: &reqwest::Client,
     sources: &Sources,
     cache_dir: &Path,
-    progress: &dyn Fn(u64, Option<u64>),
+    progress: &(dyn Fn(u64, Option<u64>) + Sync),
 ) -> Result<(PathBuf, String)> {
     let index_url = sources.scryfall_api.join("bulk-data").map_err(source_err)?;
     let index: BulkList = api_get(client, index_url).await?;
@@ -195,7 +195,7 @@ async fn download(
     client: &reqwest::Client,
     url: &str,
     tmp: &Path,
-    progress: &dyn Fn(u64, Option<u64>),
+    progress: &(dyn Fn(u64, Option<u64>) + Sync),
 ) -> Result<()> {
     let response = client
         .get(url)
@@ -301,7 +301,7 @@ pub async fn fetch(
     client: &reqwest::Client,
     sources: &Sources,
     cache_dir: &Path,
-    progress: &dyn Fn(u64, Option<u64>),
+    progress: &(dyn Fn(u64, Option<u64>) + Sync),
 ) -> Result<ScryfallData> {
     let sets_url = sources.scryfall_api.join("sets").map_err(source_err)?;
     let list: SetsList = api_get(client, sets_url).await?;
