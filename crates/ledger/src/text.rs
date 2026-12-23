@@ -32,7 +32,10 @@ fn split_alnum(s: &str) -> impl Iterator<Item = String> + '_ {
 
 /// Lower case, no accents, no apostrophes, every other run of non-alphanumerics one space, trimmed.
 pub fn search_text(s: &str) -> String {
-    let folded: String = fold(s).chars().filter(|c| !matches!(c, '\'' | '’')).collect();
+    let folded: String = fold(s)
+        .chars()
+        .filter(|c| !matches!(c, '\'' | '’'))
+        .collect();
     split_alnum(&folded).collect::<Vec<_>>().join(" ")
 }
 
@@ -61,7 +64,10 @@ pub fn number_key(s: &str) -> String {
 
 /// ASCII lower case letters and digits only: "Kai’Sa, Evolutionary" -> "kaisaevolutionary".
 pub fn norm(s: &str) -> String {
-    fold(s).chars().filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit()).collect()
+    fold(s)
+        .chars()
+        .filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        .collect()
 }
 
 /// Lower case ASCII words of a name: "Fire // Ice" -> ["fire", "ice"].

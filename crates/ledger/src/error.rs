@@ -4,6 +4,8 @@ pub enum Error {
     Db(#[from] rusqlite::Error),
     #[error("migration error: {0}")]
     Migration(#[from] rusqlite_migration::Error),
+    #[error("{0}")]
+    Source(String),
     #[error("database lock poisoned")]
     Poisoned,
 }

@@ -1,0 +1,4 @@
+{"object":"list","has_more":false,"data":[
+{"object":"bulk_data","type":"oracle_cards","updated_at":"2026-11-26T22:06:24.338+00:00","jsonl_download_uri":"__BASE__/oracle_cards.jsonl.gz"},
+{"object":"bulk_data","type":"default_cards","updated_at":"2026-11-26T22:06:24.338+00:00","jsonl_download_uri":"__BASE__/default-cards.jsonl.gz"}
+]}

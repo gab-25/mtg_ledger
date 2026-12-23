@@ -1,0 +1,8 @@
+{"object":"list","has_more":false,"data":[
+{"code":"lea","name":"Limited Edition Alpha","released_at":"1993-08-05","digital":false},
+{"code":"tlea","name":"Alpha Tokens","released_at":"1993-08-05","digital":false},
+{"code":"ylea","name":"Alchemy: Alpha","released_at":"2022-01-01","digital":true},
+{"code":"sld","name":"Secret Lair Drop","digital":false},
+{"code":"mrg","name":"Merge Test","released_at":"2000-01-01","digital":false},
+{"code":"ice","name":"Ice Age","released_at":"1995-06-03","digital":false}
+]}
