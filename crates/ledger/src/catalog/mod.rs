@@ -1,6 +1,8 @@
 //! Catalog sources and the types they produce.
 
+pub mod cardtrader;
 pub mod http;
+pub mod matcher;
 pub mod scryfall;
 
 use chrono::NaiveDate;
