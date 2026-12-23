@@ -7,3 +7,4 @@ edition = "2021"
 rusqlite = { version = "0.37", features = ["bundled"] }
 rusqlite_migration = "2"
 thiserror = "2"
+unicode-normalization = "0.1"
