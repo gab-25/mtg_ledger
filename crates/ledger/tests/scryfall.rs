@@ -322,3 +322,35 @@ async fn interrupted_download_leaves_no_bulk_file() {
         .collect();
     assert!(left.is_empty(), "left: {left:?}");
 }
+
+#[tokio::test]
+async fn stalled_download_times_out_and_leaves_no_bulk_file() {
+    // A raw server that sends a few bytes and then holds the connection open without closing it.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        loop {
+            let Ok((mut sock, _)) = listener.accept().await else {
+                return;
+            };
+            let mut buf = [0u8; 4096];
+            let _ = sock.read(&mut buf).await;
+            let _ = sock
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/gzip\r\nContent-Length: 1000000\r\n\r\npartial-body")
+                .await;
+            held.push(sock);
+        }
+    });
+    let server = MockServer::start().await;
+    mount_api(&server, index_for(&base, "2026-11-26T22:06:24.338+00:00")).await;
+    let cache = tempfile::tempdir().unwrap();
+    let client = http::client_with(std::time::Duration::from_secs(1));
+    let result = scryfall::fetch(&client, &sources(&server), cache.path(), &|_, _| {}).await;
+    let err = result.unwrap_err();
+    assert!(err.to_string().starts_with("Scryfall:"), "{err}");
+    let left: Vec<_> = std::fs::read_dir(cache.path().join("scryfall"))
+        .unwrap()
+        .collect();
+    assert!(left.is_empty(), "left: {left:?}");
+}
