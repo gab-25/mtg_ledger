@@ -90,11 +90,11 @@ fn run(
 
     // Sets some row uses; a used set the list lacks is created with its code as name.
     let used: HashSet<&str> = rows.iter().map(|r| r.set_code.as_str()).collect();
-    let mut expansions: BTreeMap<&str, (String, Option<String>)> = BTreeMap::new();
+    let mut expansions: BTreeMap<&str, (String, Option<String>, bool)> = BTreeMap::new();
     for s in sets.iter().filter(|s| used.contains(s.code.as_str())) {
         expansions.insert(
             &s.code,
-            (s.name.clone(), s.released_at.map(|d| d.to_string())),
+            (s.name.clone(), s.released_at.map(|d| d.to_string()), false),
         );
     }
     for code in &used {
@@ -102,7 +102,7 @@ fn run(
             report.warnings.push(format!(
                 "set {code} is not in the set list: named after its code"
             ));
-            expansions.insert(code, ((*code).to_owned(), None));
+            expansions.insert(code, ((*code).to_owned(), None, true));
         }
     }
 
@@ -116,10 +116,18 @@ fn run(
 
     let cardtrader = merge_cardtrader(conn, &rows, links, &mut report)?;
 
-    for (code, (name, released)) in &expansions {
+    for (code, (name, released, synthesized)) in &expansions {
+        // A set made up for lack of a list entry never overwrites what the db already knows of it.
+        let on_conflict = if *synthesized {
+            "DO NOTHING"
+        } else {
+            "DO UPDATE SET name = excluded.name, released_at = excluded.released_at"
+        };
         conn.execute(
-            "INSERT INTO expansion(code, name, released_at) VALUES (?1, ?2, ?3) \
-             ON CONFLICT(code) DO UPDATE SET name = excluded.name, released_at = excluded.released_at",
+            &format!(
+                "INSERT INTO expansion(code, name, released_at) VALUES (?1, ?2, ?3) \
+                 ON CONFLICT(code) {on_conflict}"
+            ),
             params![code, name, released],
         )?;
     }

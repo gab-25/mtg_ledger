@@ -388,3 +388,38 @@ fn failure_mid_import_rolls_back() {
         0
     );
 }
+
+#[test]
+fn set_missing_from_list_keeps_existing_name_and_date() {
+    let db = Db::open_in_memory().unwrap();
+    import(
+        &db,
+        &[set("a", Some((2020, 1, 1)))],
+        &[row("a", "1", "X")],
+        &MatchResult::default(),
+        today(),
+    )
+    .unwrap();
+    let report = import(
+        &db,
+        &[],
+        &[row("a", "1", "X")],
+        &MatchResult::default(),
+        today(),
+    )
+    .unwrap();
+    assert_eq!(report.warnings.len(), 1);
+    let (name, released): (String, Option<String>) = db
+        .with(|c| {
+            Ok(c.query_row(
+                "SELECT name, released_at FROM expansion WHERE code = 'a'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(
+        (name.as_str(), released.as_deref()),
+        ("Set a", Some("2020-01-01"))
+    );
+}
