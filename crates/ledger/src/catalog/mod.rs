@@ -2,6 +2,7 @@
 
 pub mod cardtrader;
 pub mod http;
+pub mod import;
 pub mod matcher;
 pub mod scryfall;
 
