@@ -25,3 +25,6 @@ rustc-ice-*.txt
 
 # Superpowers documents (not versioned)
 docs/superpowers/
+reference/
+spikes/
+.superpowers/
