@@ -110,7 +110,11 @@ async fn first_request_downloads_then_serves_from_disk() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/cards/x.jpg"))
-        .respond_with(ResponseTemplate::new(200).set_body_bytes(JPEG))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_bytes(JPEG)
+                .insert_header("content-type", "image/jpeg"),
+        )
         .expect(1)
         .mount(&server)
         .await;
@@ -133,7 +137,11 @@ async fn first_request_downloads_then_serves_from_disk() {
 async fn png_urls_are_served_as_png() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![0x89, b'P', b'N', b'G']))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_bytes(vec![0x89, b'P', b'N', b'G'])
+                .insert_header("content-type", "image/png"),
+        )
         .mount(&server)
         .await;
     let h = harness().await;
@@ -193,7 +201,11 @@ async fn non_http_urls_are_never_fetched() {
 async fn ids_with_non_ascii_characters_are_decoded() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .respond_with(ResponseTemplate::new(200).set_body_bytes(JPEG))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_bytes(JPEG)
+                .insert_header("content-type", "image/jpeg"),
+        )
         .mount(&server)
         .await;
     let h = harness().await;
@@ -222,4 +234,56 @@ async fn images_need_the_session() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn non_image_content_type_is_not_cached() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_bytes("<html>captive portal</html>")
+                .insert_header("content-type", "text/html"),
+        )
+        .mount(&server)
+        .await;
+    let h = harness().await;
+    h.set_url("mtg:dmu:107", &format!("{}/x.jpg", server.uri()));
+    let (status, _, _) = h.get("/api/images/mtg:dmu:107/normal").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(h.cached_files(), 0);
+}
+
+#[tokio::test]
+async fn concurrent_downloads_of_one_url_leave_intact_bytes() {
+    let body: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_bytes(body.clone())
+                .insert_header("content-type", "image/jpeg"),
+        )
+        .mount(&server)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let cache = ImageCache::new(dir.path().join("images"), http::client());
+    let url = format!("{}/big.jpg", server.uri());
+    let tasks: Vec<_> = (0..12)
+        .map(|_| {
+            let (cache, url) = (cache.clone(), url.clone());
+            tokio::spawn(async move { cache.get(&url).await.unwrap().unwrap().0 })
+        })
+        .collect();
+    for t in tasks {
+        assert_eq!(t.await.unwrap().as_ref(), body.as_slice());
+    }
+    let (again, _) = cache.get(&url).await.unwrap().unwrap();
+    assert_eq!(again.as_ref(), body.as_slice());
+    let files: Vec<_> = std::fs::read_dir(dir.path().join("images"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(files.len(), 1, "{files:?}");
+    assert!(!files[0].ends_with(".part"));
 }

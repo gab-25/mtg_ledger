@@ -1,6 +1,7 @@
 //! On-disk cache of the card images, filled from the Scryfall URLs on first view.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use bytes::Bytes;
@@ -10,6 +11,9 @@ use tokio::sync::Semaphore;
 use crate::{Error, Result};
 
 const MAX_CONCURRENT_DOWNLOADS: usize = 4;
+
+/// Makes the temporary file name of every download unique within the process.
+static DOWNLOADS: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone)]
 pub struct ImageCache {
@@ -75,14 +79,32 @@ impl ImageCache {
         if !res.status().is_success() {
             return Ok(None);
         }
+        let is_image = res
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.trim().to_ascii_lowercase().starts_with("image/"));
+        if !is_image {
+            return Ok(None);
+        }
         let Ok(body) = res.bytes().await else {
             return Ok(None);
         };
 
         tokio::fs::create_dir_all(&self.dir).await.map_err(io)?;
-        let part = self.dir.join(format!("{name}.{ext}.part"));
-        tokio::fs::write(&part, &body).await.map_err(io)?;
-        tokio::fs::rename(&part, &path).await.map_err(io)?;
+        let part = self.dir.join(format!(
+            "{name}.{ext}.{}-{}.part",
+            std::process::id(),
+            DOWNLOADS.fetch_add(1, Ordering::Relaxed)
+        ));
+        let stored = match tokio::fs::write(&part, &body).await {
+            Ok(()) => tokio::fs::rename(&part, &path).await,
+            Err(e) => Err(e),
+        };
+        if let Err(e) = stored {
+            let _ = tokio::fs::remove_file(&part).await;
+            return Err(io(e));
+        }
         Ok(Some((body, content_type)))
     }
 }
