@@ -1,6 +1,7 @@
 use std::error::Error;
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use ledger::api::{auth::LaunchTicket, serve, AppState};
@@ -99,6 +100,7 @@ fn main() {
             // Closing the app interrupts a running sync: market windows (even hidden ones) must not keep it alive.
             let handle = app.handle().clone();
             let window = main.clone();
+            let asking = Arc::new(AtomicBool::new(false));
             main.on_window_event(move |event| match event {
                 WindowEvent::CloseRequested { api, .. } => {
                     let running = close_needs_confirmation(
@@ -111,11 +113,17 @@ fn main() {
                         return;
                     }
                     api.prevent_close();
+                    // one dialog at a time: a second close request while it is showing is ignored
+                    if asking.swap(true, Ordering::SeqCst) {
+                        return;
+                    }
+                    let asking = asking.clone();
                     let (handle, window, data_dir) =
                         (handle.clone(), window.clone(), data_dir.clone());
                     handle
                         .dialog()
                         .message(CLOSE_WARNING)
+                        .parent(&window)
                         .title("Sync running")
                         .kind(MessageDialogKind::Warning)
                         .buttons(MessageDialogButtons::OkCancelCustom(
@@ -123,6 +131,7 @@ fn main() {
                             "Wait".into(),
                         ))
                         .show(move |close| {
+                            asking.store(false, Ordering::SeqCst);
                             if close {
                                 market::save_open_cardmarket_session(&handle, &data_dir);
                                 let _ = window.destroy();

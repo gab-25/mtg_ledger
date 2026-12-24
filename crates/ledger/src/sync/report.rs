@@ -181,6 +181,7 @@ fn reconcile(
     market: Market,
     stock: &[StockRow],
     prices: &[Option<i64>],
+    unreadable: &[String],
 ) -> Result<(i64, Vec<Value>)> {
     let mut known: HashMap<String, String> = HashMap::new(); // market listing id -> printing id
     let mut stmt = conn.prepare(
@@ -213,6 +214,10 @@ fn reconcile(
             unmatched.push(value);
         }
     }
+    // a skipped row is on the market all the same: present, with nothing to compare
+    for id in unreadable {
+        remote.entry(id.clone()).or_insert((None, None));
+    }
     let conflicts = diff_listings(conn, market, &remote)?;
     Ok((conflicts, unmatched))
 }
@@ -225,10 +230,13 @@ fn stock_price(row: &StockRow) -> std::result::Result<Option<i64>, String> {
         .transpose()
 }
 
+type ValidStock = (Vec<StockRow>, Vec<Option<i64>>, Vec<String>, Vec<String>);
+
 /// The stock rows that can be compared with ours, with their prices, and a warning for each one that cannot (an
 /// unparsable price, a negative quantity): a bad row never costs the results of the run.
-fn valid_stock(stock: &[StockRow]) -> (Vec<StockRow>, Vec<Option<i64>>, Vec<String>) {
-    let (mut rows, mut prices, mut skipped) = (Vec::new(), Vec::new(), Vec::new());
+fn valid_stock(stock: &[StockRow]) -> ValidStock {
+    let (mut rows, mut prices, mut skipped, mut unreadable) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for row in stock {
         let name = if row.name.is_empty() {
             row.market_listing_id.as_str()
@@ -245,10 +253,13 @@ fn valid_stock(stock: &[StockRow]) -> (Vec<StockRow>, Vec<Option<i64>>, Vec<Stri
                 rows.push(row.clone());
                 prices.push(price);
             }
-            Err(reason) => skipped.push(format!("stock row {name} skipped ({reason})")),
+            Err(reason) => {
+                skipped.push(format!("stock row {name} skipped ({reason})"));
+                unreadable.push(row.market_listing_id.clone());
+            }
         }
     }
-    (rows, prices, skipped)
+    (rows, prices, skipped, unreadable)
 }
 
 /// Applies one run (a report): the results, the stock, the market ids learned, the connection state and the log.
@@ -257,12 +268,12 @@ fn valid_stock(stock: &[StockRow]) -> (Vec<StockRow>, Vec<Option<i64>>, Vec<Stri
 pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
     let market: Market = report.market.into();
     let label = market.label();
-    let (stock, stock_prices, mut skipped) = match report.stock.as_deref() {
+    let (stock, stock_prices, mut skipped, unreadable) = match report.stock.as_deref() {
         Some(stock) => {
-            let (rows, prices, skipped) = valid_stock(stock);
-            (Some(rows), prices, skipped)
+            let (rows, prices, skipped, unreadable) = valid_stock(stock);
+            (Some(rows), prices, skipped, unreadable)
         }
-        None => (None, Vec::new(), Vec::new()),
+        None => (None, Vec::new(), Vec::new(), Vec::new()),
     };
     for fee in report.fees.iter().flatten() {
         if let Err(e) = money::parse(&fee.market_fee) {
@@ -313,7 +324,7 @@ pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
     let orders_new = 0;
 
     let (conflicts, unmatched) = match &stock {
-        Some(stock) => reconcile(&tx, market, stock, &stock_prices)?,
+        Some(stock) => reconcile(&tx, market, stock, &stock_prices, &unreadable)?,
         None => (0, Vec::new()),
     };
 

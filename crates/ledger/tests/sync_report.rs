@@ -696,14 +696,34 @@ fn a_bad_stock_row_is_skipped_with_a_warning_and_the_results_are_kept() {
         assert_eq!(listing_row(c, l).0, "published");
         assert_eq!(listing_row(c, l).1, "1");
         assert_eq!(r.applied, 1);
-        // the valid row was compared: the price differs from ours
-        assert_eq!(r.conflicts, 2); // K1 differs in price; the skipped row left listing 1 "not on the market"
+        assert_eq!(r.conflicts, 1); // only K1 differs (price); the skipped row of listing 1 is still on the market
         assert!(r.unmatched.is_empty());
         let _ = known;
         let w = warnings(c);
         assert_eq!(w.len(), 3, "{w:?}");
         assert!(w[0].contains("Fable of the Mirror-Breaker") && w[0].contains("invalid price"), "{w:?}");
         assert!(w[1].contains("Ragavan") && w[1].contains("negative quantity"), "{w:?}");
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_skipped_row_of_a_known_listing_raises_no_conflict() {
+    let db = setup();
+    db.with(|c| {
+        let l = L { market: "cm", status: "published", market_id: "A1", price: Some(500), ..listing() }
+            .on(c, item(c, WRENN));
+        let r = run(
+            c,
+            "cm",
+            json!({"stock": [{"market_listing_id": "A1", "name": "Wrenn and Six", "quantity": 5, "price": "9.999"}]}),
+        );
+        assert_eq!(r.conflicts, 0);
+        let n: i64 = c.query_row("SELECT COUNT(*) FROM sync_conflict", [], |r| r.get(0))?;
+        assert_eq!(n, 0);
+        assert_eq!(listing_row(c, l).0, "published");
+        assert_eq!(warnings(c).len(), 1);
         Ok(())
     })
     .unwrap();
