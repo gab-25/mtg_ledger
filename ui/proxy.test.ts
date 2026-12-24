@@ -3,7 +3,7 @@ import { PROXY_PATTERN } from "./proxy";
 
 describe("PROXY_PATTERN", () => {
   const re = new RegExp(PROXY_PATTERN);
-  it.each(["/launch?ticket=abc", "/launch", "/api/games/", "/api"])("proxies %s", (url) => {
+  it.each(["/launch?ticket=abc", "/launch", "/api/games/", "/api", "/media/purchases/a.pdf"])("proxies %s", (url) => {
     expect(re.test(url)).toBe(true);
   });
   it.each(["/launcher", "/mtg/catalog"])("serves %s from Vite", (url) => {

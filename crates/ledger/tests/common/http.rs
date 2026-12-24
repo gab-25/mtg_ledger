@@ -15,6 +15,7 @@ pub struct Harness {
     pub app: Router,
     pub cookie: String,
     pub db: Db,
+    pub media: std::path::PathBuf,
     _dir: tempfile::TempDir,
 }
 
@@ -44,6 +45,7 @@ pub async fn harness_with(jobs: impl FnOnce(&Db) -> ledger::sync::job::SyncJobs)
         sync_jobs: jobs(&db),
         launch,
         images: ledger::images::ImageCache::new(dir.path().join("images"), http::client()),
+        media_dir: dir.path().join("media"),
         ui_dir: None,
     });
     let res = app
@@ -65,11 +67,69 @@ pub async fn harness_with(jobs: impl FnOnce(&Db) -> ledger::sync::job::SyncJobs)
         app,
         cookie: cookies.join("; "),
         db,
+        media: dir.path().join("media"),
         _dir: dir,
     }
 }
 
 impl Harness {
+    /// A GET answering the raw response (status, headers, body).
+    pub async fn get_bytes(
+        &self,
+        uri: &str,
+        cookie: bool,
+    ) -> (StatusCode, axum::http::HeaderMap, bytes::Bytes) {
+        let mut req = Request::get(uri);
+        if cookie {
+            req = req.header(header::COOKIE, &self.cookie);
+        }
+        let res = self
+            .app
+            .clone()
+            .oneshot(req.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let (parts, body) = res.into_parts();
+        (
+            parts.status,
+            parts.headers,
+            body.collect().await.unwrap().to_bytes(),
+        )
+    }
+
+    /// A multipart POST with one file field `file`.
+    pub async fn upload(&self, uri: &str, name: &str, content: &[u8]) -> (StatusCode, Value) {
+        let csrf = self
+            .cookie
+            .split("; ")
+            .find_map(|c| c.strip_prefix("csrftoken="))
+            .unwrap()
+            .to_owned();
+        let mut body = format!(
+            "--XBOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n\
+             Content-Type: application/octet-stream\r\n\r\n"
+        )
+        .into_bytes();
+        body.extend_from_slice(content);
+        body.extend_from_slice(b"\r\n--XBOUNDARY--\r\n");
+        let req = Request::post(uri)
+            .header(header::COOKIE, &self.cookie)
+            .header("x-csrftoken", csrf)
+            .header(
+                header::CONTENT_TYPE,
+                "multipart/form-data; boundary=XBOUNDARY",
+            )
+            .body(Body::from(body))
+            .unwrap();
+        let res = self.app.clone().oneshot(req).await.unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
     pub async fn get_raw(&self, uri: &str, cookie: bool) -> (StatusCode, Value) {
         let mut req = Request::get(uri);
         if cookie {

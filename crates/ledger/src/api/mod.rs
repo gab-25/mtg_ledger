@@ -10,7 +10,9 @@ pub mod game;
 pub mod games;
 pub mod images;
 pub mod locations;
+pub mod media;
 pub mod orders;
+pub mod purchases;
 pub mod repricing;
 pub mod sale;
 pub mod saved_views;
@@ -44,6 +46,8 @@ pub struct AppState {
     pub sync_jobs: SyncJobs,
     pub launch: LaunchTicket,
     pub images: ImageCache,
+    /// Where uploaded files (purchase attachments) live; `/media/` serves them.
+    pub media_dir: PathBuf,
     pub ui_dir: Option<PathBuf>,
 }
 
@@ -128,6 +132,23 @@ pub fn router(state: AppState) -> Router {
         .route("/repricing/runs/{id}/", get(repricing::run_detail))
         .route("/repricing/quote/", get(repricing::quote))
         .route("/repricing/adhoc/", post(repricing::adhoc))
+        .route("/purchases/", get(purchases::list).post(purchases::create))
+        .route("/purchases/next-code/", get(purchases::next_code))
+        .route(
+            "/purchases/{id}/",
+            get(purchases::detail)
+                .patch(purchases::update)
+                .delete(purchases::delete),
+        )
+        .route(
+            "/purchases/{id}/attachments/",
+            post(purchases::upload).layer(DefaultBodyLimit::max(purchases::UPLOAD_LIMIT)),
+        )
+        .route(
+            "/purchases/{id}/attachments/{aid}/",
+            get(purchases::attachment).delete(purchases::delete_attachment),
+        )
+        .route("/purchases/{id}/list/", post(purchases::list_lot))
         .route("/catalog/", get(catalog::catalog))
         .route("/catalog/categories/", get(catalog::categories))
         .route(
@@ -137,9 +158,15 @@ pub fn router(state: AppState) -> Router {
         .fallback(api_not_found)
         .layer(from_fn_with_state(state.clone(), auth::guard));
 
+    // uploaded files: the same session as the API, the same origin as the UI
+    let media = Router::new()
+        .route("/media/{*path}", get(media::serve))
+        .route_layer(from_fn_with_state(state.clone(), auth::guard));
+
     let mut app = Router::new()
         .route("/launch", get(auth::launch))
-        .nest("/api", api);
+        .nest("/api", api)
+        .merge(media);
     app = match &state.ui_dir {
         Some(dir) => static_ui::mount(app, dir),
         None => app.fallback(api_not_found),

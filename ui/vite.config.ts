@@ -8,7 +8,7 @@ import { PROXY_PATTERN } from "./proxy";
 import pkg from "./package.json" with { type: "json" };
 
 // The build is served by the app's own server (same origin as /api/). In development Vite serves every page and
-// forwards /api and /launch to the app's local server.
+// forwards /api, /media and /launch to the app's local server.
 export default defineConfig(({ mode }) => {
   const env = { ...loadEnv(mode, process.cwd(), ""), ...process.env };
   return {

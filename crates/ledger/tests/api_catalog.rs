@@ -39,6 +39,7 @@ async fn harness() -> Harness {
         sync_jobs: ledger::sync::fake::idle_jobs(db.clone()),
         launch,
         images: ledger::images::ImageCache::new(dir.path().join("images"), http::client()),
+        media_dir: dir.path().join("media"),
         ui_dir: None,
     });
     let res = app

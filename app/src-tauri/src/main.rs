@@ -81,6 +81,7 @@ fn main() {
                 catalog_job: job,
                 launch,
                 images: ImageCache::new(data_dir.join("images"), http::client()),
+                media_dir: data_dir.join("media"),
                 ui_dir,
             };
             let port = if dev { DEV_API_PORT } else { 0 };
