@@ -54,7 +54,7 @@ impl From<ItemError> for ApiError {
 }
 
 /// `{"messages": [{"level": "success", "text": ...}], ...}`.
-fn success(status: StatusCode, text: String, id: Option<i64>) -> Response {
+pub(super) fn success(status: StatusCode, text: String, id: Option<i64>) -> Response {
     let mut body = json!({"messages": [{"level": "success", "text": text}]});
     if let Some(id) = id {
         body["id"] = json!(id);
@@ -62,7 +62,7 @@ fn success(status: StatusCode, text: String, id: Option<i64>) -> Response {
     (status, Json(body)).into_response()
 }
 
-async fn blocking<T: Send + 'static>(
+pub(super) async fn blocking<T: Send + 'static>(
     state: &AppState,
     f: impl FnOnce(&mut rusqlite::Connection) -> Result<T, ApiError> + Send + 'static,
 ) -> Result<T, ApiError> {
@@ -160,4 +160,44 @@ pub async fn delete(
         format!("Removed {name} from the collection."),
         None,
     ))
+}
+
+fn plural(n: i64, word: &str) -> String {
+    format!("{n} {word}{}", if n == 1 { "" } else { "s" })
+}
+
+/// `POST /api/collection/bulk/`: an action on several items; ids that are not in the collection are ignored.
+pub async fn bulk(
+    _: GameParam,
+    State(state): State<AppState>,
+    Json(body): Json<Value>,
+) -> Result<Response, ApiError> {
+    let form = items::BulkForm::from_json(&body).map_err(ApiError::Invalid)?;
+    let location = match &form.action {
+        items::BulkAction::SetLocation(l) => Some(l.clone()),
+        items::BulkAction::Delete => None,
+    };
+    let n = blocking(&state, move |conn| Ok(items::bulk(conn, &form)?)).await?;
+    let (level, text) = match (n, &location) {
+        (0, _) => (
+            "warning",
+            "None of the selected items is in this collection.".to_string(),
+        ),
+        (n, Some(loc)) if !loc.is_empty() => {
+            ("success", format!("Moved {} to {loc}.", plural(n, "item")))
+        }
+        (n, Some(_)) => (
+            "success",
+            format!("Cleared the location of {}.", plural(n, "item")),
+        ),
+        (n, None) => (
+            "success",
+            format!("Removed {} from the collection.", plural(n, "item")),
+        ),
+    };
+    Ok((
+        StatusCode::OK,
+        Json(json!({"messages": [{"level": level, "text": text}], "count": n})),
+    )
+        .into_response())
 }

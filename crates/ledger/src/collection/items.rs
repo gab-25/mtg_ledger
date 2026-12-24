@@ -39,7 +39,7 @@ impl From<crate::Error> for ItemError {
 }
 
 /// The value of a parsed field, or None with its message recorded.
-fn keep<T>(errors: &mut FieldErrors, key: &str, r: Result<T, String>) -> Option<T> {
+pub(super) fn keep<T>(errors: &mut FieldErrors, key: &str, r: Result<T, String>) -> Option<T> {
     match r {
         Ok(v) => Some(v),
         Err(m) => {
@@ -49,15 +49,15 @@ fn keep<T>(errors: &mut FieldErrors, key: &str, r: Result<T, String>) -> Option<
     }
 }
 
-fn fail(errors: &mut FieldErrors, field: &str, message: impl Into<String>) {
+pub(super) fn fail(errors: &mut FieldErrors, field: &str, message: impl Into<String>) {
     errors.entry(field.into()).or_default().push(message.into());
 }
 
 // ---- field parsing, with Django's messages ----
 
-const REQUIRED: &str = "This field is required.";
+pub(super) const REQUIRED: &str = "This field is required.";
 
-fn field<'a>(body: &'a Value, key: &str) -> Option<&'a Value> {
+pub(super) fn field<'a>(body: &'a Value, key: &str) -> Option<&'a Value> {
     body.get(key).filter(|v| !v.is_null())
 }
 
@@ -71,7 +71,7 @@ fn stringify(v: &Value) -> String {
 }
 
 /// A text field: stripped, null/absent is blank.
-fn text(body: &Value, key: &str, max: usize) -> Result<String, String> {
+pub(super) fn text(body: &Value, key: &str, max: usize) -> Result<String, String> {
     let s = field(body, key).map(stringify).unwrap_or_default();
     let s = s.trim().to_owned();
     let n = s.chars().count();
@@ -84,7 +84,7 @@ fn text(body: &Value, key: &str, max: usize) -> Result<String, String> {
 }
 
 /// A whole number between `min` and `MAX_QUANTITY`; None when blank.
-fn integer(body: &Value, key: &str, min: i64) -> Result<Option<i64>, String> {
+pub(super) fn integer(body: &Value, key: &str, min: i64) -> Result<Option<i64>, String> {
     let Some(v) = field(body, key) else {
         return Ok(None);
     };
@@ -484,4 +484,115 @@ pub fn delete(conn: &mut Connection, id: i64) -> crate::Result<Option<String>> {
     }
     tx.commit()?;
     Ok(name)
+}
+
+/// What a bulk action does to the selected items.
+#[derive(Debug, PartialEq)]
+pub enum BulkAction {
+    SetLocation(String),
+    Delete,
+}
+
+/// The body of `POST /api/collection/bulk/`, validated as `BulkForm` of CardLedger is.
+#[derive(Debug)]
+pub struct BulkForm {
+    pub ids: Vec<i64>,
+    pub action: BulkAction,
+}
+
+impl BulkForm {
+    pub fn from_json(body: &Value) -> Result<BulkForm, FieldErrors> {
+        let mut errors = FieldErrors::new();
+        let ids: Option<Vec<i64>> = body
+            .get("ids")
+            .and_then(Value::as_array)
+            .filter(|a| !a.is_empty())
+            .and_then(|a| a.iter().map(Value::as_i64).collect());
+        let Some(ids) = ids else {
+            fail(&mut errors, "ids", "A non-empty list of item ids.");
+            return Err(errors);
+        };
+        let action = keep(
+            &mut errors,
+            "action",
+            match field(body, "action").map(stringify) {
+                None => Err(REQUIRED.to_string()),
+                Some(s) if s.is_empty() => Err(REQUIRED.to_string()),
+                Some(s) => Ok(s),
+            },
+        );
+        let location =
+            keep(&mut errors, "location", text(body, "location", 40)).unwrap_or_default();
+        match body.get("markets") {
+            None | Some(Value::Null) => {}
+            Some(Value::Array(a)) => {
+                for m in a {
+                    let m = stringify(m);
+                    if m != "cm" && m != "ct" {
+                        fail(
+                            &mut errors,
+                            "markets",
+                            format!(
+                                "Select a valid choice. {m} is not one of the available choices."
+                            ),
+                        );
+                    }
+                }
+            }
+            Some(_) => fail(&mut errors, "markets", "Enter a list of values."),
+        }
+        let action = match action.as_deref() {
+            Some("set_location") => Some(BulkAction::SetLocation(location)),
+            Some("delete") => Some(BulkAction::Delete),
+            Some("list") => {
+                fail(
+                    &mut errors,
+                    "action",
+                    "Listing on the markets comes with the sale features.",
+                );
+                None
+            }
+            Some(other) => {
+                fail(
+                    &mut errors,
+                    "action",
+                    format!("Select a valid choice. {other} is not one of the available choices."),
+                );
+                None
+            }
+            None => None,
+        };
+        match action {
+            Some(action) if errors.is_empty() => Ok(BulkForm { ids, action }),
+            _ => Err(errors),
+        }
+    }
+}
+
+/// Applies a bulk action to the existing items among `ids` (the others are ignored); how many there were.
+/// Deleting an item deletes its listings too.
+pub fn bulk(conn: &mut Connection, form: &BulkForm) -> crate::Result<i64> {
+    let tx = conn.transaction()?;
+    tx.execute_batch(
+        "CREATE TEMP TABLE IF NOT EXISTS bulk_ids(id INTEGER PRIMARY KEY); DELETE FROM bulk_ids;",
+    )?;
+    {
+        let mut ins = tx.prepare("INSERT OR IGNORE INTO bulk_ids(id) VALUES (?1)")?;
+        for id in &form.ids {
+            ins.execute([id])?;
+        }
+    }
+    let n = match &form.action {
+        BulkAction::SetLocation(location) => tx.execute(
+            "UPDATE collection_item SET location = ?1, updated_at = ?2 WHERE id IN (SELECT id FROM bulk_ids)",
+            params![location, timestamp()],
+        )?,
+        BulkAction::Delete => tx.execute(
+            "DELETE FROM collection_item WHERE id IN (SELECT id FROM bulk_ids)",
+            [],
+        )?,
+    };
+    tx.execute("DELETE FROM bulk_ids", [])?;
+    tx.commit()?;
+    Ok(n as i64)
 }

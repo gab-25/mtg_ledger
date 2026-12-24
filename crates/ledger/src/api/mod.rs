@@ -9,13 +9,14 @@ pub mod errors;
 pub mod game;
 pub mod games;
 pub mod images;
+pub mod locations;
 pub mod static_ui;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use axum::middleware::from_fn_with_state;
-use axum::routing::get;
+use axum::routing::{get, patch, post};
 use axum::Router;
 use tokio::task::JoinHandle;
 
@@ -46,6 +47,13 @@ pub fn router(state: AppState) -> Router {
         .route("/me/", get(account::me))
         .route("/images/{id}/{size}", get(images::image))
         .route("/choices/", get(collection::choices))
+        .route("/collection/bulk/", post(collection::bulk))
+        .route("/locations/", get(locations::list).post(locations::create))
+        .route("/locations/suggest/", get(locations::suggest))
+        .route(
+            "/locations/{id}/",
+            patch(locations::update).delete(locations::delete),
+        )
         .route("/collection/", get(collection::list).post(collection::add))
         .route(
             "/collection/{id}/",
