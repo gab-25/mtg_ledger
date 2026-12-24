@@ -4,6 +4,7 @@ pub mod account;
 pub mod auth;
 pub mod catalog;
 pub mod catalog_update;
+pub mod collection;
 pub mod errors;
 pub mod game;
 pub mod games;
@@ -44,6 +45,8 @@ pub fn router(state: AppState) -> Router {
         .route("/games/", get(games::list))
         .route("/me/", get(account::me))
         .route("/images/{id}/{size}", get(images::image))
+        .route("/choices/", get(collection::choices))
+        .route("/collection/", get(collection::list))
         .route("/catalog/", get(catalog::catalog))
         .route("/catalog/categories/", get(catalog::categories))
         .route(

@@ -186,7 +186,7 @@ async fn categories_are_strings() {
 }
 
 #[tokio::test]
-async fn owned_matches_nothing_for_now() {
+async fn owned_matches_nothing_in_an_empty_collection() {
     let h = harness().await;
     let body = h.catalog("owned=1").await;
     assert_eq!(body["count"], 0);
@@ -358,4 +358,68 @@ async fn huge_query_answers_200() {
     let q: String = (0..5000).map(|i| format!("w{i}+")).collect();
     let body = h.catalog(&format!("q={q}")).await;
     assert_eq!(body["count"], 0);
+}
+
+fn own(h: &Harness, printing: &str, quantity: i64, location: &str) {
+    h.db.with(|c| {
+        c.execute(
+            "INSERT INTO collection_item(printing_id, quantity, location, created_at, updated_at) \
+             VALUES (?1, ?2, ?3, '2026-12-20T10:00:00+00:00', '2026-12-20T10:00:00+00:00')",
+            rusqlite::params![printing, quantity, location],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[tokio::test]
+async fn catalog_shows_owned_copies_and_locations() {
+    let h = harness().await;
+    own(&h, "mtg:dmu:107", 2, "A1");
+    own(&h, "mtg:dmu:107", 3, "B2");
+    own(&h, "mtg:dmu:107", 1, ""); // no location: not listed
+    own(&h, "mtg:dmu:107", 1, "A1"); // a repeated location is listed once
+    own(&h, "mtg:dmr:45", 0, "Z9"); // no copies left: not owned
+    let body = h.catalog("q=sheoldred").await;
+    assert_eq!(body["results"][0]["owned_qty"], 7);
+    assert_eq!(body["results"][0]["owned_locations"], json!(["A1", "B2"]));
+    let body = h.catalog("q=counterspell").await;
+    assert!(body["results"][0]["owned_qty"].is_null());
+    assert_eq!(body["results"][0]["owned_locations"], json!(["Z9"]));
+    assert_eq!(body["results"][0]["sold_30d"], 0);
+}
+
+#[tokio::test]
+async fn owned_filter_returns_only_owned() {
+    let h = harness().await;
+    own(&h, "mtg:dmu:107", 3, "");
+    own(&h, "mtg:mh2:138", 1, "");
+    own(&h, "mtg:dmr:45", 0, ""); // none left
+    let body = h.catalog("owned=1").await;
+    assert_eq!(
+        names(&body),
+        ["Ragavan, Nimble Pilferer", "Sheoldred, the Apocalypse"]
+    );
+    assert_eq!(body["count"], 2);
+    assert_eq!(body["searched"], true);
+    assert_eq!(h.catalog("stock_min=2").await["count"], 1);
+    assert_eq!(h.catalog("stock_max=1").await["count"], 1);
+    assert_eq!(h.catalog("stock_min=1&stock_max=3").await["count"], 2);
+    assert_eq!(
+        names(&h.catalog("owned=1&ordering=-stock").await)[0],
+        "Sheoldred, the Apocalypse"
+    );
+    assert_eq!(
+        names(&h.catalog("owned=1&ordering=stock").await)[0],
+        "Ragavan, Nimble Pilferer"
+    );
+    // unowned printings sort last both ways
+    assert_eq!(
+        names(&h.catalog("set=mh2&ordering=stock").await)[0],
+        "Ragavan, Nimble Pilferer"
+    );
+    assert_eq!(
+        names(&h.catalog("set=mh2&ordering=-stock").await)[0],
+        "Ragavan, Nimble Pilferer"
+    );
 }

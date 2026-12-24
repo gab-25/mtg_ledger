@@ -1,6 +1,8 @@
 #![allow(dead_code)]
 //! A small Magic catalog for the search tests: the CardLedger test catalog plus the cases of the review focus.
 
+pub mod http;
+
 use ledger::text::{number_key, search_text};
 use ledger::Db;
 use rusqlite::{params, Connection};

@@ -74,7 +74,40 @@ pub fn printing_rows(conn: &Connection, ids: &[String]) -> Result<Vec<Value>> {
         let (id, row) = row?;
         by_id.insert(id, row);
     }
+    add_owned(conn, ids, &mut by_id)?;
     Ok(ids.iter().filter_map(|id| by_id.remove(id)).collect())
+}
+
+/// Fills `owned_qty` (the copies owned, null without any) and `owned_locations` (distinct non-empty, sorted).
+fn add_owned(conn: &Connection, ids: &[String], rows: &mut HashMap<String, Value>) -> Result<()> {
+    let marks = vec!["?"; ids.len()].join(",");
+    let mut stmt = conn.prepare(&format!(
+        "SELECT printing_id, SUM(quantity) FROM collection_item WHERE printing_id IN ({marks}) \
+         GROUP BY printing_id HAVING SUM(quantity) > 0"
+    ))?;
+    let owned = stmt.query_map(rusqlite::params_from_iter(ids.iter()), |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+    })?;
+    for row in owned {
+        let (id, qty) = row?;
+        if let Some(row) = rows.get_mut(&id) {
+            row["owned_qty"] = json!(qty);
+        }
+    }
+    let mut stmt = conn.prepare(&format!(
+        "SELECT DISTINCT printing_id, location FROM collection_item \
+         WHERE printing_id IN ({marks}) AND location != '' ORDER BY printing_id, location"
+    ))?;
+    let places = stmt.query_map(rusqlite::params_from_iter(ids.iter()), |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+    })?;
+    for row in places {
+        let (id, location) = row?;
+        if let Some(Value::Array(list)) = rows.get_mut(&id).map(|r| &mut r["owned_locations"]) {
+            list.push(json!(location));
+        }
+    }
+    Ok(())
 }
 
 fn distinct_column(conn: &Connection, sql: &str) -> Result<Vec<String>> {

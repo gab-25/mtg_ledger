@@ -1,0 +1,104 @@
+//! A logged-in in-process API harness over an in-memory database seeded with the test catalog.
+
+use axum::body::Body;
+use axum::http::{header, Request, StatusCode};
+use axum::Router;
+use http_body_util::BodyExt;
+use ledger::api::{router, AppState, LaunchTicket};
+use ledger::catalog::job::CatalogJob;
+use ledger::catalog::{http, Sources};
+use ledger::Db;
+use serde_json::Value;
+use tower::ServiceExt;
+
+pub struct Harness {
+    pub app: Router,
+    pub cookie: String,
+    pub db: Db,
+    _dir: tempfile::TempDir,
+}
+
+pub async fn harness() -> Harness {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open_in_memory().unwrap();
+    super::seed(&db);
+    let sources = Sources {
+        scryfall_api: "http://127.0.0.1:9".parse().unwrap(),
+        cardtrader_web: "http://127.0.0.1:9".parse().unwrap(),
+    };
+    let job = CatalogJob::new(
+        db.clone(),
+        http::client(),
+        sources,
+        dir.path().join("cache"),
+    );
+    let (launch, ticket) = LaunchTicket::new();
+    let app = router(AppState {
+        db: db.clone(),
+        catalog_job: job,
+        launch,
+        images: ledger::images::ImageCache::new(dir.path().join("images"), http::client()),
+        ui_dir: None,
+    });
+    let res = app
+        .clone()
+        .oneshot(
+            Request::get(format!("/launch?ticket={ticket}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let cookies: Vec<String> = res
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .map(|v| v.to_str().unwrap().split(';').next().unwrap().to_owned())
+        .collect();
+    Harness {
+        app,
+        cookie: cookies.join("; "),
+        db,
+        _dir: dir,
+    }
+}
+
+impl Harness {
+    pub async fn get_raw(&self, uri: &str, cookie: bool) -> (StatusCode, Value) {
+        let mut req = Request::get(uri);
+        if cookie {
+            req = req.header(header::COOKIE, &self.cookie);
+        }
+        let res = self
+            .app
+            .clone()
+            .oneshot(req.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    /// `GET /api/collection/?<query>`, expecting 200.
+    pub async fn collection(&self, query: &str) -> Value {
+        let (status, body) = self
+            .get_raw(&format!("/api/collection/?{query}"), true)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body
+    }
+
+    /// The names of the rows of a collection query, in order.
+    pub async fn names(&self, query: &str) -> Vec<String> {
+        self.collection(query).await["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["name"].as_str().unwrap().to_owned())
+            .collect()
+    }
+}

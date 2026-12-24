@@ -315,7 +315,11 @@ fn in_list(column: &str, values: &[String]) -> (String, Vec<Value>) {
     )
 }
 
-/// Filters of `CatalogFilter` (the user owns nothing and sold nothing yet: plans 2 and 4 fill these in).
+/// The copies owned of the printing `p`: the sum of its items' quantities, NULL without any.
+const OWNED_QTY: &str =
+    "(SELECT SUM(ci.quantity) FROM collection_item ci WHERE ci.printing_id = p.id HAVING SUM(ci.quantity) > 0)";
+
+/// Filters of `CatalogFilter` (nothing has been sold yet: plan 4 fills `sold` in).
 fn filter_clauses(filter: &CatalogFilter) -> Where {
     let mut w = Where::default();
     let year = "CAST(substr(e.released_at, 1, 4) AS INTEGER)";
@@ -338,8 +342,17 @@ fn filter_clauses(filter: &CatalogFilter) -> Where {
         let (clause, params) = in_list("p.rarity", &filter.rarities);
         w.add(clause, params);
     }
-    if filter.owned || filter.stock.0.is_some() || filter.stock.1.is_some() {
-        w.add("0", []); // owned_qty is NULL for every printing
+    if filter.owned {
+        w.add(
+            "p.id IN (SELECT printing_id FROM collection_item GROUP BY printing_id HAVING SUM(quantity) > 0)",
+            [],
+        );
+    }
+    if let Some(low) = filter.stock.0 {
+        w.add(format!("{OWNED_QTY} >= ?"), [Value::Integer(low)]);
+    }
+    if let Some(high) = filter.stock.1 {
+        w.add(format!("{OWNED_QTY} <= ?"), [Value::Integer(high)]);
     }
     if let Some(low) = filter.year.0 {
         w.add(format!("{year} >= ?"), [Value::Integer(low.into())]);
@@ -369,7 +382,11 @@ fn ordering_sql(ordering: &str) -> String {
             "(e.released_at IS NULL), e.released_at {dir}, p.name COLLATE NOCASE, p.name, p.expansion_code, p.id",
             dir = if descending { "ASC" } else { "DESC" }
         ),
-        _ => "p.id".to_owned(), // stock is NULL and sold 0 for every printing: a tie
+        "stock" => format!(
+            "{OWNED_QTY} {} NULLS LAST, p.id",
+            if descending { "DESC" } else { "ASC" }
+        ),
+        _ => "p.id".to_owned(), // sold is 0 for every printing: a tie
     }
 }
 

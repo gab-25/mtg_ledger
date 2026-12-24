@@ -1,5 +1,6 @@
 pub mod api;
 pub mod catalog;
+pub mod collection;
 pub mod db;
 pub mod domain;
 pub mod error;
