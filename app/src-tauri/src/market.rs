@@ -83,6 +83,10 @@ pub fn save_open_cardmarket_session(app: &AppHandle, data_dir: &Path) {
     }
 }
 
+fn is_blank(url: &tauri::Url) -> bool {
+    url.as_str() == "about:blank"
+}
+
 fn did_not_answer(market: MarketCode) -> String {
     format!(
         "The {} tab did not answer (was it closed or reloaded?).",
@@ -292,6 +296,10 @@ impl MarketDriver for TauriDriver {
             .visible(false)
             .data_directory(dir)
             .on_page_load(move |_, payload| {
+                // The blank page Cardmarket opens on is not the page the callers wait for.
+                if is_blank(payload.url()) {
+                    return;
+                }
                 let started = matches!(payload.event(), PageLoadEvent::Started);
                 on_load.store(started, Ordering::SeqCst);
                 if started {
@@ -324,14 +332,27 @@ impl MarketDriver for TauriDriver {
             _ => {}
         });
         if market == MarketCode::Cm {
-            for saved in cookies::load(&session_path(&self.data_dir)) {
-                if let Err(e) = window.set_cookie(cookies::to_cookie(&saved)) {
-                    eprintln!("mtg-ledger: cannot restore a Cardmarket cookie: {e}");
+            // All Cardmarket windows share one cookie jar: a session it already holds (a login made since the file
+            // was written) is newer than the file, so it is kept and saved instead of being overwritten.
+            let jar = window
+                .cookies()
+                .map(|all| cookies::session_cookies(&all))
+                .unwrap_or_default();
+            if cookies::should_restore(&jar) {
+                for saved in cookies::load(&session_path(&self.data_dir)) {
+                    if let Err(e) = window.set_cookie(cookies::to_cookie(&saved)) {
+                        eprintln!("mtg-ledger: cannot restore a Cardmarket cookie: {e}");
+                    }
                 }
+                // `set_cookie` returns before the webview has stored the cookie; a read goes through the same cookie
+                // manager, so waiting for one makes sure the cookies are in before the first navigation.
+                let _ = window.cookies();
+            } else if let Err(e) = cookies::save(&session_path(&self.data_dir), &jar) {
+                eprintln!("mtg-ledger: cannot save the Cardmarket session: {e}");
             }
-            // `set_cookie` returns before the webview has stored the cookie; a read goes through the same cookie
-            // manager, so waiting for one makes sure the cookies are in before the first navigation.
-            let _ = window.cookies();
+            if let Some((_, _, loading)) = self.tab(tab) {
+                loading.store(true, Ordering::SeqCst);
+            }
             window.navigate(target).map_err(tauri_err)?;
         }
         Ok(tab)
@@ -463,6 +484,14 @@ mod tests {
         let (id, rx) = registry.register(TAB, "market-cm-1");
         registry.fail_tab(TAB); // what `on_page_load(Started)` does
         assert_eq!(registry.wait(id, rx, Duration::from_secs(5)).await, None);
+    }
+
+    #[test]
+    fn the_blank_page_is_not_a_page_load() {
+        assert!(is_blank(&"about:blank".parse().unwrap()));
+        assert!(!is_blank(
+            &"https://www.cardmarket.com/en/Magic".parse().unwrap()
+        ));
     }
 
     #[test]

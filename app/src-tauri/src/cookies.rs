@@ -2,9 +2,9 @@
 //! WebKitGTK drops when the app closes: the app saves them in plain text in its data dir (user decision, no keyring)
 //! and puts them back when it opens a Cardmarket window.
 
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::{self, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -23,23 +23,17 @@ pub struct SavedCookie {
     pub http_only: bool,
 }
 
-/// Saves the cookies (mode 0600), replacing the file atomically.
+/// Saves the cookies (mode 0600), replacing the file atomically (a unique temporary file, then a rename).
 pub fn save(path: &Path, cookies: &[SavedCookie]) -> io::Result<()> {
     let json = serde_json::to_vec(cookies).map_err(io::Error::other)?;
-    let tmp = path.with_extension("json.tmp");
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&tmp)?;
-    let written = file.write_all(&json).and_then(|_| file.sync_all());
-    drop(file);
-    written
-        .and_then(|_| fs::rename(&tmp, path))
-        .inspect_err(|_| {
-            let _ = fs::remove_file(&tmp);
-        })
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    tmp.as_file()
+        .set_permissions(fs::Permissions::from_mode(0o600))?;
+    tmp.write_all(&json)?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(path).map_err(|e| e.error)?;
+    Ok(())
 }
 
 /// The saved cookies; a missing or unreadable file is no cookies.
@@ -56,8 +50,12 @@ fn is_cardmarket_domain(domain: &str) -> bool {
 }
 
 /// The cookies worth keeping: Cardmarket's, without an expiry (the ones the webview drops on exit).
+///
+/// A cookie of the same name and path set both domain-wide and host-only on `www` keeps only the domain-wide one: the
+/// host-only `www` copy can only be ours (see `to_cookie`), the server's own is the fresh one. (The cookie crate
+/// drops the leading dot, so the domain-wide one reads as the bare `cardmarket.com`.)
 pub fn session_cookies(cookies: &[Cookie<'_>]) -> Vec<SavedCookie> {
-    cookies
+    let kept: Vec<SavedCookie> = cookies
         .iter()
         .filter(|c| {
             let session = matches!(c.expires(), None | Some(Expiration::Session));
@@ -71,7 +69,26 @@ pub fn session_cookies(cookies: &[Cookie<'_>]) -> Vec<SavedCookie> {
             secure: c.secure().unwrap_or(false),
             http_only: c.http_only().unwrap_or(false),
         })
-        .collect()
+        .collect();
+    let domain_wide = |c: &SavedCookie| c.domain.trim_start_matches('.') == "cardmarket.com";
+    let mut out: Vec<SavedCookie> = Vec::new();
+    for c in kept {
+        match out
+            .iter()
+            .position(|o| o.name == c.name && o.path == c.path)
+        {
+            None => out.push(c),
+            Some(i) if domain_wide(&c) && !domain_wide(&out[i]) => out[i] = c,
+            Some(_) => {}
+        }
+    }
+    out
+}
+
+/// Whether the saved cookies should be put into the webview: not when it already holds a Cardmarket session (a
+/// login made in this jar is newer than the file, which stays stale until the next save).
+pub fn should_restore(jar_session: &[SavedCookie]) -> bool {
+    jar_session.is_empty()
 }
 
 /// A saved cookie as a webview cookie (still a session cookie).
@@ -134,6 +151,44 @@ mod tests {
         let mut host = saved("h");
         host.domain = "www.cardmarket.com".into();
         assert_eq!(to_cookie(&host).domain(), Some("www.cardmarket.com"));
+    }
+
+    #[test]
+    fn duplicate_cookies_keep_the_domain_wide_one() {
+        let mk = |domain: &str, value: &str| {
+            Cookie::build(("PHPSESSID", value.to_string()))
+                .domain(domain.to_string())
+                .path("/")
+                .build()
+        };
+        for jar in [
+            vec![
+                mk("www.cardmarket.com", "stale"),
+                mk(".cardmarket.com", "fresh"),
+            ],
+            vec![
+                mk(".cardmarket.com", "fresh"),
+                mk("www.cardmarket.com", "stale"),
+            ],
+        ] {
+            let kept = session_cookies(&jar);
+            assert_eq!(kept.len(), 1);
+            assert_eq!(kept[0].value, "fresh");
+        }
+        // Different paths are different cookies.
+        let jar = [mk("www.cardmarket.com", "a"), {
+            Cookie::build(("PHPSESSID", "b"))
+                .domain("www.cardmarket.com")
+                .path("/x")
+                .build()
+        }];
+        assert_eq!(session_cookies(&jar).len(), 2);
+    }
+
+    #[test]
+    fn restore_is_skipped_when_the_jar_has_a_session() {
+        assert!(should_restore(&[]));
+        assert!(!should_restore(&[saved("PHPSESSID")]));
     }
 
     #[test]
