@@ -315,3 +315,44 @@ async fn api_starts_a_market_and_answers_busy_with_the_status() {
     assert_eq!(body["cm"]["market"], "cm");
     assert_eq!(body["ct"]["state"], "running");
 }
+
+#[tokio::test]
+async fn api_sync_while_a_ship_holds_the_market_says_so() {
+    use ledger::domain::Market;
+    use ledger::orders::{save_order, OrderFields};
+
+    let driver = FakeDriver::new(FakeOptions {
+        load_polls: 1_000_000,
+        ..FakeOptions::default()
+    });
+    let arc: Arc<dyn MarketDriver + Send + Sync> = Arc::new(driver);
+    let h = common::http::harness_with(|db| SyncJobs::new(db.clone(), arc)).await;
+    let order =
+        h.db.with(|c| {
+            let fields = OrderFields {
+                code: "o222".into(),
+                state: "paid".into(),
+                paid_at: Some("2026-01-01T10:00:00.000000+00:00".into()),
+                ..Default::default()
+            };
+            Ok(save_order(c, Market::CardTrader, "222", &fields, &[])?.0)
+        })
+        .unwrap();
+    let (status, _) = h
+        .send(
+            "POST",
+            "/api/orders/ship/",
+            Some(json!({"orders": [{"id": order, "tracking_code": "X"}]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+
+    let (status, body) = h.send("POST", "/api/sync/run/?market=ct", None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["code"], "busy");
+    assert_ne!(body["status"]["state"], "running");
+    assert_eq!(
+        body["detail"],
+        "A shipment is running for this market: try again when it ends."
+    );
+}

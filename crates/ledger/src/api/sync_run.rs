@@ -10,6 +10,7 @@ use serde_json::json;
 
 use super::errors::ApiError;
 use super::AppState;
+use crate::sync::job::SyncState;
 use crate::sync::types::MarketCode;
 
 pub async fn status(State(state): State<AppState>) -> Json<serde_json::Value> {
@@ -41,14 +42,22 @@ pub async fn start(
     let body = state.sync_jobs.status(market);
     Ok(match started {
         Ok(()) => (StatusCode::ACCEPTED, Json(body)).into_response(),
-        Err(_) => (
-            StatusCode::CONFLICT,
-            Json(json!({
-                "detail": "A sync of this market is already running.",
-                "code": "busy",
-                "status": body,
-            })),
-        )
-            .into_response(),
+        Err(_) => {
+            // the sync's own state tells who holds the market: not a sync, so a shipment
+            let detail = if state.sync_jobs.status(market).state == SyncState::Running {
+                "A sync of this market is already running."
+            } else {
+                "A shipment is running for this market: try again when it ends."
+            };
+            (
+                StatusCode::CONFLICT,
+                Json(json!({
+                    "detail": detail,
+                    "code": "busy",
+                    "status": body,
+                })),
+            )
+                .into_response()
+        }
     })
 }

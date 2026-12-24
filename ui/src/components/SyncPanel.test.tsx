@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { ApiError } from "../api/client";
 import * as api from "../api/syncRun";
 import type { RunSummary, SyncRuns, SyncStatus } from "../api/syncRun";
+import { Messages } from "../notifications";
 import { renderWithRouter } from "../test/renderPage";
 import SyncPanel from "./SyncPanel";
 
@@ -59,6 +60,26 @@ describe("SyncPanel", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it("startSyncRun rethrows busy when the market is not syncing (a shipment holds it)", async () => {
+    const real = await vi.importActual<typeof api>("../api/syncRun");
+    const client = await import("../api/client");
+    const spy = vi.spyOn(client, "request");
+    try {
+      spy.mockRejectedValueOnce(new ApiError("A shipment is running for this market: try again when it ends.", 409, "busy")).mockResolvedValueOnce(runs());
+      await expect(real.startSyncRun("cm")).rejects.toThrow("A shipment is running for this market");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("tells the user when a shipment holds the market", async () => {
+    vi.mocked(api.getSyncRuns).mockResolvedValue(runs());
+    vi.mocked(api.startSyncRun).mockRejectedValue(new ApiError("A shipment is running for this market: try again when it ends.", 409, "busy"));
+    renderWithRouter(<><SyncPanel market="cm" /><Messages /></>);
+    await userEvent.click(await screen.findByRole("button", { name: "Sync Cardmarket" }));
+    expect(await screen.findByText(/A shipment is running for this market/)).toBeInTheDocument();
   });
 
   it("a failed run shows its error and its summary", async () => {

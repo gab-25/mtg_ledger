@@ -19,6 +19,11 @@ pub struct Harness {
 }
 
 pub async fn harness() -> Harness {
+    harness_with(|db| ledger::sync::fake::idle_jobs(db.clone())).await
+}
+
+/// A harness whose sync/ship jobs are built from the database by `jobs`.
+pub async fn harness_with(jobs: impl FnOnce(&Db) -> ledger::sync::job::SyncJobs) -> Harness {
     let dir = tempfile::tempdir().unwrap();
     let db = Db::open_in_memory().unwrap();
     super::seed(&db);
@@ -36,7 +41,7 @@ pub async fn harness() -> Harness {
     let app = router(AppState {
         db: db.clone(),
         catalog_job: job,
-        sync_jobs: ledger::sync::fake::idle_jobs(db.clone()),
+        sync_jobs: jobs(&db),
         launch,
         images: ledger::images::ImageCache::new(dir.path().join("images"), http::client()),
         ui_dir: None,

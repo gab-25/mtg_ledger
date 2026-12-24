@@ -45,13 +45,19 @@ export type SyncRuns = Record<SyncMarket, SyncStatus>;
 
 export const getSyncRuns = () => request<SyncRuns>("GET", "sync/run/");
 
-/** Starts the sync of a market; when one is already running (409 busy) answers the status of both instead of failing. */
+/**
+ * Starts the sync of a market; when its sync is already running (409 busy) answers the status of both instead of
+ * failing. A busy market whose sync is not running is held by a shipment: that fails with the server's explanation.
+ */
 export async function startSyncRun(market: SyncMarket): Promise<SyncRuns> {
   try {
     const status = await request<SyncStatus>("POST", `sync/run/?market=${market}`);
     return { ...(await getSyncRuns()), [market]: status };
   } catch (err) {
-    if (err instanceof ApiError && err.status === 409 && err.code === "busy") return getSyncRuns();
+    if (err instanceof ApiError && err.status === 409 && err.code === "busy") {
+      const runs = await getSyncRuns();
+      if (runs[market].state === "running") return runs;
+    }
     throw err;
   }
 }

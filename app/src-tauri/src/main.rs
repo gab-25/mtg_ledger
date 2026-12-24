@@ -8,6 +8,7 @@ use ledger::api::{auth::LaunchTicket, serve, AppState};
 use ledger::catalog::job::CatalogJob;
 use ledger::catalog::{http, Sources};
 use ledger::images::ImageCache;
+use ledger::orders::ship::ShipState;
 use ledger::sync::job::{SyncJobs, SyncState};
 use ledger::sync::types::MarketCode;
 use ledger::Db;
@@ -38,11 +39,12 @@ fn data_dir() -> Result<PathBuf, Box<dyn Error>> {
     .ok_or_else(|| "cannot locate the data directory: neither XDG_DATA_HOME nor HOME is set".into())
 }
 
-const CLOSE_WARNING: &str = "A sync is running. Closing now can leave listings on the market that the app doesn't know about. Close anyway?";
+const CLOSE_WARNING: &str = "A sync or a shipment is running. Closing now can leave listings or orders on the market that the app doesn't know about. Close anyway?";
 
-/// Closing the app while a market sync runs loses what the run confirmed but has not reported yet: the user is asked.
-fn close_needs_confirmation(cm: SyncState, ct: SyncState) -> bool {
-    cm == SyncState::Running || ct == SyncState::Running
+/// Closing the app while a market sync or a shipment runs loses what the run confirmed but has not reported yet:
+/// the user is asked.
+fn close_needs_confirmation(cm: SyncState, ct: SyncState, ship: ShipState) -> bool {
+    cm == SyncState::Running || ct == SyncState::Running || ship == ShipState::Running
 }
 
 fn main() {
@@ -106,6 +108,7 @@ fn main() {
                     let running = close_needs_confirmation(
                         sync_jobs.status(MarketCode::Cm).state,
                         sync_jobs.status(MarketCode::Ct).state,
+                        sync_jobs.ship().status().state,
                     );
                     if !running {
                         // Too late to read the webview cookies once the window is destroyed: save the session now.
@@ -124,7 +127,7 @@ fn main() {
                         .dialog()
                         .message(CLOSE_WARNING)
                         .parent(&window)
-                        .title("Sync running")
+                        .title("Sync or shipment running")
                         .kind(MessageDialogKind::Warning)
                         .buttons(MessageDialogButtons::OkCancelCustom(
                             "Close anyway".into(),
@@ -152,13 +155,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn closing_asks_only_while_a_sync_runs() {
+    fn closing_asks_only_while_a_sync_or_a_shipment_runs() {
         use SyncState::*;
-        assert!(close_needs_confirmation(Running, Idle));
-        assert!(close_needs_confirmation(Done, Running));
-        assert!(close_needs_confirmation(Running, Running));
-        assert!(!close_needs_confirmation(Idle, Idle));
-        assert!(!close_needs_confirmation(Done, Failed));
+        let idle = ShipState::Idle;
+        assert!(close_needs_confirmation(Running, Idle, idle));
+        assert!(close_needs_confirmation(Done, Running, idle));
+        assert!(close_needs_confirmation(Running, Running, idle));
+        assert!(close_needs_confirmation(Idle, Idle, ShipState::Running));
+        assert!(!close_needs_confirmation(Idle, Idle, idle));
+        assert!(!close_needs_confirmation(Done, Failed, ShipState::Done));
+        assert!(!close_needs_confirmation(Done, Failed, ShipState::Failed));
     }
 
     #[test]
