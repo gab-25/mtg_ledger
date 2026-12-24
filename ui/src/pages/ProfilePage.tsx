@@ -200,7 +200,7 @@ function marketSyncText(market: MarketStatus) {
 }
 
 const marketSub = (market: MarketStatus) =>
-  market.status === "off" ? `Synced from the Sync page.` : marketSyncText(market);
+  market.status === "off" ? "Synced from the Sync page." : marketSyncText(market);
 
 /* ---------------------------------------------------------------- selling settings */
 

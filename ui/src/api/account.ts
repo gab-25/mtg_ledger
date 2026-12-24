@@ -1,4 +1,4 @@
-// /api/me/, /api/auth/ and /api/account/: who is logged in, logout, profile and settings.
+// /api/me/ and /api/account/: who is using the app, profile and settings.
 import { request } from "./client";
 import type { Msg } from "./types";
 
@@ -65,12 +65,6 @@ export type SellerSettings = {
 
 /** Without a game the pending changes count every game. */
 export const getMe = (game?: string) => request<Me>("GET", `me/${game ? `?game=${encodeURIComponent(game)}` : ""}`);
-
-/** Always answers ok (it never tells whether the email exists). */
-export const requestPasswordReset = (email: string) => request<Done>("POST", "auth/password-reset/", { email });
-export const confirmPasswordReset = (data: { uid: string; token: string; new_password1: string; new_password2: string }) =>
-  request<Done>("POST", "auth/password-reset/confirm/", data);
-export const logout = () => request<void>("POST", "auth/logout/");
 
 export const updateProfile = (data: { first_name: string; last_name: string; email: string; shop_name?: string }) =>
   request<Done>("PUT", "account/profile/", data);

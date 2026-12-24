@@ -51,6 +51,7 @@ describe("ProfilePage", () => {
     const ct = screen.getByRole("group", { name: "CardTrader connection" });
     expect(within(ct).getByText("Not connected")).toHaveAttribute("data-tone", "off");
     expect(ct).toHaveTextContent("Synced from the Sync page.");
+    expect(screen.getByRole("group", { name: "Cardmarket connection" })).toHaveTextContent("Synced from the Sync page.");
     expect(screen.queryByLabelText(/API token/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /token|Connect|Settings/ })).not.toBeInTheDocument();
     const markets = screen.getByRole("region", { name: "Connected markets" });

@@ -61,7 +61,7 @@ describe("switchGamePath", () => {
       ["/mtg/orders", "/pokemon/orders"],
       ["/mtg/orders/5?tab=packed", "/pokemon/orders/5?tab=packed"],
       ["/mtg/shipments?market=ct", "/pokemon/shipments?market=ct"],
-      ["/mtg/account#password", "/pokemon/account#password"],
+      ["/mtg/account#preferences", "/pokemon/account#preferences"],
       ["/mtg/sync", "/pokemon/sync"],
       ["/orders/print?ids=5,7", "/pokemon"],
     ]) expect(switchGamePath(from, "pokemon")).toBe(to);
