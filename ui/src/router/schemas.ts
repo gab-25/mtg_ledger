@@ -343,13 +343,6 @@ export const cameraSearch = z.object({
 
 export type CameraSearch = z.infer<typeof cameraSearch>;
 
-/** The login's query: where to go after signing in (checked by `safeNext` before use). */
-export const loginSearch = z.object({
-  next: z.string().optional().catch(undefined),
-});
-
-export type LoginSearch = z.infer<typeof loginSearch>;
-
 /** The Locations' query: the column filters and the ordering. */
 export const locationsSearch = z.object({
   code: text,

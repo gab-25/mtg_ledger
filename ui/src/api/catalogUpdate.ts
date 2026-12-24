@@ -15,6 +15,8 @@ export type JobStatus = {
   /** One line per result; lines starting with "WARNING:" are warnings. */
   report: string[];
   error: string | null;
+  /** When the catalog was last imported (kept across restarts), null if never. */
+  last_updated_at: string | null;
 };
 
 export const getCatalogUpdate = () => request<JobStatus>("GET", "catalog/update/");

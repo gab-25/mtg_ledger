@@ -62,7 +62,7 @@ export default function CatalogUpdate() {
   }, [state, status.data, queryClient, notify]);
 
   const running = state === "running";
-  const finished = status.data?.state === "done" ? status.data.finished_at : null;
+  const finished = status.data?.last_updated_at ?? null;
   return (
     <div className="flex items-center gap-3">
       {!running && finished && <span className="text-[12.5px] text-muted-foreground">Last updated {dateLong(finished)}</span>}

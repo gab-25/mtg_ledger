@@ -18,6 +18,7 @@ const INDEX_HTML: &str = include_str!("fixtures/ui/index.html");
 
 struct Harness {
     app: Router,
+    db: Db,
     ticket: String,
     _dir: tempfile::TempDir,
     _server: MockServer,
@@ -45,7 +46,7 @@ async fn harness() -> Harness {
     let (launch, ticket) = LaunchTicket::new();
     let ui_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ui");
     let app = router(AppState {
-        db,
+        db: db.clone(),
         catalog_job: job,
         launch,
         images: ledger::images::ImageCache::new(dir.path().join("images"), http::client()),
@@ -53,6 +54,7 @@ async fn harness() -> Harness {
     });
     Harness {
         app,
+        db,
         ticket,
         _dir: dir,
         _server: server,
@@ -270,6 +272,39 @@ async fn me_has_the_ui_shape() {
     assert_eq!(me["markets"][0]["status"], "never");
     assert_eq!(me["markets"][1]["code"], "ct");
     assert_eq!(me["extension"]["paired"], true);
+}
+
+#[tokio::test]
+async fn catalog_update_status_reports_the_persisted_last_update() {
+    let h = harness().await;
+    let (cookie, _) = login(&h).await;
+    let res = h
+        .app
+        .clone()
+        .oneshot(get("/api/catalog/update/", &cookie))
+        .await
+        .unwrap();
+    let body = body_json(res).await;
+    assert_eq!(body["state"], "idle");
+    assert!(body["last_updated_at"].is_null());
+
+    h.db.with(|c| {
+        c.execute(
+            "UPDATE catalog_state SET imported_at = '2026-12-23T10:00:00+00:00'",
+            [],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    let res = h
+        .app
+        .clone()
+        .oneshot(get("/api/catalog/update/", &cookie))
+        .await
+        .unwrap();
+    let body = body_json(res).await;
+    assert_eq!(body["state"], "idle");
+    assert_eq!(body["last_updated_at"], "2026-12-23T10:00:00+00:00");
 }
 
 #[tokio::test]

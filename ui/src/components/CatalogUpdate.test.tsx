@@ -13,7 +13,7 @@ vi.mock("../api/catalogUpdate", async (orig) => ({ ...(await orig<typeof update>
 
 const MB = 1024 * 1024;
 const job = (over: Partial<JobStatus> = {}): JobStatus => ({
-  state: "idle", phase: null, done: 0, total: null, started_at: null, finished_at: null, report: [], error: null, ...over,
+  state: "idle", phase: null, done: 0, total: null, started_at: null, finished_at: null, report: [], error: null, last_updated_at: null, ...over,
 });
 
 function renderButton() {
@@ -35,7 +35,7 @@ describe("CatalogUpdate", () => {
       .mockResolvedValueOnce(job())
       .mockResolvedValueOnce(job({ state: "running", phase: "cardtrader" }))
       .mockResolvedValue(job({
-        state: "done", finished_at: "2026-12-23T10:00:00Z",
+        state: "done", finished_at: "2026-12-23T10:00:00Z", last_updated_at: "2026-12-23T10:00:00Z",
         report: ["Imported 100 printings.", "WARNING: 3 CardTrader blueprints unmatched."],
       }));
     vi.mocked(update.startCatalogUpdate).mockResolvedValue(job({ state: "running", phase: "sets" }));
@@ -47,6 +47,12 @@ describe("CatalogUpdate", () => {
     expect(screen.getByText("Last updated 23 Dec 2026")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Update catalog" })).toBeEnabled();
   }, 10000);
+
+  it("idle shows the last update kept by the server", async () => {
+    vi.mocked(update.getCatalogUpdate).mockResolvedValue(job({ last_updated_at: "2026-12-20T09:00:00Z" }));
+    renderButton();
+    expect(await screen.findByText("Last updated 20 Dec 2026")).toBeInTheDocument();
+  });
 
   it("a failed job is shown as an error", async () => {
     vi.mocked(update.getCatalogUpdate)

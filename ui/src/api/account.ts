@@ -1,5 +1,5 @@
-// /api/me/, /api/auth/ and /api/account/: who is logged in, login/logout, profile and settings.
-import { csrfToken, request } from "./client";
+// /api/me/, /api/auth/ and /api/account/: who is logged in, logout, profile and settings.
+import { request } from "./client";
 import type { Msg } from "./types";
 
 export type Done = { messages: Msg[] };
@@ -74,14 +74,6 @@ export type Account = {
 /** Without a game the pending changes count every game. */
 export const getMe = (game?: string) => request<Me>("GET", `me/${game ? `?game=${encodeURIComponent(game)}` : ""}`);
 
-/** The login form needs the CSRF cookie before its POST. */
-export async function ensureCsrf() {
-  if (!csrfToken()) await request<void>("GET", "auth/csrf/");
-}
-
-/** `username` takes the username or the email address; without `remember` the session ends with the browser. */
-export const login = (username: string, password: string, remember = true) =>
-  request<{ ok: true }>("POST", "auth/login/", { username, password, remember });
 /** Always answers ok (it never tells whether the email exists). */
 export const requestPasswordReset = (email: string) => request<Done>("POST", "auth/password-reset/", { email });
 export const confirmPasswordReset = (data: { uid: string; token: string; new_password1: string; new_password2: string }) =>
