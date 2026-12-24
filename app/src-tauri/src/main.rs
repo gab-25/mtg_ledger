@@ -9,6 +9,7 @@ use ledger::catalog::{http, Sources};
 use ledger::images::ImageCache;
 use ledger::sync::job::SyncJobs;
 use ledger::Db;
+mod cookies;
 mod market;
 
 use market::{CallRegistry, TauriDriver};
@@ -86,10 +87,13 @@ fn main() {
                 .build()?;
             // Closing the app interrupts a running sync: market windows (even hidden ones) must not keep it alive.
             let handle = app.handle().clone();
-            main.on_window_event(move |event| {
-                if matches!(event, WindowEvent::Destroyed) {
-                    handle.exit(0);
+            main.on_window_event(move |event| match event {
+                // Too late to read the webview cookies once the window is destroyed: save the Cardmarket session now.
+                WindowEvent::CloseRequested { .. } => {
+                    market::save_open_cardmarket_session(&handle, &data_dir);
                 }
+                WindowEvent::Destroyed => handle.exit(0),
+                _ => {}
             });
             Ok::<(), Box<dyn Error>>(())
         })

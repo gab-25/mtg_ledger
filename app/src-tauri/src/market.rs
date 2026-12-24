@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::cookies;
 use async_trait::async_trait;
 use ledger::sync::driver::{MarketDriver, TabId, TabState};
 use ledger::sync::session::site;
@@ -48,6 +49,38 @@ pub fn webview_data_dir(data_dir: &Path, market: MarketCode) -> PathBuf {
     data_dir
         .join("webview")
         .join(format!("market-{}", short(market)))
+}
+
+/// Where the Cardmarket session cookies are kept.
+pub fn session_path(data_dir: &Path) -> PathBuf {
+    data_dir.join(cookies::FILE_NAME)
+}
+
+/// Saves the Cardmarket session cookies of `window`'s webview. Nothing to save (no session cookies, or the webview
+/// can't tell) leaves the file as it is: an empty read must not wipe a session that may still be valid.
+fn save_session_from(window: &WebviewWindow, data_dir: &Path) {
+    let session = match window.cookies() {
+        Ok(all) => cookies::session_cookies(&all),
+        Err(e) => {
+            eprintln!("mtg-ledger: cannot read the Cardmarket cookies: {e}");
+            return;
+        }
+    };
+    if session.is_empty() {
+        return;
+    }
+    if let Err(e) = cookies::save(&session_path(data_dir), &session) {
+        eprintln!("mtg-ledger: cannot save the Cardmarket session: {e}");
+    }
+}
+
+/// Saves the session from any open Cardmarket window (the app is closing).
+pub fn save_open_cardmarket_session(app: &AppHandle, data_dir: &Path) {
+    let prefix = format!("market-{}-", short(MarketCode::Cm));
+    let windows = app.webview_windows();
+    if let Some(window) = windows.values().find(|w| w.label().starts_with(&prefix)) {
+        save_session_from(window, data_dir);
+    }
 }
 
 fn did_not_answer(market: MarketCode) -> String {
@@ -241,13 +274,19 @@ impl MarketDriver for TauriDriver {
         let dir = webview_data_dir(&self.data_dir, market);
         std::fs::create_dir_all(&dir)
             .map_err(|e| Error::Source(format!("failed to create {}: {e}", dir.display())))?;
-        let url = url
+        let target: tauri::Url = url
             .parse()
             .map_err(|e| Error::Source(format!("invalid market url {url}: {e}")))?;
+        // Cardmarket opens on a blank page: the saved session cookies go in before the first request to the site.
+        let first = if market == MarketCode::Cm {
+            "about:blank".parse().expect("valid url")
+        } else {
+            target.clone()
+        };
         let loading = Arc::new(AtomicBool::new(true));
         let on_load = loading.clone();
         let on_load_registry = self.registry.clone();
-        let window = WebviewWindowBuilder::new(&self.app, &label, WebviewUrl::External(url))
+        let window = WebviewWindowBuilder::new(&self.app, &label, WebviewUrl::External(first))
             .title(format!("{} - MTG Ledger", site(market).name))
             .inner_size(1100.0, 800.0)
             .visible(false)
@@ -271,11 +310,30 @@ impl MarketDriver for TauriDriver {
             },
         );
         let registry = self.registry.clone();
-        window.on_window_event(move |event| {
-            if matches!(event, WindowEvent::Destroyed) {
-                registry.fail_tab(tab);
+        let app = self.app.clone();
+        let data_dir = self.data_dir.clone();
+        let window_label = window.label().to_string();
+        window.on_window_event(move |event| match event {
+            // The user closes the window: the webview is still alive, so its cookies can be read.
+            WindowEvent::CloseRequested { .. } if market == MarketCode::Cm => {
+                if let Some(w) = app.get_webview_window(&window_label) {
+                    save_session_from(&w, &data_dir);
+                }
             }
+            WindowEvent::Destroyed => registry.fail_tab(tab),
+            _ => {}
         });
+        if market == MarketCode::Cm {
+            for saved in cookies::load(&session_path(&self.data_dir)) {
+                if let Err(e) = window.set_cookie(cookies::to_cookie(&saved)) {
+                    eprintln!("mtg-ledger: cannot restore a Cardmarket cookie: {e}");
+                }
+            }
+            // `set_cookie` returns before the webview has stored the cookie; a read goes through the same cookie
+            // manager, so waiting for one makes sure the cookies are in before the first navigation.
+            let _ = window.cookies();
+            window.navigate(target).map_err(tauri_err)?;
+        }
         Ok(tab)
     }
 
@@ -311,7 +369,11 @@ impl MarketDriver for TauriDriver {
     }
 
     async fn remove(&self, tab: TabId) -> Result<()> {
-        if let Some((_, window)) = self.window(tab) {
+        if let Some((market, window)) = self.window(tab) {
+            if market == MarketCode::Cm {
+                // After a sync the session is the freshest it will be; once the window is gone the cookies are too.
+                save_session_from(&window, &self.data_dir);
+            }
             window.destroy().map_err(tauri_err)?;
         }
         self.registry.fail_tab(tab);

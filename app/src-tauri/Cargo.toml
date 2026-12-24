@@ -7,10 +7,12 @@ edition = "2021"
 ledger = { path = "../../crates/ledger" }
 tauri = { version = "2", features = [] }
 async-trait = "0.1"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1.55.0", features = ["sync", "time"] }
 
 [dev-dependencies]
+tempfile = "3"
 tokio = { version = "1.55.0", features = ["macros", "rt"] }
 
 [build-dependencies]
