@@ -1,11 +1,14 @@
 use std::error::Error;
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use ledger::api::{auth::LaunchTicket, serve, AppState};
 use ledger::catalog::job::CatalogJob;
 use ledger::catalog::{http, Sources};
 use ledger::images::ImageCache;
+use ledger::sync::driver::UnavailableDriver;
+use ledger::sync::job::SyncJobs;
 use ledger::Db;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
@@ -52,6 +55,7 @@ fn main() {
                 Some(app.path().resource_dir()?.join("ui/dist"))
             };
             let state = AppState {
+                sync_jobs: SyncJobs::new(db.clone(), Arc::new(UnavailableDriver)),
                 db,
                 catalog_job: job,
                 launch,

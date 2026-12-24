@@ -8,6 +8,7 @@ pub mod conflicts;
 pub mod driver;
 #[cfg(any(test, feature = "fake-driver"))]
 pub mod fake;
+pub mod job;
 pub mod links;
 pub mod matching;
 pub mod plan;

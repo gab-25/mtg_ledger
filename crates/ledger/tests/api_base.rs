@@ -48,6 +48,7 @@ async fn harness() -> Harness {
     let app = router(AppState {
         db: db.clone(),
         catalog_job: job,
+        sync_jobs: ledger::sync::fake::idle_jobs(db.clone()),
         launch,
         images: ledger::images::ImageCache::new(dir.path().join("images"), http::client()),
         ui_dir: Some(ui_dir),
@@ -390,8 +391,10 @@ async fn serve_binds_a_random_port() {
     let h = harness().await;
     let _ = &h.ticket;
     let (launch, _) = LaunchTicket::new();
+    let db = Db::open_in_memory().unwrap();
     let state = AppState {
-        db: Db::open_in_memory().unwrap(),
+        sync_jobs: ledger::sync::fake::idle_jobs(db.clone()),
+        db,
         catalog_job: CatalogJob::new(
             Db::open_in_memory().unwrap(),
             http::client(),
@@ -432,8 +435,10 @@ async fn game_param_accepts_mtg_and_refuses_others() {
 async fn serve_refuses_non_loopback_addresses() {
     let h = harness().await;
     let (launch, _) = LaunchTicket::new();
+    let db = Db::open_in_memory().unwrap();
     let state = AppState {
-        db: Db::open_in_memory().unwrap(),
+        sync_jobs: ledger::sync::fake::idle_jobs(db.clone()),
+        db,
         catalog_job: CatalogJob::new(
             Db::open_in_memory().unwrap(),
             http::client(),

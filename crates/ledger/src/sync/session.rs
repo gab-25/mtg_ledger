@@ -75,7 +75,7 @@ pub fn is_challenged_error(err: &Error) -> bool {
 }
 
 /// The errors the user fixes in the window ("not logged in", Cloudflare's check mid-run): the window is kept.
-fn needs_user(error: &str) -> bool {
+pub(crate) fn needs_user(error: &str) -> bool {
     let e = error.to_lowercase();
     e.contains("not logged in") || e.contains("confirm you're human")
 }

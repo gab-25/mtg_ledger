@@ -244,3 +244,8 @@ impl AgentCall for FakeAgent {
         reply.map_err(Error::Source)
     }
 }
+
+/// Sync jobs over a default `FakeDriver` (for the API harnesses that don't run a sync).
+pub fn idle_jobs(db: crate::Db) -> super::job::SyncJobs {
+    super::job::SyncJobs::new(db, Arc::new(FakeDriver::new(FakeOptions::default())))
+}

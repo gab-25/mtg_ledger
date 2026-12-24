@@ -47,3 +47,40 @@ pub trait MarketDriver: Send + Sync {
     /// `Err` with that exact text, no answer is "The <market> tab did not answer (was it closed or reloaded?).".
     async fn call(&self, tab: TabId, req: Value) -> Result<Value>;
 }
+
+/// A driver for builds without market windows: every command fails with "Market windows are not available".
+pub struct UnavailableDriver;
+
+fn unavailable<T>() -> Result<T> {
+    Err(crate::Error::Source(
+        "Market windows are not available".into(),
+    ))
+}
+
+#[async_trait]
+impl MarketDriver for UnavailableDriver {
+    async fn create(&self, _: MarketCode, _: &str) -> Result<TabId> {
+        unavailable()
+    }
+    async fn navigate(&self, _: TabId, _: &str) -> Result<()> {
+        unavailable()
+    }
+    async fn get(&self, _: TabId) -> Result<Option<TabState>> {
+        unavailable()
+    }
+    async fn focus(&self, _: TabId) -> Result<()> {
+        unavailable()
+    }
+    async fn remove(&self, _: TabId) -> Result<()> {
+        unavailable()
+    }
+    async fn is_challenge(&self, _: TabId) -> Result<Option<bool>> {
+        unavailable()
+    }
+    async fn inject(&self, _: TabId, _: MarketCode) -> Result<()> {
+        unavailable()
+    }
+    async fn call(&self, _: TabId, _: Value) -> Result<Value> {
+        unavailable()
+    }
+}

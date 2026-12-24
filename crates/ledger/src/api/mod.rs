@@ -15,6 +15,7 @@ pub mod sale;
 pub mod saved_views;
 pub mod static_ui;
 pub mod sync;
+pub mod sync_run;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -30,12 +31,14 @@ pub use errors::ApiError;
 
 use crate::catalog::job::CatalogJob;
 use crate::images::ImageCache;
+use crate::sync::job::SyncJobs;
 use crate::{Db, Error, Result};
 
 #[derive(Clone)]
 pub struct AppState {
     pub db: Db,
     pub catalog_job: CatalogJob,
+    pub sync_jobs: SyncJobs,
     pub launch: LaunchTicket,
     pub images: ImageCache,
     pub ui_dir: Option<PathBuf>,
@@ -93,6 +96,7 @@ pub fn router(state: AppState) -> Router {
             get(sale::item).put(sale::save).delete(sale::delete),
         )
         .route("/sync/", get(sync::page))
+        .route("/sync/run/", get(sync_run::status).post(sync_run::start))
         .route("/sync/conflicts/{id}/resolve/", post(sync::resolve))
         .route("/repricing/quote/", get(repricing::quote))
         .route("/catalog/", get(catalog::catalog))
