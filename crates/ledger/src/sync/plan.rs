@@ -111,8 +111,8 @@ pub fn plan(conn: &Connection, market: Market) -> Result<Plan> {
         }),
         changes,
         unpriced: Some(waiting),
-        // TODO(plan 4): the shipped Cardmarket orders still without a commission (there are no orders yet)
-        fees_wanted: Some(Vec::new()),
+
+        fees_wanted: Some(crate::orders::fees_wanted(conn, market)?),
     })
 }
 

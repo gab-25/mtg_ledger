@@ -1149,35 +1149,6 @@ fn the_summary_is_logged_with_its_level() {
 }
 
 #[test]
-fn orders_are_not_saved_until_plan_4() {
-    let db = setup();
-    db.with(|c| {
-        let r = run(c, "cm", json!({
-            "orders": [{
-                "market_order_id": "1001", "state": "paid", "buyer_username": "bob", "buyer_name": "Bob Rossi",
-                "ship_name": "Bob Rossi", "ship_street": "", "ship_zip": "", "ship_city": "Roma", "ship_province": "",
-                "ship_country": "", "ship_country_code": "IT", "ship_note": "", "shipping_method": "Letter",
-                "tracked": false, "tracking_code": "", "paid_at": "2026-01-01T00:00:00Z", "sent_at": null,
-                "items_total": "10.00", "shipping_cost": "1.50", "market_fee": "0.50", "total": 11.5, "net": null,
-                "currency": "EUR",
-                "items": [{"market_item_id": "L1", "name": "Sheoldred, the Apocalypse", "expansion": "DMU",
-                           "condition": "LP", "language": "IT", "foil": false, "quantity": 1, "price": "10.00"}]
-            }],
-            "fees": [{"market_order_id": "1001", "market_fee": "0.23"}],
-        }));
-        assert_eq!(r.orders_new, 0);
-        let saved: i64 = c.query_row("SELECT COUNT(*) FROM \"order\"", [], |r| r.get(0))?;
-        assert_eq!(saved, 0); // the table exists, saving comes with the next task
-        assert!(plan(c, Market::Cardmarket)?.fees_wanted.unwrap().is_empty());
-        let synced: Option<String> =
-            c.query_row("SELECT orders_synced_at FROM market_connection WHERE market = 'cm'", [], |r| r.get(0))?;
-        assert!(synced.is_none());
-        Ok(())
-    })
-    .unwrap();
-}
-
-#[test]
 fn a_negative_fee_is_skipped_with_a_warning() {
     let db = setup();
     db.with(|c| {

@@ -13,11 +13,14 @@ use super::conflicts::diff_listings;
 use super::links::{learn, Reported};
 use super::plan::action_of;
 use super::prices::set_issue;
-use super::types::{ChangeResult, PlanAction, Report, ReportResponse, StockRow};
+use super::types::{
+    ChangeResult, OrderRow, OrderState, PlanAction, Report, ReportResponse, StockRow,
+};
 use super::{log, mark_synced, Level};
 use crate::collection::timestamp;
 use crate::domain::Market;
 use crate::money;
+use crate::orders::{self, OrderFields, OrderLine};
 use crate::Result;
 
 /// The listing a result applies to.
@@ -230,6 +233,110 @@ fn stock_price(row: &StockRow) -> std::result::Result<Option<i64>, String> {
         .transpose()
 }
 
+/// An amount of an order: a decimal with at most two places, possibly negative (a net can be), in cents.
+fn order_amount(value: &Option<String>) -> std::result::Result<Option<i64>, String> {
+    let Some(text) = value.as_deref().map(str::trim) else {
+        return Ok(None);
+    };
+    let (negative, digits) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text),
+    };
+    let cents = money::parse(digits).map_err(|e| format!("invalid amount {text:?}: {e}"))?;
+    Ok(Some(if negative { -cents } else { cents }))
+}
+
+/// A market date as stored by the app (UTC, `collection::timestamp()` format); None when absent or blank.
+fn order_date(value: &Option<String>) -> std::result::Result<Option<String>, String> {
+    let Some(text) = value.as_deref().map(str::trim).filter(|t| !t.is_empty()) else {
+        return Ok(None);
+    };
+    let parsed = chrono::DateTime::parse_from_rfc3339(text)
+        .map(|d| d.with_timezone(&chrono::Utc))
+        .or_else(|_| {
+            chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S%.f").map(|d| d.and_utc())
+        })
+        .map_err(|_| format!("invalid date {text:?}"))?;
+    Ok(Some(
+        parsed.to_rfc3339_opts(chrono::SecondsFormat::Micros, false),
+    ))
+}
+
+type PreparedOrder = (String, OrderFields, Vec<OrderLine>);
+
+/// An order row as the fields and lines to save (`extension._save_order`), or why it cannot be saved.
+fn prepare_order(order: &OrderRow) -> std::result::Result<PreparedOrder, String> {
+    if order.market_order_id.trim().is_empty() {
+        return Err("no order id".into());
+    }
+    let mut lines = Vec::new();
+    for item in &order.items {
+        if item.quantity < 1 {
+            return Err(format!(
+                "invalid quantity {} of {}",
+                item.quantity, item.name
+            ));
+        }
+        lines.push(OrderLine {
+            market_item_id: item.market_item_id.clone(),
+            market_listing_id: item.market_listing_id.clone().unwrap_or_default(),
+            name: item.name.clone(),
+            expansion: item.expansion.clone(),
+            quantity: Some(item.quantity),
+            price_cents: order_amount(&item.price)?,
+            condition: item.condition.clone(),
+            language: item.language.clone(),
+            foil: item.foil,
+        });
+    }
+    let total = order_amount(&order.total)?;
+    let fee = order_amount(&order.market_fee)?;
+    let mut net = order_amount(&order.net)?;
+    // never clears a fee or net learned elsewhere: None leaves them as stored
+    if net.is_none() {
+        if let (Some(total), Some(fee)) = (total, fee) {
+            net = Some(total - fee);
+        }
+    }
+    let paid_at = order_date(&order.paid_at)?;
+    let state = match order.state {
+        OrderState::Paid => "paid",
+        OrderState::Sent => "sent",
+        OrderState::Arrived => "arrived",
+        OrderState::Canceled => "canceled",
+    };
+    let fields = OrderFields {
+        code: order.market_order_id.chars().take(40).collect(),
+        state: state.into(),
+        buyer_username: order.buyer_username.clone(),
+        buyer_name: order.buyer_name.clone(),
+        ship_name: order.ship_name.clone(),
+        ship_street: order.ship_street.clone(),
+        ship_zip: order.ship_zip.clone(),
+        ship_city: order.ship_city.clone(),
+        ship_province: order.ship_province.clone(),
+        ship_country: order.ship_country.clone(),
+        ship_country_code: order.ship_country_code.clone(),
+        ship_note: order.ship_note.clone(),
+        shipping_method: order.shipping_method.clone(),
+        tracked: order.tracked,
+        tracking_code: order.tracking_code.clone(),
+        size: order.items.iter().map(|i| i.quantity).sum(),
+        created_at: paid_at.clone(),
+        paid_at,
+        sent_at: order_date(&order.sent_at)?,
+        items_total_cents: order_amount(&order.items_total)?,
+        shipping_cost_cents: order_amount(&order.shipping_cost)?,
+        market_fee_cents: fee,
+        total_cents: total,
+        net_cents: net,
+        currency: order.currency.clone(),
+        raw: serde_json::to_string(order).expect("order row serializes"),
+        ..OrderFields::default()
+    };
+    Ok((order.market_order_id.clone(), fields, lines))
+}
+
 type ValidStock = (Vec<StockRow>, Vec<Option<i64>>, Vec<String>, Vec<String>);
 
 /// The stock rows that can be compared with ours, with their prices, and a warning for each one that cannot (an
@@ -275,12 +382,24 @@ pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
         }
         None => (None, Vec::new(), Vec::new(), Vec::new()),
     };
+    let mut fees = Vec::new();
     for fee in report.fees.iter().flatten() {
-        if let Err(e) = money::parse(&fee.market_fee) {
-            skipped.push(format!(
+        match money::parse(&fee.market_fee) {
+            Ok(cents) => fees.push((fee.market_order_id.clone(), cents)),
+            Err(e) => skipped.push(format!(
                 "fee of order {} skipped (invalid fee {:?}: {e})",
                 fee.market_order_id, fee.market_fee
-            ));
+            )),
+        }
+    }
+    let mut orders_to_save = Vec::new();
+    for order in report.orders.iter().flatten() {
+        match prepare_order(order) {
+            Ok(prepared) => orders_to_save.push(prepared),
+            Err(reason) => skipped.push(format!(
+                "order {} skipped ({reason})",
+                order.market_order_id
+            )),
         }
     }
     let tx = conn.unchecked_transaction()?;
@@ -319,9 +438,12 @@ pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
         }
     }
 
-    // TODO(plan 4): save the orders, and the fees read for `fees_wanted`, once orders exist; for now the sections
-    // are accepted and dropped.
-    let orders_new = 0;
+    let mut orders_new = 0;
+    for (market_order_id, fields, lines) in &orders_to_save {
+        let (_, created) = orders::save_order(&tx, market, market_order_id, fields, lines)?;
+        orders_new += i64::from(created);
+    }
+    orders::save_fees(&tx, market, &fees)?;
 
     let (conflicts, unmatched) = match &stock {
         Some(stock) => reconcile(&tx, market, stock, &stock_prices, &unreadable)?,
@@ -340,6 +462,12 @@ pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
         Some(error).filter(|e| !e.is_empty()),
         handle.as_deref(),
     )?;
+    if report.orders.is_some() {
+        tx.execute(
+            "UPDATE market_connection SET orders_synced_at = ?2 WHERE market = ?1",
+            params![market.code(), timestamp()],
+        )?;
+    }
 
     for note in &skipped {
         log(&tx, Level::Warn, &format!("{label}: {note}"))?;
