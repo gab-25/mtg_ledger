@@ -7,20 +7,12 @@ import * as repricing from "../api/repricing";
 import * as api from "../api/sale";
 import type { ListingStats, Listings, SaleRow } from "../api/sale";
 import { useShownUrl } from "@/test/location";
-import { useExtension } from "../extension";
 import { me, mockMe, renderPage } from "../test/renderPage";
 
 vi.mock("../api/account");
 vi.mock("../api/collection");
 vi.mock("../api/repricing");
 vi.mock("../api/sale");
-vi.mock("../extension");
-
-function mockExtension(over: Partial<ReturnType<typeof useExtension>> = {}) {
-  vi.mocked(useExtension).mockReturnValue({
-    available: true, checking: false, paired: true, version: "1.0.0", ship: vi.fn(), ...over,
-  });
-}
 
 const STATUSES: [string, string][] = [
   ["published", "Published"], ["to_publish", "To publish"], ["paused", "Paused"], ["error", "Error"], ["sold", "Sold"],
@@ -50,7 +42,6 @@ const ZERO: ListingStats = { active: 0, value: "0", sold_month: 0, to_publish: 0
 
 beforeEach(() => {
   mockMe();
-  mockExtension();
   vi.mocked(collection.getChoices).mockResolvedValue({ conditions: [], languages: [], listing_statuses: STATUSES });
 });
 

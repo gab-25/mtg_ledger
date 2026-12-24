@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 
 export type MarketReading = { market: Market; price: string | null; offers: number | null; at: string | null };
 
-/** The title of a reading: what the price is, and when the extension read it. */
+/** The title of a reading: what the price is, and when the app read it. */
 export function marketTitle(r: MarketReading, now: Date = new Date()): string {
   const base = "Lowest offer of other sellers, same condition, language and foil";
   return r.at ? `${base} · read ${naturaltime(r.at, now)}` : base;
@@ -26,7 +26,7 @@ export function MarketReadingLine({ reading: r, compact = false, now, className 
   );
 }
 
-/** The market price(s) the extension read for a listing, one line per market. */
+/** The market price(s) the app read for a listing, one line per market. */
 export default function MarketPrices({ readings, compact = false, now }: { readings: MarketReading[]; compact?: boolean; now?: Date }) {
   if (!readings.length) return <span className="text-muted-foreground">—</span>;
   const at = now ?? new Date();

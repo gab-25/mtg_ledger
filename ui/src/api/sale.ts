@@ -1,4 +1,4 @@
-// /api/listings/: the listings on Cardmarket and CardTrader (one per item and market), the listing form (the extension publishes them).
+// /api/listings/: the listings on Cardmarket and CardTrader (one per item and market), the listing form (the sync publishes them).
 import type { BadgeData } from "./types";
 import type { Done } from "./account";
 import { gameQuery, request } from "./client";
@@ -9,14 +9,14 @@ export type Market = "cm" | "ct";
 /** to_publish: changed here, not on the market yet; error: the market rejected it (see error_message). */
 export type ListingStatus = "to_publish" | "published" | "paused" | "error" | "sold";
 
-/** One of the market's closest products the extension saw when it found none for certain (`id`: Cardmarket product,
+/** One of the market's closest products the app saw when it found none for certain (`id`: Cardmarket product,
  * CardTrader blueprint). */
 export type IssueCandidate = { name: string; expansion: string; number: string; id: number | null };
 
-/** Why the extension could not find the listing's product on its market, or read its offers, at the last sync. */
+/** Why the app could not find the listing's product on its market, or read its offers, at the last sync. */
 export type MarketIssue = { text: string; candidates: IssueCandidate[]; at: string | null };
 
-/** The listing's market price, as the extension last read it on its market: the lowest comparable offer (same
+/** The listing's market price, as the app last read it on its market: the lowest comparable offer (same
  * condition, language and foil). All null: never read; market_price null with market_price_at set: no offer there. */
 export type ListingMarketPrice = {
   market_price: string | null;
@@ -71,7 +71,7 @@ export type Listings = {
 export type ListingFields = { market: Market; quantity: string; price: string; status: string };
 
 /** The seller's own link of the item's card to a product on the market: `product_id` (Cardmarket product, CardTrader
- * blueprint) and `url` to open it there, null when not known; `pending_url`: a pasted Cardmarket URL the extension
+ * blueprint) and `url` to open it there, null when not known; `pending_url`: a pasted Cardmarket URL the app
  * reads at the next sync (Cardmarket URLs carry no id). */
 export type MarketLink = { product_id: number | null; pending_url: string | null; url: string | null };
 

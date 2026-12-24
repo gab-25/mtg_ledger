@@ -91,7 +91,7 @@ function ErrorMessage({ row }: { row: SaleRow }) {
   return <span className="text-[11.5px] text-danger">{row.error_message}</span>;
 }
 
-/** Why the extension found no product or price for the listing on its market (the closest ones are in its dialog). */
+/** Why the app found no product or price for the listing on its market (the closest ones are in its dialog). */
 function IssueMessage({ row }: { row: SaleRow }) {
   if (!row.market_issue) return null;
   return (

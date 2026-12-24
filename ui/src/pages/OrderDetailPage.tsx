@@ -22,7 +22,7 @@ import { cn } from "@/lib/utils";
 import PageState from "../components/PageState";
 import { dateTime, euro, naturaltime } from "../format";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
-import { useExtension } from "../extension";
+import { useShipJob } from "../components/useShipJob";
 import { useNotify } from "../notifications";
 
 /** Small uppercase grey heading inside the order panel (mockup's "Pick list"). */
@@ -237,8 +237,8 @@ function Order({ order }: { order: OrderDetail }) {
   useDocumentTitle(`Order #${order.code}`);
   const [tracking, setTracking] = useState(order.tracking_code);
   const [picked, toggle] = usePicked(order);
-  // Orders of both markets are marked shipped by the browser extension, on the market's order page.
-  const extension = useExtension();
+  // Orders of both markets are marked shipped by the backend, in the market's window.
+  const shipJob = useShipJob();
   const navigate = useNavigate();
   const notify = useNotify();
   const [shippingNow, setShipping] = useState(false);
@@ -246,7 +246,6 @@ function Order({ order }: { order: OrderDetail }) {
   const pack = useAction((force: boolean) => packOrder(order.id, force));
   const unpack = useAction(() => unpackOrder(order.id));
   const clearIssue = useAction(() => reportIssue(order.id, ""));
-  const extensionReady = extension.available && extension.paired;
   const name = marketName(order.market);
   const required = order.via_cardtrader_zero || order.tracked;
   const { copies, done } = pickedCopies(order.items, picked);
@@ -272,18 +271,23 @@ function Order({ order }: { order: OrderDetail }) {
   }
 
   async function ship() {
-    if (!extensionReady) return;
     if (required && !tracking.trim()) {
       notify([{ level: "error", text: "Tracked orders need a tracking code before shipping." }]);
       return;
     }
     setShipping(true);
-    const result = await extension.ship(
-      { market: order.market, market_order_id: order.market_order_id, tracking_code: tracking.trim() },
-      { navigates: true },
-    );
+    const outcome = await shipJob.run([{ id: order.id, tracking_code: tracking.trim() }], [order.market]);
     setShipping(false);
-    if (result.ok) void navigate({ to: "/$game/orders", params: { game } });
+    const result = outcome.status?.results.find((r) => r.id === order.id);
+    if (outcome.problem && !result?.ok) {
+      notify([{ level: "error", text: outcome.problem }]);
+    } else if (result?.ok) {
+      notify([{ level: "success", text: `Order marked as shipped on ${name}.` }], { afterNavigation: true });
+      void navigate({ to: "/$game/orders", params: { game } });
+    } else {
+      const error = result?.error ?? outcome.status?.error;
+      notify([{ level: "error", text: `The order could not be marked as shipped on ${name}${error ? `: ${error}` : "."}` }]);
+    }
   }
 
   const slip = (className: string) => (
@@ -426,18 +430,13 @@ function Order({ order }: { order: OrderDetail }) {
                       <Input type="text" name="tracking_code" id="id_tracking_code" maxLength={120} value={tracking}
                         onChange={(e) => setTracking(e.target.value)} />
                     </Field>
-                    {/* The extension only marks shipped: there is no "save the code only" on the markets. */}
-                    <Button type="submit" variant="primary" disabled={shippingNow || !extensionReady}
-                      aria-describedby={extensionReady ? undefined : "ship-extension-hint"}>
+                    {/* The markets only take "shipped": there is no "save the code only". */}
+                    <Button type="submit" variant="primary" disabled={shippingNow}>
                       {shippingNow ? "Marking as shipped…" : "Mark as shipped"}
                     </Button>
                   </form>
-                  <p id="ship-extension-hint" className={cn(HINT, "m-0")}>
-                    {extensionReady
-                      ? `“Mark as shipped” asks the CardLedger extension to mark the order shipped on ${name} (with the tracking code), then moves it to Shipped. Keep ${name} signed in in this browser.`
-                      : extension.available
-                        ? `${name} orders are marked shipped by the CardLedger extension: pair it with your account (Account → Connected markets) to ship from here.`
-                        : `${name} orders are marked shipped by the CardLedger browser extension: install it and pair it (Account → Connected markets) to ship from here.`}
+                  <p className={cn(HINT, "m-0")}>
+                    {`“Mark as shipped” marks the order shipped on ${name} (with the tracking code), then moves it to Shipped.`}
                     {order.via_cardtrader_zero && " CardTrader Zero orders must have a tracking code before shipping."}
                   </p>
                 </>

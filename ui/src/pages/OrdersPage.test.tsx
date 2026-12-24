@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import * as account from "../api/account";
 import * as api from "../api/orders";
 import type { OrderRow, Orders } from "../api/orders";
-import { useExtension } from "../extension";
+import * as shipApi from "../api/ship";
 import { useShownUrl } from "@/test/location";
 import { mockMe, renderPage } from "../test/renderPage";
 
@@ -16,15 +16,7 @@ function Probe() {
 
 vi.mock("../api/account");
 vi.mock("../api/orders");
-vi.mock("../extension");
-
-const ship = vi.fn();
-function mockExtension(over: Partial<ReturnType<typeof useExtension>> = {}) {
-  vi.mocked(useExtension).mockReturnValue({
-    available: true, checking: false, paired: true, version: "1.0.0", ship, ...over,
-  });
-}
-beforeEach(() => mockExtension());
+vi.mock("../api/ship");
 
 export function orderRow(over: Partial<OrderRow> = {}): OrderRow {
   return {
@@ -139,14 +131,17 @@ describe("OrdersPage", () => {
 
   it("shipping the selection clears it", async () => {
     vi.mocked(api.getOrders).mockResolvedValue(orders());
-    ship.mockResolvedValue({ market: "ct", market_order_id: "5", ok: true });
+    vi.mocked(shipApi.startShip).mockResolvedValue({
+      state: "done", done: 1, total: 1, results: [{ id: 5, market: "ct", ok: true, error: null }], needs_user: false,
+      started_at: null, finished_at: null, error: null,
+    });
     renderPage("/mtg/orders");
     await userEvent.click(await screen.findByRole("checkbox", { name: "Select order #c5" }));
     await userEvent.click(screen.getByRole("button", { name: "Mark 1 as shipped" }));
     const dialog = await screen.findByRole("dialog", { name: "Mark 1 order as shipped" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Confirm shipment" }));
     expect(await within(dialog).findByText("1 order marked as shipped.")).toBeInTheDocument();
-    expect(ship).toHaveBeenCalledWith({ market: "ct", market_order_id: "5", tracking_code: "" });
+    expect(shipApi.startShip).toHaveBeenCalledWith([{ id: 5, tracking_code: "" }]);
     expect(screen.queryByRole("region", { name: "Selected orders" })).not.toBeInTheDocument();
   });
 

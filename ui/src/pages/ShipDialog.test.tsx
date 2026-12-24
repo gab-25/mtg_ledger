@@ -1,23 +1,20 @@
 import { render as rtl, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import type { ShipResult } from "../extension";
-import { useExtension } from "../extension";
 import { Providers } from "../test/renderPage";
 import type { OrderRow } from "../api/orders";
+import { ApiError } from "../api/client";
+import * as shipApi from "../api/ship";
+import type { ShipStatus } from "../api/ship";
 import ShipDialog from "./ShipDialog";
 
 vi.mock("../api/account");
 vi.mock("../api/orders");
-vi.mock("../extension");
+vi.mock("../api/ship");
 
-const ship = vi.fn();
-function mockExtension(over: Partial<ReturnType<typeof useExtension>> = {}) {
-  vi.mocked(useExtension).mockReturnValue({
-    available: true, checking: false, paired: true, version: "1.0.0", ship, ...over,
-  });
+function status(over: Partial<ShipStatus> = {}): ShipStatus {
+  return { state: "done", done: 0, total: 0, results: [], needs_user: false, started_at: null, finished_at: null, error: null, ...over };
 }
-beforeEach(() => mockExtension());
 
 function orderRow(over: Partial<OrderRow>): OrderRow {
   return {
@@ -67,48 +64,78 @@ describe("ShipDialog", () => {
     expect(within(dialog).getByRole("button", { name: "Confirm shipment" })).toBeEnabled();
   });
 
-  it("ships them one by one through the extension, showing each result; failed ones can be tried again", async () => {
+  it("ships the selected orders and shows each result", async () => {
     const onShipped = vi.fn();
-    let resolveFirst!: (r: ShipResult) => void;
-    ship.mockImplementationOnce(() => new Promise((r) => { resolveFirst = r; }))
-      .mockResolvedValueOnce({ market: "ct", market_order_id: "m2", ok: false, error: "Not signed in" });
+    vi.mocked(shipApi.startShip).mockResolvedValueOnce(status({
+      done: 2, total: 2,
+      results: [{ id: 1, market: "cm", ok: true, error: null }, { id: 2, market: "ct", ok: false, error: "Not signed in" }],
+    }));
     const dialog = renderDialog(onShipped);
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Tracking number for #1960" }), " RR 4471 ");
     await userEvent.click(within(dialog).getByRole("button", { name: "Confirm shipment" }));
     const [first, second] = within(dialog).getAllByRole("listitem");
-    expect(within(first).getByText("Marking as shipped…")).toHaveAttribute("data-tone", "info");
-    expect(ship).toHaveBeenCalledTimes(1); // sequential: the second waits
-    expect(ship).toHaveBeenCalledWith({ market: "cm", market_order_id: "m1", tracking_code: "RR 4471" });
-    expect(within(dialog).getByRole("button", { name: "Shipping…" })).toBeDisabled();
-    resolveFirst({ market: "cm", market_order_id: "m1", ok: true });
     expect(await within(second).findByText("Failed: Not signed in")).toHaveAttribute("data-tone", "bad");
+    expect(shipApi.startShip).toHaveBeenCalledWith([{ id: 1, tracking_code: "RR 4471" }, { id: 2, tracking_code: "" }]);
     expect(within(first).getByText("Shipped")).toHaveAttribute("data-tone", "ok");
-    expect(ship).toHaveBeenLastCalledWith({ market: "ct", market_order_id: "m2", tracking_code: "" });
     expect(onShipped).toHaveBeenCalledTimes(1);
     expect(within(dialog).getByRole("status")).toHaveTextContent("1 order could not be marked as shipped");
     expect(within(first).getByRole("textbox")).toBeDisabled();
 
-    ship.mockResolvedValueOnce({ market: "ct", market_order_id: "m2", ok: true });
+    // Try again sends only the failed one.
+    vi.mocked(shipApi.startShip).mockResolvedValueOnce(status({ done: 1, total: 1, results: [{ id: 2, market: "ct", ok: true, error: null }] }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
     expect(await within(dialog).findByText("2 orders marked as shipped.")).toBeInTheDocument();
-    expect(ship).toHaveBeenCalledTimes(3);
+    expect(shipApi.startShip).toHaveBeenLastCalledWith([{ id: 2, tracking_code: "" }]);
     expect(within(dialog).queryByRole("button", { name: /Confirm|Try again/ })).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByText("Close"));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("is disabled with the reason when the extension is missing or unpaired", () => {
-    mockExtension({ available: false, paired: false });
-    const { unmount } = render();
-    let dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByRole("status")).toHaveTextContent("install it and pair it");
-    expect(within(dialog).getByRole("button", { name: "Confirm shipment" })).toBeDisabled();
-    unmount();
+  it("follows the job every second while it runs", async () => {
+    vi.mocked(shipApi.startShip).mockResolvedValueOnce(status({ state: "running", done: 0, total: 2 }));
+    vi.mocked(shipApi.getShip).mockResolvedValueOnce(status({ state: "running", done: 1, total: 2, results: [{ id: 1, market: "cm", ok: true, error: null }] }))
+      .mockResolvedValueOnce(status({
+        done: 2, total: 2, results: [{ id: 1, market: "cm", ok: true, error: null }, { id: 2, market: "ct", ok: true, error: null }],
+      }));
+    const dialog = renderDialog();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Tracking number for #1960" }), "RR1");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm shipment" }));
+    expect(within(dialog).getByRole("button", { name: "Shipping…" })).toBeDisabled();
+    expect(await within(dialog).findByText("2 orders marked as shipped.", {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(shipApi.getShip).toHaveBeenCalledTimes(2);
+  });
 
-    mockExtension({ available: true, paired: false });
-    render();
-    dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByRole("status")).toHaveTextContent("pair it with your account");
-    expect(within(dialog).getByRole("button", { name: "Confirm shipment" })).toHaveAccessibleDescription(/pair it with your account/);
+  it("busy explains a sync is running", async () => {
+    vi.mocked(shipApi.startShip).mockRejectedValueOnce(new ApiError("A sync or shipment is running for this market.", 409, "busy"));
+    const dialog = renderDialog();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Tracking number for #1960" }), "RR1");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm shipment" }));
+    expect(await within(dialog).findByText("A sync of Cardmarket and CardTrader is running: try again when it ends.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Confirm shipment" })).toBeEnabled();
+  });
+
+  it("busy because a shipment is running shows that", async () => {
+    vi.mocked(shipApi.startShip).mockRejectedValueOnce(new ApiError("A shipment is already running.", 409, "busy"));
+    const dialog = renderDialog();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Tracking number for #1960" }), "RR1");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm shipment" }));
+    expect(await within(dialog).findByText("A shipment is already running.")).toBeInTheDocument();
+  });
+
+  it("asks to log in when the market window needs the user", async () => {
+    vi.mocked(shipApi.startShip).mockResolvedValueOnce(status({
+      done: 2, total: 2, needs_user: true,
+      results: [{ id: 1, market: "cm", ok: false, error: "Not logged in" }, { id: 2, market: "ct", ok: true, error: null }],
+    }));
+    const dialog = renderDialog();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Tracking number for #1960" }), "RR1");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm shipment" }));
+    expect(await within(dialog).findByText("Log in or confirm you're human in the Cardmarket window, then try again.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Failed: Not logged in")).toBeInTheDocument();
+  });
+
+  it("says nothing about an extension or pairing", () => {
+    const dialog = renderDialog();
+    expect(dialog).not.toHaveTextContent(/extension|pair/i);
   });
 });

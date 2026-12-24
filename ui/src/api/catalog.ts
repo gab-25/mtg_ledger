@@ -1,5 +1,5 @@
 // /api/catalog/: every printing of the game's catalog, cards and sealed, with the user's copies (the catalog holds no
-// prices: market prices are read per listing by the extension).
+// prices: market prices are read per listing from the market windows).
 import type { Page } from "./collection";
 import { gameQuery, request } from "./client";
 import type { PrintingKind } from "./types";

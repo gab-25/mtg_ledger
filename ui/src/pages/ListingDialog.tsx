@@ -78,7 +78,7 @@ export function readingsOf(l: ListingMarketPrice & { market: Market }): MarketRe
   return [{ market: l.market, price: l.market_price, offers: l.market_offers, at: l.market_price_at }];
 }
 
-/** Why the extension found no product or price on the market at the last sync, with the closest products it saw:
+/** Why the app found no product or price on the market at the last sync, with the closest products it saw:
  * what to compare with the card, to fix its market link or set the price by hand. */
 function IssueNote({ market, issue, fixable }: { market: Market; issue: MarketIssue; fixable: boolean }) {
   const name = marketName(market);

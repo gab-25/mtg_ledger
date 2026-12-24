@@ -1,4 +1,4 @@
-// /api/orders/: the sale orders from Cardmarket and CardTrader, their packing list (the extension imports them and marks them shipped).
+// /api/orders/: the sale orders from Cardmarket and CardTrader, their packing list (the sync imports them; the app marks them shipped on the markets).
 import type { BadgeData } from "./types";
 import type { Done } from "./account";
 import { request } from "./client";
@@ -8,7 +8,7 @@ export type OrderRow = {
   id: number;
   code: string;
   market: Market;
-  /** The order's id on its market (what the extension uses to mark it shipped there). */
+  /** The order's id on its market (what the app uses to mark it shipped there). */
   market_order_id: string;
   packing_number: number | null;
   can_ship: boolean;

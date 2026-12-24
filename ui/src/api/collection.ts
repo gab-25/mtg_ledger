@@ -21,7 +21,7 @@ export type CollectionRow = PrintingFields & {
   condition_label: string;
   language: string;
   quantity: number;
-  /** The item's market price: the lowest of its active listings' (read by the extension), null without one. */
+  /** The item's market price: the lowest of its active listings' (read from the market windows), null without one. */
   market_price: string | null;
   /** The market price read for each active listing of the item, at least once (price null: no offer there). */
   market: MarketReading[];
