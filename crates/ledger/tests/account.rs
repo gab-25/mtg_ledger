@@ -368,3 +368,23 @@ async fn me_counts_orders_and_shipments() {
     assert_eq!(counts["orders_to_pack"], 1);
     assert_eq!(counts["shipment_problems"], 1);
 }
+
+#[tokio::test]
+async fn me_counts_the_rules() {
+    let h = harness().await;
+    for (name, enabled, draft) in [("on", 1, 0), ("off", 0, 0), ("draft", 1, 1)] {
+        h.db.with(|c| {
+            c.execute(
+                "INSERT INTO repricing_rule(name, enabled, draft, created_at, updated_at) VALUES (?1, ?2, ?3, 't', 't')",
+                rusqlite::params![name, enabled, draft],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    }
+    let counts = me(&h).await["counts"].clone();
+    assert_eq!(
+        (counts["rules_on"].as_i64(), counts["rules_total"].as_i64()),
+        (Some(1), Some(3))
+    );
+}

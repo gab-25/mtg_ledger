@@ -63,7 +63,8 @@ pub async fn me(game: GameParam, State(state): State<AppState>) -> Result<Json<V
             "live_listings": n("SELECT COUNT(*) FROM listing WHERE status = 'published' AND pending_delete = 0")?,
             "orders_to_pack": crate::orders::query::to_pack_count(conn)?,
             "shipment_problems": crate::orders::query::problem_count(conn)?,
-            "rules_on": 0, "rules_total": 0,
+            "rules_on": n("SELECT COUNT(*) FROM repricing_rule WHERE enabled = 1 AND draft = 0")?,
+            "rules_total": n("SELECT COUNT(*) FROM repricing_rule")?,
             "lots_to_process": n("SELECT COUNT(*) FROM purchase_lot WHERE status IN ('in_post', 'received', 'grading')")?,
         });
         Ok((imported_at, account(conn)?, counts, crate::sync::market_states(conn)?, crate::sync::last_sync(conn)?))

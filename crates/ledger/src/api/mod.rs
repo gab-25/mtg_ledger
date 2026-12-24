@@ -112,7 +112,22 @@ pub fn router(state: AppState) -> Router {
         .route("/sync/", get(sync::page))
         .route("/sync/run/", get(sync_run::status).post(sync_run::start))
         .route("/sync/conflicts/{id}/resolve/", post(sync::resolve))
+        .route(
+            "/repricing/rules/",
+            get(repricing::rules).post(repricing::create_rule),
+        )
+        .route("/repricing/rules/reorder/", post(repricing::reorder))
+        .route("/repricing/rules/preview/", post(repricing::rule_preview))
+        .route(
+            "/repricing/rules/{id}/",
+            patch(repricing::update_rule).delete(repricing::delete_rule),
+        )
+        .route("/repricing/preview/", get(repricing::preview))
+        .route("/repricing/run/", post(repricing::run))
+        .route("/repricing/runs/", get(repricing::runs))
+        .route("/repricing/runs/{id}/", get(repricing::run_detail))
         .route("/repricing/quote/", get(repricing::quote))
+        .route("/repricing/adhoc/", post(repricing::adhoc))
         .route("/catalog/", get(catalog::catalog))
         .route("/catalog/categories/", get(catalog::categories))
         .route(
