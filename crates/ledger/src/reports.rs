@@ -32,6 +32,7 @@ const MARKETS: [&str; 2] = ["cm", "ct"];
 
 // ---- saturating decimal arithmetic ----
 
+// Absurd values beyond `Decimal::MAX` saturate instead of panicking: a report never fails on them.
 fn saturated(negative: bool) -> Decimal {
     if negative {
         Decimal::MIN
@@ -183,14 +184,20 @@ fn instant(moment: &str) -> Option<DateTime<Utc>> {
 /// The orders of the filter (an SQL condition on `o`, with its arguments), counted for Magic: an order counts
 /// when one of its lines has a listing, for the share of its value in those lines (evenly when no line has a
 /// price). Lines without a listing belong to no game.
-pub fn counted_with(conn: &Connection, filter: &str, args: Vec<Sql>) -> Result<Vec<Counted>> {
+///
+/// `filter` is an internal SQL fragment (never user text): it may reference only the alias `o` (the order).
+pub(crate) fn counted_with(
+    conn: &Connection,
+    filter: &str,
+    args: Vec<Sql>,
+) -> Result<Vec<Counted>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT o.id, o.market, o.ship_country_code, o.total_cents, o.net_cents, o.market_fee_cents, \
                 s.postage_cost_cents, o.paid_at \
          FROM \"order\" o LEFT JOIN shipment s ON s.order_id = o.id \
          WHERE {filter} ORDER BY o.paid_at, o.id"
     ))?;
-    let orders: Vec<RawOrder> = stmt
+    let raw = stmt
         .query_map(rusqlite::params_from_iter(args.iter()), |r| {
             Ok((
                 r.get::<_, i64>(0)?,
@@ -203,24 +210,24 @@ pub fn counted_with(conn: &Connection, filter: &str, args: Vec<Sql>) -> Result<V
                 r.get::<_, Option<String>>(7)?,
             ))
         })?
-        .filter_map(|row| {
-            let (id, market, country, total, net, fee, postage, paid) = match row {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
-            let paid_at = instant(&paid?)?;
-            Some(Ok(RawOrder {
-                id,
-                market,
-                country,
-                total,
-                net,
-                fee,
-                postage,
-                paid_at,
-            }))
-        })
-        .collect::<rusqlite::Result<_>>()?;
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut orders = Vec::new();
+    for (id, market, country, total, net, fee, postage, paid) in raw {
+        let Some(paid) = paid else { continue };
+        let paid_at = instant(&paid).ok_or_else(|| {
+            crate::Error::Source(format!("order {id}: unreadable paid_at '{paid}'"))
+        })?;
+        orders.push(RawOrder {
+            id,
+            market,
+            country,
+            total,
+            net,
+            fee,
+            postage,
+            paid_at,
+        });
+    }
 
     let mut stmt = conn.prepare(&format!(
         "SELECT oi.order_id, oi.quantity, oi.price_cents, l.id, ci.cost_cents, p.expansion_code, l.listed_at \
@@ -352,6 +359,11 @@ enum Key {
     Num(Decimal),
 }
 
+/// Cents as euros: the table filters take the amounts the page shows.
+fn euros(cents: Decimal) -> Decimal {
+    cents / Decimal::ONE_HUNDRED
+}
+
 type ColumnKey = fn(&SetRow) -> Option<Key>;
 
 const SET_COLUMNS: [(&str, bool, ColumnKey); 6] = [
@@ -362,8 +374,8 @@ const SET_COLUMNS: [(&str, bool, ColumnKey); 6] = [
             0,
         )))
     }),
-    ("sales", true, |r| Some(Key::Num(r.net))),
-    ("profit", true, |r| r.profit.map(Key::Num)),
+    ("sales", true, |r| Some(Key::Num(euros(r.net)))),
+    ("profit", true, |r| r.profit.map(|p| Key::Num(euros(p)))),
     ("margin", true, |r| {
         r.margin_pct
             .as_deref()

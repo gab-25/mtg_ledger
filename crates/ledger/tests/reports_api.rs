@@ -274,6 +274,19 @@ async fn set_table_columns_filter_and_sort() {
         names(&fx.report("ordering=-days").await),
         ["Dominaria United", "Dominaria Remastered"]
     );
+    // sales and profit take euros: DMU has 36.00 net and 16.00 profit
+    assert_eq!(
+        names(&fx.report("sales_min=40").await),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        names(&fx.report("sales_min=30").await),
+        ["Dominaria United"]
+    );
+    assert_eq!(
+        names(&fx.report("profit_max=10").await),
+        ["Dominaria Remastered"]
+    );
     // an unreadable value is ignored
     assert_eq!(
         names(&fx.report("units_min=abc&ordering=nope").await).len(),
@@ -378,7 +391,8 @@ async fn huge_quantities_do_not_overflow() {
     }
     for market in ["", "cm"] {
         let data = fx.report(&format!("market={market}")).await;
-        assert!(data["kpis"]["net_sales"].is_string());
+        let net: f64 = data["kpis"]["net_sales"].as_str().unwrap().parse().unwrap();
+        assert!(net >= 45.0, "{net}");
         assert!(data["kpis"]["net_profit"].is_string());
         assert_eq!(data["kpis"]["orders"], 2);
     }
