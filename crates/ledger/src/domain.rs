@@ -73,6 +73,40 @@ code_enum!(ListingStatus {
     Sold => ("sold", "Sold"),
 });
 
+code_enum!(
+    /// State of a sale order, as on CardLedger.
+    OrderState {
+        HubPending => ("hub_pending", "CT Zero pending"),
+        Paid => ("paid", "To ship"),
+        Sent => ("sent", "Shipped"),
+        Arrived => ("arrived", "Arrived"),
+        Done => ("done", "Completed"),
+        RequestForCancel => ("request_for_cancel", "Cancellation requested"),
+        Canceled => ("canceled", "Canceled"),
+        Lost => ("lost", "Lost"),
+        Closed => ("closed", "Merged (CT Zero)"),
+    }
+);
+
+impl OrderState {
+    /// Left the shop (shipped) on the market.
+    pub const SHIPPED_STATES: &'static [OrderState] =
+        &[OrderState::Sent, OrderState::Arrived, OrderState::Done];
+    pub const DELIVERED_STATES: &'static [OrderState] = &[OrderState::Arrived, OrderState::Done];
+    /// Orders still to be shipped: the only ones with a deadline or that can be packed.
+    pub const OPEN_STATES: &'static [OrderState] = &[OrderState::Paid, OrderState::HubPending];
+
+    pub fn is_shipped(self) -> bool {
+        Self::SHIPPED_STATES.contains(&self)
+    }
+    pub fn is_delivered(self) -> bool {
+        Self::DELIVERED_STATES.contains(&self)
+    }
+    pub fn is_open(self) -> bool {
+        Self::OPEN_STATES.contains(&self)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -106,5 +140,19 @@ mod tests {
         assert_eq!(Language::Zhs.label(), "Chinese (S)");
         assert_eq!(Market::ALL.len(), 2);
         assert_eq!(ListingStatus::ToPublish.label(), "To publish");
+    }
+
+    #[test]
+    fn order_state_codes_and_lists() {
+        assert_eq!(
+            OrderState::from_code("request_for_cancel"),
+            Some(OrderState::RequestForCancel)
+        );
+        assert_eq!(OrderState::Paid.label(), "To ship");
+        assert_eq!(OrderState::Closed.label(), "Merged (CT Zero)");
+        assert!(OrderState::Done.is_shipped() && OrderState::Done.is_delivered());
+        assert!(OrderState::Sent.is_shipped() && !OrderState::Sent.is_delivered());
+        assert!(OrderState::HubPending.is_open() && !OrderState::Sent.is_open());
+        assert_eq!(OrderState::ALL.len(), 9);
     }
 }

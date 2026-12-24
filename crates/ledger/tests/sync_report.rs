@@ -1166,9 +1166,8 @@ fn orders_are_not_saved_until_plan_4() {
             "fees": [{"market_order_id": "1001", "market_fee": "0.23"}],
         }));
         assert_eq!(r.orders_new, 0);
-        let tables: i64 = c.query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name LIKE '%order%'", [], |r| r.get(0))?;
-        assert_eq!(tables, 0); // nothing to save them in yet
+        let saved: i64 = c.query_row("SELECT COUNT(*) FROM \"order\"", [], |r| r.get(0))?;
+        assert_eq!(saved, 0); // the table exists, saving comes with the next task
         assert!(plan(c, Market::Cardmarket)?.fees_wanted.unwrap().is_empty());
         let synced: Option<String> =
             c.query_row("SELECT orders_synced_at FROM market_connection WHERE market = 'cm'", [], |r| r.get(0))?;
