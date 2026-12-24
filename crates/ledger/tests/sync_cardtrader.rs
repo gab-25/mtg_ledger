@@ -327,6 +327,31 @@ fn reconcile_takes_an_existing_product_of_the_same_card_that_the_import_grew() {
 }
 
 #[test]
+fn reconcile_reads_a_product_without_a_quantity_as_zero_when_the_import_grew_it() {
+    // JS turns the null quantity of the product before into 0: 0 + 1 copy is what the import left.
+    let foil = change(|c| {
+        c.quantity = 1;
+        c.price = "10".into();
+        c.item.foil = true;
+        c.item.ct_blueprint_id = Some(9001);
+    });
+    let mut before_foil = before();
+    before_foil.push(row("4", |r| {
+        r.row.foil = true;
+        r.row.quantity = None;
+    }));
+    let mut after = before();
+    after.push(row("4", |r| {
+        r.row.foil = true;
+        r.row.quantity = Some(1);
+    }));
+    assert_eq!(
+        reconcile(std::slice::from_ref(&foil), &before_foil, &after, &no_notes()),
+        vec![done(foil.listing_id, "4")]
+    );
+}
+
+#[test]
 fn reconcile_does_not_take_an_existing_product_that_did_not_grow_nor_one_an_update_owns() {
     let create = change(|c| {
         c.quantity = 1;

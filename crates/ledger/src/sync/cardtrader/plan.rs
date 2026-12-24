@@ -81,7 +81,7 @@ fn number(s: Option<&str>) -> f64 {
     }
 }
 
-fn same_price(a: Option<&str>, b: Option<&str>) -> bool {
+pub(crate) fn same_price(a: Option<&str>, b: Option<&str>) -> bool {
     (number(a) * 100.0).round() == (number(b) * 100.0).round()
 }
 
@@ -304,7 +304,7 @@ pub fn reconcile(
                         same_card(r, change)
                             && same_price(r.price.as_deref(), Some(&change.price))
                             && r.quantity.is_some()
-                            && r.quantity == w.quantity.map(|q| q + change.quantity)
+                            && r.quantity == Some(w.quantity.unwrap_or(0) + change.quantity)
                     })
             })
         } else {

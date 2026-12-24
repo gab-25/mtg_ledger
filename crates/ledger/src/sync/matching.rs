@@ -230,6 +230,8 @@ pub struct Offer {
     pub condition: String,
     pub language: String,
     pub foil: bool,
+    /// Unused by `lowest_offer`; an agent may leave it out.
+    #[serde(default)]
     pub quantity: i64,
 }
 
