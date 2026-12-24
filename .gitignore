@@ -30,3 +30,4 @@ spikes/
 .superpowers/
 ui/node_modules/
 ui/dist/
+app/src-tauri/gen/

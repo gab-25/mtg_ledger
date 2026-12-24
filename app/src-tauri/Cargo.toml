@@ -1,0 +1,11 @@
+[package]
+name = "mtg-ledger"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+ledger = { path = "../../crates/ledger" }
+tauri = { version = "2", features = [] }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }

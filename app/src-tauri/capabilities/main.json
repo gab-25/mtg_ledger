@@ -1,0 +1,6 @@
+{
+  "identifier": "main",
+  "description": "Main window: talks to the local server over HTTP only, no IPC permissions.",
+  "windows": ["main"],
+  "permissions": []
+}
