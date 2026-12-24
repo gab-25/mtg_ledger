@@ -353,3 +353,64 @@ async fn order_with_an_unknown_market_fails_with_a_result() {
     assert!(!status.results[0].ok);
     assert_eq!(status.results[0].error.as_deref(), Some("Unknown market."));
 }
+
+#[tokio::test(start_paused = true)]
+async fn order_canceled_before_its_turn_fails_and_saves_nothing() {
+    let db = Db::open_in_memory().unwrap();
+    let first = order(&db, Market::CardTrader, "221", "paid", "");
+    let id = order(&db, Market::CardTrader, "222", "paid", "");
+    let (jobs, driver) = jobs(&db);
+    // the second order is canceled after the request was read, while the first one is marked shipped
+    let canceler = db.clone();
+    driver.on_call(move |_tab: TabId, r: Value| {
+        Ok(match r["cmd"].as_str().unwrap_or_default() {
+            "markShipped" => {
+                canceler
+                    .with(|c| {
+                        c.execute(
+                            "UPDATE \"order\" SET state = 'canceled' WHERE id = ?1",
+                            [id],
+                        )?;
+                        Ok(())
+                    })
+                    .unwrap();
+                Value::Null
+            }
+            "whoami" => json!({"username": "ledgershop"}),
+            _ => Value::Null,
+        })
+    });
+    jobs.ship()
+        .start(vec![req(first, "EARLY"), req(id, "LATE")])
+        .unwrap();
+    let status = jobs.ship().wait().await;
+    assert_eq!(status.state, ShipState::Done);
+    assert!(status.results.iter().any(|r| r.id == first && r.ok));
+    let result = status.results.iter().find(|r| r.id == id).unwrap();
+    assert!(!result.ok, "{:?} {:?}", status, cmds(&driver));
+    assert!(
+        result
+            .error
+            .as_deref()
+            .unwrap()
+            .starts_with("This order cannot be shipped (it is "),
+        "{:?}",
+        result.error
+    );
+    assert_eq!(
+        cmds(&driver).iter().filter(|c| *c == "markShipped").count(),
+        1
+    );
+    assert_eq!(order_row(&db, id), ("canceled".into(), None, "".into()));
+    assert_eq!(shipment_tracking(&db, id), None);
+    let shipped_lines: i64 = db
+        .with(|c| {
+            Ok(c.query_row(
+                "SELECT COUNT(*) FROM sync_log WHERE message LIKE '%#o222 shipped%'",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(shipped_lines, 0);
+}

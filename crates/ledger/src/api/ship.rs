@@ -58,7 +58,14 @@ fn parse(bytes: &[u8]) -> Result<Vec<ShipRequest>, ApiError> {
 pub async fn start(State(state): State<AppState>, bytes: Bytes) -> Result<Response, ApiError> {
     let requests = parse(&bytes)?;
     let jobs = state.sync_jobs.clone();
-    let started = jobs.ship().start(requests);
+    // the order lookup is a database call: off the async threads. `start` takes the markets' locks itself, inside
+    // the blocking task, so no other request can slip between the check and the lock.
+    let started = {
+        let jobs = jobs.clone();
+        tokio::task::spawn_blocking(move || jobs.ship().start(requests))
+            .await
+            .map_err(|e| ApiError::Internal(format!("ship task: {e}")))?
+    };
     let body = jobs.ship().status();
     match started {
         Ok(()) => Ok((StatusCode::ACCEPTED, Json(body)).into_response()),

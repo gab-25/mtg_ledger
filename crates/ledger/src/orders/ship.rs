@@ -303,26 +303,35 @@ impl Inner {
             // the state may have changed since the request was read (a sync of another window, an earlier job):
             // an order shipped meanwhile is not shipped on the market again, only its tracking is kept
             let id = t.id;
-            let still_open = self
+            let current = self
                 .on_db(move |c| {
                     let state: Option<String> = c
                         .query_row("SELECT state FROM \"order\" WHERE id = ?1", [id], |r| {
                             r.get(0)
                         })
                         .optional()?;
-                    Ok(state
-                        .as_deref()
-                        .and_then(OrderState::from_code)
-                        .is_some_and(OrderState::is_open))
+                    Ok(state)
                 })
                 .await;
-            match still_open {
-                Ok(false) => {
-                    let outcome = self.record(t).await;
-                    self.push(t, outcome);
-                    continue;
-                }
-                Ok(true) => {}
+            match current {
+                Ok(state) => match state.as_deref().and_then(OrderState::from_code) {
+                    Some(s) if s.is_open() => {}
+                    Some(s) if s.is_shipped() => {
+                        let outcome = self.record(t).await;
+                        self.push(t, outcome);
+                        continue;
+                    }
+                    Some(s) => {
+                        let message =
+                            format!("This order cannot be shipped (it is {}).", s.label());
+                        self.push(t, Err(message));
+                        continue;
+                    }
+                    None => {
+                        self.push(t, Err("This order cannot be shipped.".into()));
+                        continue;
+                    }
+                },
                 Err(e) => {
                     self.push(t, Err(e.to_string()));
                     continue;
