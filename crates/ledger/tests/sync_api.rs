@@ -305,6 +305,12 @@ async fn conflicts_filter_and_order() {
     assert_eq!(names(&d), ["Counterspell"]);
     let (_, d) = h.get_raw("/api/sync/?name=fable", true).await;
     assert_eq!(names(&d), ["Fable of the Mirror-Breaker"]);
+    let (_, d) = h.get_raw("/api/sync/?ledger=2%20for", true).await;
+    assert_eq!(names(&d), ["Sheoldred, the Apocalypse"]);
+    let (_, d) = h.get_raw("/api/sync/?remote=NOT%20ON", true).await;
+    assert_eq!(names(&d), ["Fable of the Mirror-Breaker"]);
+    let (_, d) = h.get_raw("/api/sync/?ordering=ledger", true).await;
+    assert_eq!(names(&d)[0], "Sheoldred, the Apocalypse"); // not sortable: default order
     let (_, d) = h.get_raw("/api/sync/?service=cm", true).await;
     assert!(names(&d).is_empty());
     // the log shows the last 20 entries, newest first

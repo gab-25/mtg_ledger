@@ -38,6 +38,13 @@ fn conflicts(conn: &Connection, params: &HashMap<String, String>) -> Result<Vec<
         clauses.push("p.name LIKE ? ESCAPE '\\'".into());
         args.push(text(&like_contains(name)));
     }
+    for (key, column) in [("ledger", "c.local_value"), ("remote", "c.remote_value")] {
+        let value = param(params, key);
+        if !value.is_empty() {
+            clauses.push(format!("{column} LIKE ? ESCAPE '\\'"));
+            args.push(text(&like_contains(value)));
+        }
+    }
     let q = param(params, "q");
     if !q.is_empty() {
         clauses.push("(p.name LIKE ? ESCAPE '\\' OR p.expansion_code LIKE ? ESCAPE '\\')".into());
