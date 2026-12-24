@@ -1,0 +1,201 @@
+/* CardLedger's look on Tailwind v4 + shadcn/ui: light and dark themes, a dark sidebar in both. */
+
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* `dark:` variants apply when <html data-theme="dark"> (set by src/theme.ts and the inline script in index.html). */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/*
+ * Colors are --color-* tokens, with shadcn's names and CardLedger's own. @theme holds the light theme; the dark
+ * theme redefines the same variables below, so every utility (bg-card, text-brand…) follows the theme.
+ */
+@theme {
+  /* shadcn names */
+  --color-background: #F4F5F7;
+  --color-foreground: #0E1116;
+  --color-card: #FFFFFF;
+  --color-card-foreground: #0E1116;
+  --color-popover: #FFFFFF;
+  --color-popover-foreground: #0E1116;
+  --color-primary: #1D4ED8;
+  --color-primary-foreground: #FFFFFF;
+  --color-secondary: #EEF0F3;
+  --color-secondary-foreground: #0E1116;
+  --color-muted: #EEF0F3;
+  --color-muted-foreground: #5B6472;
+  --color-accent: #F1F4F9; /* hover surface, not the brand blue */
+  --color-accent-foreground: #0E1116;
+  --color-destructive: #B4232C;
+  --color-border: #E3E6EB;
+  --color-input: #D6DAE1;
+  --color-ring: #1D4ED8;
+
+  /* CardLedger names */
+  --color-primary-hi: #1E40AF; /* primary button hover */
+  --color-surface: #FFFFFF;
+  --color-surface-2: #F8F9FB;
+  --color-line: #E3E6EB;
+  --color-line-2: #D6DAE1;
+  --color-line-hover: #B8BFC9;
+  --color-row-hover: #F7F9FD;
+  --color-text-2: #374151;
+  --color-text-3: #4B5563;
+  --color-placeholder: #6B7280;
+  --color-brand: #1D4ED8; /* links, active items, accent numbers */
+  --color-brand-hi: #1E3A8A;
+  --color-brand-bg: #EAF0FE;
+  --color-brand-line: #B9CBF7;
+  --color-foil: #6D28D9;
+  --color-warn: #92400E;
+  --color-warn-bg: #FEF3C7;
+  --color-warn-line: #FCD34D;
+  --color-ok: #166534;
+  --color-ok-bg: #DCFCE7;
+  --color-ok-line: #86EFAC;
+  --color-danger: #B4232C;
+  --color-danger-hi: #991B1B;
+  --color-danger-bg: #FEE2E2;
+  --color-danger-line: #FCA5A5;
+  --color-chart-2: #5B8DEF; /* second chart series next to primary: ≥3:1 on the card, lighter than primary */
+  --color-market-cm: #1D4ED8; /* Cardmarket tag */
+  --color-market-ct: #C2410C; /* CardTrader tag */
+  --color-counter: #F59E0B; /* sidebar counter (orders to ship) */
+  --color-counter-foreground: #111827;
+
+  /* The sidebar (and phone tab bar) is dark in both themes. */
+  --color-sidebar: #0E1116;
+  --color-side-fg: #C3C9D3;
+  --color-side-muted: #8A93A1;
+  --color-side-hover: #1A1F27;
+  --color-side-active: #1F2630;
+  --color-side-line: #222934;
+
+  /* The bulk action bar over a table: dark in both themes, lifted from the page in dark. */
+  --color-bar: #0E1116;
+  --color-bar-btn: #1F2630;
+  --color-bar-line: #2F3744;
+
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  /* Line heights as before Tailwind: the browser's "normal" (Tailwind's text-* sizes would add ~20% height). */
+  --text-xs--line-height: normal;
+  --text-sm--line-height: normal;
+  --text-base--line-height: normal;
+  --text-lg--line-height: normal;
+  --text-xl--line-height: normal;
+  --text-2xl--line-height: normal;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;  /* buttons, inputs, nav links */
+  --radius-lg: 8px;  /* user card, small panels */
+  --radius-xl: 10px; /* boxes, cards, tables */
+}
+
+@layer base {
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --color-background: #0B0D11;
+    --color-foreground: #E8EBF0;
+    --color-card: #12151B;
+    --color-card-foreground: #E8EBF0;
+    --color-popover: #171B22;
+    --color-popover-foreground: #E8EBF0;
+    --color-primary: #2F63E6;
+    --color-primary-foreground: #FFFFFF;
+    --color-secondary: #1E232B;
+    --color-secondary-foreground: #E8EBF0;
+    --color-muted: #1E232B;
+    --color-muted-foreground: #98A1AE;
+    --color-accent: #171B22;
+    --color-accent-foreground: #E8EBF0;
+    --color-destructive: #F27474;
+    --color-border: #262C36;
+    --color-input: #303744;
+    --color-ring: #8AABFF;
+
+    --color-primary-hi: #2556D0;
+    --color-surface: #12151B;
+    --color-surface-2: #171B22;
+    --color-line: #262C36;
+    --color-line-2: #303744;
+    --color-line-hover: #4A5262;
+    --color-row-hover: #161B24;
+    --color-text-2: #C3C9D3;
+    --color-text-3: #AEB6C2;
+    --color-placeholder: #7D8694;
+    --color-brand: #8AABFF;
+    --color-brand-hi: #A9C1FF;
+    --color-brand-bg: #18233F;
+    --color-brand-line: #2E4580;
+    --color-foil: #C4A5FF;
+    --color-warn: #F5C46B;
+    --color-warn-bg: #3A2A0C;
+    --color-warn-line: #5C4515;
+    --color-ok: #6EE7A8;
+    --color-ok-bg: #10301F;
+    --color-ok-line: #1F5A3A;
+    --color-danger: #F27474;
+    --color-danger-hi: #F7A1A1;
+    --color-danger-bg: #3D1518;
+    --color-danger-line: #5A2328;
+
+    --color-side-hover: #12151B;
+    --color-side-active: #1A1F27;
+    --color-side-line: #1D222A;
+    --color-chart-2: #8AABFF;
+    --color-bar: #1F2630;
+    --color-bar-btn: #2A313C;
+    --color-bar-line: #3A4352;
+  }
+  html {
+    line-height: normal;
+    color-scheme: light;
+  }
+  body {
+    margin: 0;
+    background: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+  }
+  a {
+    color: var(--color-brand);
+    text-decoration-line: underline;
+  }
+  a:hover {
+    color: var(--color-brand-hi);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+  ::placeholder {
+    color: var(--color-placeholder);
+  }
+  /* Browser autofill keeps the theme's field: no yellow background, the app's text color. */
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus {
+    -webkit-text-fill-color: var(--color-foreground);
+    caret-color: var(--color-foreground);
+    transition: background-color 9999s ease-in-out 0s;
+  }
+
+  /* Printing a packing slip: black on white, whatever the theme. */
+  @media print {
+    :root,
+    [data-theme="dark"] {
+      color-scheme: light;
+      --color-background: #fff;
+      --color-foreground: #000;
+      --color-card: #fff;
+      --color-text-2: #111;
+      --color-text-3: #333;
+      --color-muted-foreground: #444;
+      --color-brand: #000;
+      --color-brand-hi: #000;
+      --color-primary: #000;
+    }
+  }
+}
