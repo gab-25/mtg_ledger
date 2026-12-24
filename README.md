@@ -8,8 +8,8 @@ a Tauri shell (`app/src-tauri`) that starts the server on `127.0.0.1` and opens 
 
 Building needs the WebKitGTK development libraries, which an immutable host such as Bluefin does not ship. The build
 environment is a dev container (`.devcontainer/`): Fedora 45 like the host, with Rust, Node.js, the Tauri CLI and the
-Tauri system libraries. Running a built app needs only the runtime libraries, which the host already has: build in the
-container, run on the host. The development mode also runs in the container and shows its window on the host desktop.
+Tauri system libraries. Running the app needs only the runtime libraries, which the host already has: build in the
+container, run on the host.
 
 ### First setup
 
@@ -38,20 +38,27 @@ commands above do it).
 
 ### Running the app (on the host)
 
-The container shares the repository folder with the host, so the binary it builds is on the host too:
+The app always runs on the host; the container only builds. The container shares the repository folder with the
+host, so what it builds is on the host too.
 
-```bash
-./target/release/mtg-ledger
-```
+**Development** (UI hot reload):
 
-It prints `mtg-ledger: server on http://127.0.0.1:<port>` and opens its window. The rpm can also be installed on the
-host (`rpm-ostree install target/release/bundle/rpm/*.rpm`, then reboot).
+1. In the container, start Vite and leave it running: `cd ui && npm run dev`
+2. In the container, build the debug binary: `cargo build -p mtg-ledger`
+3. On the host, from the repository folder: `./target/debug/mtg-ledger`
 
-### Development mode (hot reload)
+The debug binary starts the API on `127.0.0.1:8765` and opens its window on Vite (`http://localhost:5173`). The
+container uses the host network, so the window reaches Vite and Vite's `/api` proxy reaches the app. UI changes
+reload in the window by themselves; after a Rust change, rebuild (step 2) and restart the app (step 3).
 
-`cd app/src-tauri && cargo tauri dev` runs Vite on :5173 and the API on :8765 and recompiles on every change. Run it
-inside the dev container: the container shares the host's Wayland socket and GPU (see `.devcontainer/devcontainer.json`),
-so the window opens on the host desktop.
+**Release** (the UI bundled in the binary, no Vite):
+
+1. In the container: `cd app/src-tauri && cargo tauri build --no-bundle`
+2. On the host: `./target/release/mtg-ledger`
+
+It prints `mtg-ledger: server on http://127.0.0.1:<port>` and opens its window. The rpm
+(`cargo tauri build --bundles rpm`) can be installed on the host with
+`rpm-ostree install target/release/bundle/rpm/*.rpm`, then reboot.
 
 Data lives in `$XDG_DATA_HOME/mtg-ledger/` (default `~/.local/share/mtg-ledger/`), the same for every way of running
 the app.

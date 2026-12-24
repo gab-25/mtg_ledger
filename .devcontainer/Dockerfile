@@ -13,8 +13,7 @@ RUN dnf install -y \
 # A non-root user with the host user's uid, so files written in the workspace keep the right owner.
 ARG USERNAME=dev
 ARG USER_UID=1000
-RUN useradd --uid "${USER_UID}" --create-home --shell /bin/bash "${USERNAME}" \
-    && install -d -m 0700 -o "${USERNAME}" -g "${USERNAME}" /tmp/runtime-dev
+RUN useradd --uid "${USER_UID}" --create-home --shell /bin/bash "${USERNAME}"
 USER ${USERNAME}
 
 ENV CARGO_HOME=/home/${USERNAME}/.cargo \
