@@ -173,4 +173,37 @@ async fn scryfall_failure_keeps_previous_catalog() {
     assert_eq!(status.state, JobState::Failed);
     assert!(status.error.is_some());
     assert_eq!(printings(&db), before);
+
+    // The next update starts clean.
+    let third = Setup::new();
+    mount(&third).await;
+    let j3 = job(&db, &third, cache.path());
+    j3.start().unwrap();
+    let status = j3.wait().await;
+    assert_eq!(status.state, JobState::Done, "{status:?}");
+    assert_eq!(status.error, None);
+    assert_eq!(status.report.len(), 4, "{:?}", status.report);
+    assert_eq!(printings(&db), before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn panic_in_the_job_fails_it_and_allows_a_new_start() {
+    let s = Setup::new();
+    mount(&s).await;
+    let db = Db::open_in_memory().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let job = job(&db, &s, cache.path());
+    job.set_progress_hook(|| panic!("boom"));
+    job.start().unwrap();
+    let status = job.wait().await;
+    assert_eq!(status.state, JobState::Failed);
+    assert_eq!(
+        status.error.as_deref(),
+        Some("internal error: job panicked")
+    );
+    assert!(status.finished_at.is_some());
+
+    job.set_progress_hook(|| {});
+    job.start().unwrap();
+    assert_eq!(job.wait().await.state, JobState::Done);
 }

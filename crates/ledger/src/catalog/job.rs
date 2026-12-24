@@ -85,7 +85,10 @@ struct Inner {
     cache_dir: PathBuf,
     status: Mutex<JobStatus>,
     running: watch::Sender<bool>,
+    progress_hook: Mutex<Option<ProgressHook>>,
 }
+
+type ProgressHook = Arc<dyn Fn() + Send + Sync>;
 
 impl Inner {
     fn lock(&self) -> MutexGuard<'_, JobStatus> {
@@ -120,8 +123,19 @@ impl CatalogJob {
                 cache_dir,
                 status: Mutex::new(JobStatus::idle()),
                 running: watch::channel(false).0,
+                progress_hook: Mutex::new(None),
             }),
         }
+    }
+
+    /// Test hook: called on every download progress tick (used to inject a panic).
+    #[doc(hidden)]
+    pub fn set_progress_hook(&self, hook: impl Fn() + Send + Sync + 'static) {
+        *self
+            .inner
+            .progress_hook
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(hook));
     }
 
     pub fn status(&self) -> JobStatus {
@@ -152,7 +166,15 @@ impl CatalogJob {
         }
         let inner = self.inner.clone();
         tokio::spawn(async move {
-            let outcome = run(&inner).await;
+            // Run in its own task so a panic becomes a failed job instead of a job stuck at `running`.
+            let worker = tokio::spawn({
+                let inner = inner.clone();
+                async move { run(&inner).await }
+            });
+            let outcome = match worker.await {
+                Ok(outcome) => outcome,
+                Err(_) => Err(Error::Source("internal error: job panicked".into())),
+            };
             inner.update(|s| {
                 s.finished_at = Some(Utc::now().to_rfc3339());
                 s.phase = None;
@@ -179,6 +201,14 @@ async fn run(inner: &Arc<Inner>) -> Result<()> {
         let downloaded = downloaded.clone();
         move |done: u64, total: Option<u64>| {
             *downloaded.lock().unwrap_or_else(|e| e.into_inner()) = true;
+            let hook = inner
+                .progress_hook
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            if let Some(hook) = hook {
+                hook();
+            }
             inner.update(|s| {
                 s.phase = Some(Phase::Download);
                 s.done = done;
