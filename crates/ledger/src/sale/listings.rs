@@ -2,8 +2,8 @@
 //! listing copies on the markets (from the collection) and clearing market prices.
 //!
 //! Rules of `ledger/api/sale.py`, `services.remove_listing`, `market_prices.clear` and `repricer.list_new_copies`
-//! of CardLedger. Repricing rules arrive with plan 5: until then no rule sets a price, so a listing created here
-//! has none and the sync prices it from the market.
+//! of CardLedger. A listing created here is priced by the repricing rules' quote, or has none (the sync then
+//! prices it from the market).
 
 use std::collections::HashMap;
 
@@ -116,54 +116,19 @@ pub fn clear_market_prices(conn: &Connection, item_id: i64) -> Result<()> {
     Ok(())
 }
 
-/// What the rules quote for a new listing on a market.
-#[derive(Debug, PartialEq)]
-pub struct Quoted {
-    pub market: Market,
-    /// Cents; None: no rule sets one, the sync prices the listing from the market.
-    pub price: Option<i64>,
-    pub rule: Option<String>,
-    pub floor_rule: Option<String>,
-    pub note: String,
-}
-
-impl Quoted {
-    pub fn to_json(&self) -> Value {
-        json!({
-            "market": self.market.code(),
-            "price": money::to_api(self.price),
-            "rule": self.rule,
-            "floor_rule": self.floor_rule,
-            "note": self.note,
-        })
-    }
-}
-
-/// The quote of a new listing on each market. There are no repricing rules yet (plan 5), so none sets a price.
-pub fn quote(markets: &[Market]) -> Vec<Quoted> {
-    markets
-        .iter()
-        .map(|&market| Quoted {
-            market,
-            price: None,
-            rule: None,
-            floor_rule: None,
-            note: "No rule sets a price: it will be priced at the next sync from the market."
-                .into(),
-        })
-        .collect()
-}
+pub use crate::repricing::repricer::{quote, Quoted};
 
 /// Creates or reopens the listing of an item on a market (to publish) at `price` (None: unpriced) for `quantity`
-/// copies, or adds `quantity` to an active one (back to "to publish" unless paused; its price stays).
-fn put_on_sale(
+/// copies, or adds `quantity` to an active one (back to "to publish" unless paused; its price stays). Returns the
+/// listing id and its old price (`None`: new, or not active).
+pub fn put_on_sale(
     conn: &Connection,
     item_id: i64,
     item_quantity: i64,
     market: Market,
     price: Option<i64>,
     quantity: i64,
-) -> Result<()> {
+) -> Result<(i64, Option<i64>)> {
     let now = timestamp();
     let existing: Option<(i64, String, i64, Option<i64>, bool)> = conn
         .query_row(
@@ -178,8 +143,11 @@ fn put_on_sale(
              VALUES (?1, ?2, ?3, ?4, 'to_publish', ?5)",
             params![item_id, market.code(), quantity, price, now],
         )?;
-        return Ok(());
+        return Ok((conn.last_insert_rowid(), None));
     };
+    let old = (status != "sold" && !removed)
+        .then_some(old_price)
+        .flatten();
     let (price, quantity) = if status == "sold" {
         // sold out on the market: a new listing there
         conn.execute(
@@ -198,7 +166,7 @@ fn put_on_sale(
                 "UPDATE listing SET quantity = ?2, updated_at = ?3 WHERE id = ?1",
                 params![id, quantity, now],
             )?;
-            return Ok(());
+            return Ok((id, old));
         }
         (old_price, quantity)
     };
@@ -207,7 +175,7 @@ fn put_on_sale(
          error_message = '', updated_at = ?4 WHERE id = ?1",
         params![id, price, quantity, now],
     )?;
-    Ok(())
+    Ok((id, old))
 }
 
 /// Lists the copies just added to an item on `markets` at the quoted price, or unpriced when no rule sets one.
@@ -218,13 +186,20 @@ pub fn list_new_copies(
     markets: &[Market],
     copies: i64,
 ) -> Result<(Vec<String>, Vec<String>)> {
-    let item_quantity: i64 = conn.query_row(
-        "SELECT quantity FROM collection_item WHERE id = ?1",
+    let (item_quantity, printing, condition, language, foil, cost): (
+        i64,
+        String,
+        String,
+        String,
+        bool,
+        Option<i64>,
+    ) = conn.query_row(
+        "SELECT quantity, printing_id, condition, language, foil, cost_cents FROM collection_item WHERE id = ?1",
         [item_id],
-        |r| r.get(0),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
     )?;
     let (mut listed, mut waiting) = (Vec::new(), Vec::new());
-    for q in quote(markets) {
+    for q in quote(conn, &printing, &condition, &language, foil, cost, markets)? {
         put_on_sale(conn, item_id, item_quantity, q.market, q.price, copies)?;
         match q.price {
             None => waiting.push(q.market.label().to_owned()),
@@ -242,11 +217,21 @@ pub fn list_new_copies(
 /// where the item already has an active listing is left alone. Returns (items listed, of them with an unpriced one).
 pub fn list_items(conn: &Connection, item_ids: &[i64], markets: &[Market]) -> Result<(i64, i64)> {
     let (mut listed, mut waiting) = (0, 0);
+    let rules = crate::repricing::repricer::engine_rules(conn)?;
+    let settings = crate::repricing::repricer::settings_of(conn)?;
     for &item_id in item_ids {
-        let quantity: i64 = conn.query_row(
-            "SELECT quantity FROM collection_item WHERE id = ?1",
+        let (quantity, printing, condition, language, foil, cost): (
+            i64,
+            String,
+            String,
+            String,
+            bool,
+            Option<i64>,
+        ) = conn.query_row(
+            "SELECT quantity, printing_id, condition, language, foil, cost_cents FROM collection_item \
+             WHERE id = ?1",
             [item_id],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
         )?;
         if quantity < 1 {
             continue;
@@ -266,7 +251,9 @@ pub fn list_items(conn: &Connection, item_ids: &[i64], markets: &[Market]) -> Re
         if free.is_empty() {
             continue;
         }
-        let quotes = quote(&free);
+        let quotes = crate::repricing::repricer::quote_with(
+            conn, &rules, &settings, &printing, &condition, &language, foil, cost, &free,
+        )?;
         for q in &quotes {
             put_on_sale(conn, item_id, quantity, q.market, q.price, quantity)?;
         }

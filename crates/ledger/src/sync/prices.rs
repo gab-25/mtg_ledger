@@ -14,9 +14,9 @@ use super::links::{learn, plan_item, Reported};
 use super::types::{Candidate, PriceIssue, PriceItem, PriceRow, PricesNeeded, PricesResult};
 use super::{log, Level};
 use crate::collection::timestamp;
-use crate::domain::Market;
+use crate::domain::{Market, RunTrigger};
 use crate::money;
-use crate::repricing::engine::{market_minimum, round_price, Ratio};
+use crate::repricing::repricer;
 use crate::{Error, Result};
 
 /// Older than this, a market price is stale.
@@ -233,80 +233,6 @@ fn log_price_issues(
     log(conn, Level::Warn, &message)
 }
 
-/// The repricing run of a sync with no rules (they arrive with plan 5): what the engine does without any rule on
-/// the active listings of `market`. A listing without a price gets its market price (when read), rounded to the
-/// seller's step; one with a price keeps it, unless the market's minimum (or, with "hold below cost", the item's
-/// cost) lifts it. A published listing that changes goes back to "to publish". Returns the listings changed.
-fn reprice(conn: &Connection, market: Market) -> Result<i64> {
-    let (step, hold_below_cost): (String, bool) = conn.query_row(
-        "SELECT price_rounding, hold_below_cost FROM settings WHERE id = 1",
-        [],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )?;
-    let step = money::parse(&step).ok().filter(|s| *s > 0).unwrap_or(5);
-    let minimum = market_minimum(market);
-    let rows = {
-        let mut stmt = conn.prepare(&format!(
-            "SELECT l.id, l.price_cents, l.market_price_cents, ci.cost_cents, l.status FROM listing l \
-             JOIN collection_item ci ON ci.id = l.item_id \
-             WHERE l.market = ?1 AND l.status IN {PRICED} AND l.pending_delete = 0 ORDER BY l.id"
-        ))?;
-        let rows = stmt
-            .query_map([market.code()], |r| {
-                Ok((
-                    r.get::<_, i64>(0)?,
-                    r.get::<_, Option<i64>>(1)?,
-                    r.get::<_, Option<i64>>(2)?,
-                    r.get::<_, Option<i64>>(3)?,
-                    r.get::<_, String>(4)?,
-                ))
-            })?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        rows
-    };
-    let mut changed = 0;
-    for (id, current, market_price, cost, status) in rows {
-        // the price: the current one, else the market's (touched: it is rounded to the step)
-        let (price, touched) = match (current, market_price) {
-            (Some(p), _) => (p, false),
-            (None, Some(m)) => (m, true),
-            (None, None) => continue,
-        };
-        let mut raised = price;
-        if let (true, Some(cost)) = (hold_below_cost, cost) {
-            raised = raised.max(cost);
-        }
-        raised = raised.max(minimum);
-        let constrained = raised > price;
-        if !touched && !constrained {
-            continue;
-        }
-        let new = round_price(
-            Ratio::cents(raised),
-            step,
-            Some(Ratio::cents(if constrained { raised } else { minimum })),
-        );
-        if current.is_some_and(|c| (new - c).abs() < 1) {
-            continue;
-        }
-        conn.execute(
-            "UPDATE listing SET price_cents = ?2, status = ?3, updated_at = ?4 WHERE id = ?1",
-            params![
-                id,
-                new,
-                if status == "published" {
-                    "to_publish"
-                } else {
-                    &status
-                },
-                timestamp()
-            ],
-        )?;
-        changed += 1;
-    }
-    Ok(changed)
-}
-
 /// Stores what the agent read in the prices phase of a sync on `market`: the prices (`rows`), then the issues
 /// (`unresolved`: the listings asked about that got no price row, kept and logged as one warning), then prices
 /// the listings still waiting for one (`repriced`).
@@ -322,7 +248,7 @@ pub fn record(
     if !issues.is_empty() {
         log_price_issues(&tx, market, &issues)?;
     }
-    let repriced = reprice(&tx, market)?;
+    let repriced = repricer::run(&tx, RunTrigger::Sync, Some(market))?.changes;
     tx.commit()?;
     Ok(PricesResult {
         saved,
