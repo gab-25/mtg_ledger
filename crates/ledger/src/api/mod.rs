@@ -2,6 +2,7 @@
 
 pub mod account;
 pub mod auth;
+pub mod catalog;
 pub mod catalog_update;
 pub mod errors;
 pub mod game;
@@ -39,6 +40,8 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/csrf/", get(account::csrf))
         .route("/games/", get(games::list))
         .route("/me/", get(account::me))
+        .route("/catalog/", get(catalog::catalog))
+        .route("/catalog/categories/", get(catalog::categories))
         .route(
             "/catalog/update/",
             get(catalog_update::status).post(catalog_update::start),

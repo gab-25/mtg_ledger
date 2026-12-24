@@ -1,0 +1,547 @@
+//! Catalog search: the words of `q` matched against the start of the words of a printing's name, set codes and
+//! collector numbers, results by relevance; a typo-tolerant fallback on pg_trgm-style trigram similarity.
+
+use std::collections::{HashMap, HashSet};
+
+use rusqlite::types::Value;
+use rusqlite::Connection;
+
+use crate::text::{normalize_number, number_key, search_text};
+use crate::Result;
+
+/// Minimum word similarity of every query word to the name in the typo-tolerant fallback.
+pub const FUZZY_THRESHOLD: f32 = 0.4;
+/// Minimum similarity of `q` to a printing name for "Did you mean".
+pub const SUGGESTION_THRESHOLD: f32 = 0.3;
+pub const PAGE_SIZE: usize = 50;
+
+pub const KINDS: [&str; 2] = ["card", "sealed"];
+const ORDERINGS: [&str; 4] = ["name", "year", "stock", "sold"];
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CatalogFilter {
+    /// Exact set code, lower case.
+    pub set: String,
+    /// Canonical collector number (see `normalize_number`).
+    pub number: String,
+    /// `card`, `sealed` or empty.
+    pub kind: String,
+    pub category: String,
+    /// The `rarity` parameter as given (trimmed), echoed back in the response.
+    pub rarity: String,
+    /// The values of `rarity`, any of them.
+    pub rarities: Vec<String>,
+    pub owned: bool,
+    pub year: (Option<i32>, Option<i32>),
+    pub stock: (Option<i64>, Option<i64>),
+    pub sold: (Option<i64>, Option<i64>),
+    /// `name`, `year`, `stock`, `sold`, optionally with a leading `-`; empty when absent or unknown.
+    pub ordering: String,
+    /// Whether any column filter parameter was given, even an unreadable one.
+    pub column_params: bool,
+}
+
+/// An integer bound from a decimal string: `round_up` for a lower bound, down for an upper one. Unreadable: None.
+fn bound(value: Option<&String>, round_up: bool) -> Option<i64> {
+    let text = value?.trim();
+    if let Ok(n) = text.parse::<i64>() {
+        return Some(n);
+    }
+    let f: f64 = text.parse().ok()?;
+    if !f.is_finite() || f.abs() > 1e15 {
+        return None;
+    }
+    Some(if round_up { f.ceil() } else { f.floor() } as i64)
+}
+
+fn range(params: &HashMap<String, String>, name: &str) -> (Option<i64>, Option<i64>) {
+    (
+        bound(params.get(&format!("{name}_min")), true),
+        bound(params.get(&format!("{name}_max")), false),
+    )
+}
+
+fn narrow(r: (Option<i64>, Option<i64>)) -> (Option<i32>, Option<i32>) {
+    let f = |v: i64| i32::try_from(v).ok();
+    (r.0.and_then(f), r.1.and_then(f))
+}
+
+impl CatalogFilter {
+    /// Reads the filter parameters; a value that cannot be read is ignored.
+    pub fn from_query(params: &HashMap<String, String>) -> CatalogFilter {
+        let get = |k: &str| params.get(k).map(|v| v.trim()).unwrap_or("");
+        let kind = get("kind");
+        let ordering = get("ordering");
+        let ordering_name = ordering.strip_prefix('-').unwrap_or(ordering);
+        let rarity = get("rarity").to_owned();
+        let column_params = ["year", "stock", "sold"]
+            .iter()
+            .flat_map(|n| [format!("{n}_min"), format!("{n}_max")])
+            .chain(["rarity".to_owned()])
+            .any(|k| !get(&k).is_empty());
+        CatalogFilter {
+            set: get("set").to_lowercase(),
+            number: normalize_number(get("number")),
+            kind: if KINDS.contains(&kind) { kind } else { "" }.to_owned(),
+            category: get("category").to_owned(),
+            rarities: rarity
+                .split(',')
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned)
+                .collect(),
+            rarity,
+            owned: params.get("owned").map(String::as_str) == Some("1"),
+            year: narrow(range(params, "year")),
+            stock: range(params, "stock"),
+            sold: range(params, "sold"),
+            ordering: if ORDERINGS.contains(&ordering_name) {
+                ordering.to_owned()
+            } else {
+                String::new()
+            },
+            column_params,
+        }
+    }
+
+    /// No filter at all (the ordering is not a filter).
+    pub fn is_empty(&self) -> bool {
+        self.set.is_empty()
+            && self.number.is_empty()
+            && self.kind.is_empty()
+            && self.category.is_empty()
+            && !self.owned
+            && !self.column_params
+    }
+}
+
+// ---- trigrams (pg_trgm semantics) ----
+
+type Trigram = [char; 3];
+
+/// Words of a string as pg_trgm sees them: runs of alphanumerics, lower case.
+fn trigram_words(s: &str) -> impl Iterator<Item = String> + '_ {
+    s.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+}
+
+/// The trigrams of the string in text order, duplicates kept: each word padded with two spaces before, one after.
+fn trigram_sequence(s: &str) -> Vec<Trigram> {
+    let mut out = Vec::new();
+    for word in trigram_words(s) {
+        let padded: Vec<char> = "  ".chars().chain(word.chars()).chain([' ']).collect();
+        out.extend(padded.windows(3).map(|w| [w[0], w[1], w[2]]));
+    }
+    out
+}
+
+fn trigram_set(s: &str) -> HashSet<Trigram> {
+    trigram_sequence(s).into_iter().collect()
+}
+
+/// pg_trgm `similarity`: shared trigrams over all trigrams, as sets.
+pub fn similarity(a: &str, b: &str) -> f32 {
+    let (a, b) = (trigram_set(a), trigram_set(b));
+    if a.is_empty() || b.is_empty() {
+        return 0.0;
+    }
+    let shared = a.intersection(&b).count();
+    shared as f32 / (a.len() + b.len() - shared) as f32
+}
+
+/// pg_trgm `word_similarity`: the greatest similarity between the trigrams of `word` and any continuous extent of
+/// the ordered trigrams of `text`.
+pub fn word_similarity(word: &str, text: &str) -> f32 {
+    let wanted: Vec<Trigram> = trigram_set(word).into_iter().collect();
+    let sequence = trigram_sequence(text);
+    if wanted.is_empty() || sequence.is_empty() {
+        return 0.0;
+    }
+    let index: HashMap<Trigram, usize> = wanted.iter().enumerate().map(|(i, t)| (*t, i)).collect();
+    let slots: Vec<Option<usize>> = sequence.iter().map(|t| index.get(t).copied()).collect();
+    let mut best = 0.0f32;
+    let mut seen = vec![false; wanted.len()];
+    for lower in 0..slots.len() {
+        if slots[lower].is_none() {
+            continue; // an extent that starts on an unmatched trigram is never the best one
+        }
+        seen.fill(false);
+        let mut matched = 0usize;
+        for (upper, slot) in slots.iter().enumerate().skip(lower) {
+            if let Some(i) = *slot {
+                if !seen[i] {
+                    seen[i] = true;
+                    matched += 1;
+                }
+            }
+            if matched == 0 {
+                continue;
+            }
+            let length = upper - lower + 1;
+            let value = matched as f32 / (wanted.len() + length - matched) as f32;
+            if value > best {
+                best = value;
+            }
+        }
+    }
+    best
+}
+
+// ---- query ----
+
+struct Term {
+    /// The set this term names (a token that is a set code).
+    set: Option<String>,
+    words: Vec<String>,
+}
+
+struct Query {
+    terms: Vec<Term>,
+    set_codes: Vec<String>,
+}
+
+impl Query {
+    fn parse(conn: &Connection, q: &str) -> Result<Query> {
+        let lower = q.to_lowercase();
+        let tokens: Vec<&str> = lower.split_whitespace().collect();
+        let normalized: Vec<String> = tokens.iter().map(|t| search_text(t)).collect();
+        let mut candidates: Vec<String> = tokens.iter().map(|t| (*t).to_owned()).collect();
+        candidates.extend(
+            normalized
+                .iter()
+                .flat_map(|n| n.split(' ').map(str::to_owned)),
+        );
+        candidates.retain(|c| !c.is_empty());
+        candidates.sort();
+        candidates.dedup();
+        let mut codes: HashSet<String> = HashSet::new();
+        if !candidates.is_empty() {
+            let marks = vec!["?"; candidates.len()].join(",");
+            let mut stmt = conn.prepare(&format!(
+                "SELECT code FROM expansion WHERE code IN ({marks})"
+            ))?;
+            let rows = stmt.query_map(rusqlite::params_from_iter(candidates.iter()), |r| {
+                r.get::<_, String>(0)
+            })?;
+            for code in rows {
+                codes.insert(code?);
+            }
+        }
+        let mut terms = Vec::new();
+        for (token, norm) in tokens.iter().zip(&normalized) {
+            let words: Vec<String> = norm
+                .split(' ')
+                .filter(|w| !w.is_empty())
+                .map(str::to_owned)
+                .collect();
+            if codes.contains(*token) {
+                terms.push(Term {
+                    set: Some((*token).to_owned()),
+                    words,
+                });
+            } else {
+                for w in words {
+                    terms.push(Term {
+                        set: codes.get(&w).cloned(),
+                        words: vec![w],
+                    });
+                }
+            }
+        }
+        let mut set_codes: Vec<String> = terms.iter().filter_map(|t| t.set.clone()).collect();
+        set_codes.sort();
+        set_codes.dedup();
+        Ok(Query { terms, set_codes })
+    }
+
+    fn words(&self) -> Vec<&str> {
+        self.terms
+            .iter()
+            .flat_map(|t| t.words.iter().map(String::as_str))
+            .collect()
+    }
+
+    /// The collector number a term stands for: a lone numeric word, when `q` also names a set.
+    fn number(&self, words: &[String]) -> Option<String> {
+        if self.set_codes.is_empty() || words.len() != 1 {
+            return None;
+        }
+        let w = words[0].as_bytes();
+        let digits = w.iter().take_while(|b| b.is_ascii_digit()).count();
+        let numeric = digits > 0
+            && (w.len() == digits || (w.len() == digits + 1 && w[digits].is_ascii_lowercase()));
+        if !numeric {
+            return None;
+        }
+        Some(number_key(&words[0])).filter(|n| !n.is_empty())
+    }
+}
+
+// ---- SQL ----
+
+#[derive(Clone, Default)]
+struct Where {
+    clauses: Vec<String>,
+    params: Vec<Value>,
+}
+
+impl Where {
+    fn add(&mut self, clause: impl Into<String>, params: impl IntoIterator<Item = Value>) {
+        self.clauses.push(clause.into());
+        self.params.extend(params);
+    }
+}
+
+fn text(s: &str) -> Value {
+    Value::Text(s.to_owned())
+}
+
+fn in_list(column: &str, values: &[String]) -> (String, Vec<Value>) {
+    let marks = vec!["?"; values.len()].join(",");
+    (
+        format!("{column} IN ({marks})"),
+        values.iter().map(|v| text(v)).collect(),
+    )
+}
+
+/// Filters of `CatalogFilter` (the user owns nothing and sold nothing yet: plans 2 and 4 fill these in).
+fn filter_clauses(filter: &CatalogFilter) -> Where {
+    let mut w = Where::default();
+    let year = "CAST(substr(e.released_at, 1, 4) AS INTEGER)";
+    if !filter.set.is_empty() {
+        w.add("p.expansion_code = ?", [text(&filter.set)]);
+    }
+    if !filter.number.is_empty() {
+        w.add(
+            "p.number_key = ? AND p.number != ''",
+            [text(&number_key(&filter.number))],
+        );
+    }
+    if !filter.kind.is_empty() {
+        w.add("p.kind = ?", [text(&filter.kind)]);
+    }
+    if !filter.category.is_empty() {
+        w.add("p.category = ?", [text(&filter.category)]);
+    }
+    if !filter.rarities.is_empty() {
+        let (clause, params) = in_list("p.rarity", &filter.rarities);
+        w.add(clause, params);
+    }
+    if filter.owned || filter.stock.0.is_some() || filter.stock.1.is_some() {
+        w.add("0", []); // owned_qty is NULL for every printing
+    }
+    if let Some(low) = filter.year.0 {
+        w.add(format!("{year} >= ?"), [Value::Integer(low.into())]);
+    }
+    if let Some(high) = filter.year.1 {
+        w.add(format!("{year} <= ?"), [Value::Integer(high.into())]);
+    }
+    // sold_30d is 0 for every printing
+    if filter.sold.0.is_some_and(|low| low > 0) || filter.sold.1.is_some_and(|high| high < 0) {
+        w.add("0", []);
+    }
+    w
+}
+
+const TIE_BREAKS: &str = "(p.kind = 'sealed'), (e.released_at IS NULL), e.released_at DESC, \
+                          p.name COLLATE NOCASE, p.name, p.id";
+
+/// SQL order for an explicit `ordering`.
+fn ordering_sql(ordering: &str) -> String {
+    let descending = ordering.starts_with('-');
+    match ordering.trim_start_matches('-') {
+        "name" => format!(
+            "p.name COLLATE NOCASE {dir}, p.name {dir}, p.expansion_code, p.id",
+            dir = if descending { "DESC" } else { "ASC" }
+        ),
+        "year" => format!(
+            "(e.released_at IS NULL), e.released_at {dir}, p.name COLLATE NOCASE, p.name, p.expansion_code, p.id",
+            dir = if descending { "ASC" } else { "DESC" }
+        ),
+        _ => "p.id".to_owned(), // stock is NULL and sold 0 for every printing: a tie
+    }
+}
+
+fn select(
+    conn: &Connection,
+    w: &Where,
+    order_by: &str,
+    mut order_params: Vec<Value>,
+) -> Result<Vec<(String, String)>> {
+    let mut sql = String::from(
+        "SELECT p.id, p.search_text FROM printing p JOIN expansion e ON e.code = p.expansion_code",
+    );
+    if !w.clauses.is_empty() {
+        sql.push_str(" WHERE ");
+        sql.push_str(
+            &w.clauses
+                .iter()
+                .map(|c| format!("({c})"))
+                .collect::<Vec<_>>()
+                .join(" AND "),
+        );
+    }
+    sql.push_str(" ORDER BY ");
+    sql.push_str(order_by);
+    let mut params = w.params.clone();
+    params.append(&mut order_params);
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(rusqlite::params_from_iter(params.iter()), |r| {
+        Ok((r.get(0)?, r.get(1)?))
+    })?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
+fn term_condition(query: &Query, term: &Term) -> (String, Vec<Value>) {
+    let mut params = Vec::new();
+    let mut cond = if term.words.is_empty() {
+        "0".to_owned()
+    } else {
+        let parts: Vec<String> = term
+            .words
+            .iter()
+            .map(|w| {
+                params.push(text(&format!("% {w}%")));
+                "(' ' || p.search_text) LIKE ?".to_owned()
+            })
+            .collect();
+        parts.join(" AND ")
+    };
+    if let Some(set) = &term.set {
+        cond = format!("({cond}) OR p.expansion_code = ?");
+        params.push(text(set));
+    }
+    if let Some(number) = query.number(&term.words) {
+        let (set_clause, set_params) = in_list("p.expansion_code", &query.set_codes);
+        cond = format!("({cond}) OR (p.number_key = ? AND {set_clause})");
+        params.push(text(&number));
+        params.extend(set_params);
+    }
+    (cond, params)
+}
+
+/// The ids of the printings matching `q` and `filter`: by relevance, or by `filter.ordering` when it is set; with
+/// no `q`, by name (any filter) or latest releases first.
+pub fn search(conn: &Connection, q: &str, filter: &CatalogFilter) -> Result<Vec<String>> {
+    let q = q.trim();
+    let base = filter_clauses(filter);
+    let explicit = (!filter.ordering.is_empty()).then(|| ordering_sql(&filter.ordering));
+    if q.is_empty() {
+        let order = explicit.unwrap_or_else(|| {
+            if filter.is_empty() {
+                "(e.released_at IS NULL), e.released_at DESC, p.name COLLATE NOCASE, p.name, p.expansion_code, p.id"
+                    .to_owned()
+            } else {
+                "p.name COLLATE NOCASE, p.name, p.expansion_code, p.id".to_owned()
+            }
+        });
+        return Ok(select(conn, &base, &order, vec![])?
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect());
+    }
+
+    let query = Query::parse(conn, q)?;
+    let phrase = query.words().join(" ");
+    let (order, order_params) = match explicit {
+        Some(order) => (order, vec![]),
+        None => (
+            format!(
+                "CASE WHEN p.search_text = ? THEN 0 WHEN p.search_text LIKE ? THEN 1 ELSE 2 END, {TIE_BREAKS}"
+            ),
+            vec![text(&phrase), text(&format!("{phrase}%"))],
+        ),
+    };
+    let mut exact = base.clone();
+    for term in &query.terms {
+        let (cond, params) = term_condition(&query, term);
+        exact.add(cond, params);
+    }
+    let found = select(conn, &exact, &order, order_params.clone())?;
+    if query.terms.is_empty() || !found.is_empty() {
+        return Ok(found.into_iter().map(|(id, _)| id).collect());
+    }
+    fuzzy(conn, &query, base, filter, &order, order_params)
+}
+
+/// Set codes and collector numbers as filters, every other word close to a word of the name: the closest words
+/// first, then the name closest to those words.
+fn fuzzy(
+    conn: &Connection,
+    query: &Query,
+    mut w: Where,
+    filter: &CatalogFilter,
+    order: &str,
+    order_params: Vec<Value>,
+) -> Result<Vec<String>> {
+    let mut words: Vec<&str> = Vec::new();
+    for term in &query.terms {
+        if let Some(set) = &term.set {
+            w.add("p.expansion_code = ?", [text(set)]);
+        } else if let Some(number) = query.number(&term.words) {
+            w.add("p.number_key = ?", [text(&number)]);
+        } else {
+            words.extend(term.words.iter().map(String::as_str));
+        }
+    }
+    if words.is_empty() {
+        return Ok(vec![]);
+    }
+    let whole_phrase = words.join(" ");
+    let rows = select(conn, &w, order, order_params)?;
+    let mut cache: HashMap<&str, Option<(f32, f32)>> = HashMap::new();
+    let mut scored = Vec::new();
+    for (id, st) in &rows {
+        let score = *cache.entry(st.as_str()).or_insert_with(|| {
+            let sims: Vec<f32> = words.iter().map(|w| word_similarity(w, st)).collect();
+            if sims.iter().all(|s| *s >= FUZZY_THRESHOLD) {
+                Some((sims.iter().sum::<f32>(), similarity(&whole_phrase, st)))
+            } else {
+                None
+            }
+        });
+        if let Some(score) = score {
+            scored.push((id.clone(), score));
+        }
+    }
+    if filter.ordering.is_empty() {
+        // stable: ties keep the tie-break order of the query
+        scored.sort_by(|a, b| {
+            b.1 .0
+                .partial_cmp(&a.1 .0)
+                .unwrap()
+                .then(b.1 .1.partial_cmp(&a.1 .1).unwrap())
+        });
+    }
+    Ok(scored.into_iter().map(|(id, _)| id).collect())
+}
+
+/// The printing name closest to `q` (similarity on the normalised names), None when none is close enough.
+pub fn suggestion(conn: &Connection, q: &str) -> Result<Option<String>> {
+    let words = search_text(q);
+    if words.is_empty() {
+        return Ok(None);
+    }
+    let mut stmt = conn.prepare("SELECT DISTINCT name, search_text FROM printing")?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    let mut cache: HashMap<String, f32> = HashMap::new();
+    let mut best: Option<(f32, String)> = None;
+    for row in rows {
+        let (name, st) = row?;
+        let sim = *cache
+            .entry(st.clone())
+            .or_insert_with(|| similarity(&st, &words));
+        if sim < SUGGESTION_THRESHOLD {
+            continue;
+        }
+        let better = match &best {
+            None => true,
+            Some((s, n)) => sim > *s || (sim == *s && name < *n),
+        };
+        if better {
+            best = Some((sim, name));
+        }
+    }
+    Ok(best.map(|(_, name)| name))
+}

@@ -1,0 +1,352 @@
+mod common;
+
+use axum::body::Body;
+use axum::http::{header, Request, StatusCode};
+use axum::Router;
+use http_body_util::BodyExt;
+use ledger::api::{router, AppState, LaunchTicket};
+use ledger::catalog::job::CatalogJob;
+use ledger::catalog::{http, Sources};
+use ledger::Db;
+use serde_json::{json, Value};
+use tower::ServiceExt;
+
+struct Harness {
+    app: Router,
+    cookie: String,
+    db: Db,
+    _dir: tempfile::TempDir,
+}
+
+async fn harness() -> Harness {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open_in_memory().unwrap();
+    common::seed(&db);
+    let sources = Sources {
+        scryfall_api: "http://127.0.0.1:9".parse().unwrap(),
+        cardtrader_web: "http://127.0.0.1:9".parse().unwrap(),
+    };
+    let job = CatalogJob::new(
+        db.clone(),
+        http::client(),
+        sources,
+        dir.path().join("cache"),
+    );
+    let (launch, ticket) = LaunchTicket::new();
+    let app = router(AppState {
+        db: db.clone(),
+        catalog_job: job,
+        launch,
+        ui_dir: None,
+    });
+    let res = app
+        .clone()
+        .oneshot(
+            Request::get(format!("/launch?ticket={ticket}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let cookies: Vec<String> = res
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .map(|v| v.to_str().unwrap().split(';').next().unwrap().to_owned())
+        .collect();
+    Harness {
+        app,
+        cookie: cookies.join("; "),
+        db,
+        _dir: dir,
+    }
+}
+
+impl Harness {
+    async fn get_raw(&self, uri: &str, cookie: bool) -> (StatusCode, Value) {
+        let mut req = Request::get(uri);
+        if cookie {
+            req = req.header(header::COOKIE, &self.cookie);
+        }
+        let res = self
+            .app
+            .clone()
+            .oneshot(req.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    async fn catalog(&self, query: &str) -> Value {
+        let (status, body) = self.get_raw(&format!("/api/catalog/?{query}"), true).await;
+        assert_eq!(status, StatusCode::OK);
+        body
+    }
+}
+
+fn names(body: &Value) -> Vec<String> {
+    body["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn requires_login() {
+    let h = harness().await;
+    let (status, body) = h.get_raw("/api/catalog/", false).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body["code"], "not_authenticated");
+}
+
+#[tokio::test]
+async fn row_fields() {
+    let h = harness().await;
+    let body = h.catalog("q=sheoldred").await;
+    let row = &body["results"][0];
+    assert_eq!(
+        row,
+        &json!({
+            "id": "mtg:dmu:107", "kind": "card", "name": "Sheoldred, the Apocalypse",
+            "expansion_code": "dmu", "expansion_name": "Dominaria United", "number": "107", "variant": "",
+            "rarity": "", "finishes": ["nonfoil", "foil"], "category": "",
+            "image_url": "/api/images/mtg:dmu:107/normal", "image_large_url": "/api/images/mtg:dmu:107/large",
+            "in_catalog": true, "year": 2022, "owned_qty": null, "sold_30d": 0, "owned_locations": [],
+        })
+    );
+    // a sealed product without a stored image has none
+    let sealed = h.catalog("kind=sealed").await;
+    assert_eq!(sealed["results"][0]["image_url"], "");
+    assert_eq!(sealed["results"][0]["image_large_url"], "");
+}
+
+#[tokio::test]
+async fn search_name_case_insensitive_substring() {
+    let h = harness().await;
+    let body = h.catalog("q=the%20apocal").await;
+    assert_eq!(body["searched"], true);
+    assert_eq!(names(&body), ["Sheoldred, the Apocalypse"]);
+    assert_eq!(body["results"][0]["expansion_name"], "Dominaria United");
+    assert!(body["results"][0]["owned_qty"].is_null());
+}
+
+#[tokio::test]
+async fn set_and_number_filter_echoes_filters() {
+    let h = harness().await;
+    let body = h.catalog("set=mh2&number=0138").await;
+    assert_eq!(body["results"][0]["id"], "mtg:mh2:138");
+    assert_eq!(body["results"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        body["filters"],
+        json!({"q": "", "set": "mh2", "number": "138", "kind": "", "category": "", "owned": false,
+               "rarity": "", "ordering": ""})
+    );
+}
+
+#[tokio::test]
+async fn kind_and_category_filters() {
+    let h = harness().await;
+    let body = h.catalog("kind=sealed").await;
+    assert_eq!(body["searched"], true);
+    assert_eq!(body["count"], 2);
+    assert_eq!(body["filters"]["kind"], "sealed");
+    let body = h.catalog("category=booster_box").await;
+    assert_eq!(body["results"][0]["id"], "mtg:sealed:dmu-draft-booster-box");
+    assert_eq!(body["filters"]["category"], "booster_box");
+    assert_eq!(h.catalog("kind=card").await["count"], 12);
+}
+
+#[tokio::test]
+async fn bad_kind_is_ignored() {
+    let h = harness().await;
+    let body = h.catalog("kind=accessory").await;
+    assert_eq!(body["searched"], false);
+    assert_eq!(body["filters"]["kind"], "");
+}
+
+#[tokio::test]
+async fn categories_are_strings() {
+    let h = harness().await;
+    h.db.with(|c| {
+        common::printing(c, "ltr", "900", "Some Box", "sealed", "etb");
+        Ok(())
+    })
+    .unwrap();
+    let (status, body) = h.get_raw("/api/catalog/categories/", true).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!(["booster_box", "etb", "other"]));
+}
+
+#[tokio::test]
+async fn owned_matches_nothing_for_now() {
+    let h = harness().await;
+    let body = h.catalog("owned=1").await;
+    assert_eq!(body["count"], 0);
+    assert_eq!(body["filters"]["owned"], true);
+    assert_eq!(body["suggestion"], Value::Null);
+}
+
+#[tokio::test]
+async fn no_criteria_lists_latest_releases() {
+    let h = harness().await;
+    let body = h.catalog("q=%20%20").await;
+    assert_eq!(body["searched"], false);
+    assert_eq!(
+        body["filters"],
+        json!({"q": "", "set": "", "number": "", "kind": "", "category": "", "owned": false,
+               "rarity": "", "ordering": ""})
+    );
+    let ids: Vec<&str> = body["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids[0], "mtg:ltr:154");
+    assert_eq!(ids[6..8], ["mtg:neo:141", "mtg:neo:356"]);
+    assert_eq!(
+        (
+            body["count"].as_i64(),
+            body["page"].as_i64(),
+            body["num_pages"].as_i64()
+        ),
+        (Some(14), Some(1), Some(1))
+    );
+    assert_eq!(body["rarities"], json!([]));
+}
+
+#[tokio::test]
+async fn latest_releases_paginate() {
+    let h = harness().await;
+    h.db.with(|c| {
+        common::expansion(c, "new", "NEW", Some("2026-01-01"));
+        for i in 0..52 {
+            common::printing(
+                c,
+                "new",
+                &i.to_string(),
+                &format!("Card {i:02}"),
+                "card",
+                "",
+            );
+        }
+        Ok(())
+    })
+    .unwrap();
+    let first = h.catalog("").await;
+    let second = h.catalog("page=2").await;
+    assert_eq!(second["searched"], false);
+    assert_eq!(
+        (
+            second["count"].as_i64(),
+            second["page"].as_i64(),
+            second["num_pages"].as_i64()
+        ),
+        (Some(66), Some(2), Some(2))
+    );
+    assert!(first["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|r| r["expansion_code"] == "new"));
+    let tail = second["results"].as_array().unwrap();
+    assert_eq!(tail.len(), 16);
+    assert_eq!(tail[14]["expansion_code"], "2xm");
+}
+
+#[tokio::test]
+async fn pager_keeps_filters_and_clamps_pages() {
+    let h = harness().await;
+    h.db.with(|c| {
+        common::expansion(c, "tdmu", "Tokens", Some("2022-09-09"));
+        for i in 0..60 {
+            common::printing(c, "tdmu", &i.to_string(), &format!("Token {i}"), "card", "");
+        }
+        Ok(())
+    })
+    .unwrap();
+    let body = h.catalog("set=tdmu&page=2").await;
+    assert_eq!(
+        (
+            body["count"].as_i64(),
+            body["page"].as_i64(),
+            body["num_pages"].as_i64(),
+            body["results"].as_array().unwrap().len()
+        ),
+        (Some(60), Some(2), Some(2), 10)
+    );
+    assert_eq!(h.catalog("set=tdmu&page=9").await["page"], 2);
+    assert_eq!(h.catalog("set=tdmu&page=0").await["page"], 2);
+    assert_eq!(h.catalog("set=tdmu&page=abc").await["page"], 1);
+}
+
+#[tokio::test]
+async fn no_results_message_and_suggestion() {
+    let h = harness().await;
+    let body = h.catalog("q=zzzz").await;
+    assert_eq!(
+        (&body["searched"], &body["count"], &body["results"]),
+        (&json!(true), &json!(0), &json!([]))
+    );
+    assert_eq!(body["suggestion"], Value::Null);
+    assert_eq!(body["num_pages"], 1);
+    // a close name is suggested only when nothing was found
+    let body = h.catalog("q=counterspel%20zz").await;
+    assert_eq!(body["count"], 0);
+    assert_eq!(body["suggestion"], "Counterspell");
+    assert_eq!(h.catalog("q=counterspell").await["suggestion"], Value::Null);
+}
+
+#[tokio::test]
+async fn ordering_and_ranges_are_accepted() {
+    let h = harness().await;
+    let body = h.catalog("set=mh2&ordering=-name").await;
+    assert_eq!(names(&body)[0], "Urza’s Saga");
+    assert_eq!(body["filters"]["ordering"], "-name");
+    assert_eq!(
+        h.catalog("set=mh2&year_min=abc&stock_max=x").await["count"],
+        4
+    );
+    assert_eq!(h.catalog("year_min=2023&year_max=2023").await["count"], 3);
+    assert_eq!(h.catalog("stock_min=1").await["count"], 0);
+}
+
+#[tokio::test]
+async fn rarities_list_the_stored_rarities() {
+    let h = harness().await;
+    h.db.with(|c| {
+        common::printing_with(c, "ltr", "1", "", "Rare One", "card", "", "rare");
+        common::printing_with(c, "ltr", "2", "", "Common One", "card", "", "common");
+        Ok(())
+    })
+    .unwrap();
+    let body = h.catalog("rarity=rare").await;
+    assert_eq!(body["rarities"], json!(["common", "rare"]));
+    assert_eq!(names(&body), ["Rare One"]);
+    assert_eq!(body["filters"]["rarity"], "rare");
+}
+
+#[tokio::test]
+async fn game_parameter_is_accepted_for_mtg_only() {
+    let h = harness().await;
+    assert_eq!(
+        h.get_raw("/api/catalog/?game=mtg", true).await.0,
+        StatusCode::OK
+    );
+    let (status, body) = h.get_raw("/api/catalog/?game=pokemon", true).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(body["code"], "not_found");
+    assert_eq!(
+        h.get_raw("/api/catalog/categories/?game=pokemon", true)
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+}
