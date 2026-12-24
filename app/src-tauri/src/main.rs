@@ -1,8 +1,6 @@
-// Hides the console window on Windows release builds; harmless elsewhere.
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-
 use std::error::Error;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 
 use ledger::api::{auth::LaunchTicket, serve, AppState};
 use ledger::catalog::job::CatalogJob;
@@ -14,12 +12,32 @@ use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 const DEV_API_PORT: u16 = 8765;
 const DEV_UI_URL: &str = "http://localhost:5173";
 
+/// `$XDG_DATA_HOME/mtg-ledger`, falling back to `$HOME/.local/share/mtg-ledger`.
+fn data_dir_from(xdg: Option<&str>, home: Option<&str>) -> Option<PathBuf> {
+    let base = match xdg.filter(|v| !v.is_empty()) {
+        Some(x) => PathBuf::from(x),
+        None => PathBuf::from(home.filter(|v| !v.is_empty())?).join(".local/share"),
+    };
+    Some(base.join("mtg-ledger"))
+}
+
+fn data_dir() -> Result<PathBuf, Box<dyn Error>> {
+    data_dir_from(
+        std::env::var("XDG_DATA_HOME").ok().as_deref(),
+        std::env::var("HOME").ok().as_deref(),
+    )
+    .ok_or_else(|| "cannot locate the data directory: neither XDG_DATA_HOME nor HOME is set".into())
+}
+
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
-            let data_dir = app.path().app_data_dir()?;
-            std::fs::create_dir_all(&data_dir)?;
-            let db = Db::open(&data_dir.join("ledger.sqlite3"))?;
+            let data_dir = data_dir()?;
+            std::fs::create_dir_all(&data_dir)
+                .map_err(|e| format!("failed to create {}: {e}", data_dir.display()))?;
+            let db_path = data_dir.join("ledger.sqlite3");
+            let db = Db::open(&db_path)
+                .map_err(|e| format!("failed to open database at {}: {e}", db_path.display()))?;
             let job = CatalogJob::new(
                 db.clone(),
                 http::client(),
@@ -43,7 +61,8 @@ fn main() {
             let port = if dev { DEV_API_PORT } else { 0 };
             let addr = SocketAddr::from(([127, 0, 0, 1], port));
             // The server must be listening before the window navigates to it.
-            let (bound, _handle) = tauri::async_runtime::block_on(serve(state, addr))?;
+            let (bound, _handle) = tauri::async_runtime::block_on(serve(state, addr))
+                .map_err(|e| format!("failed to start the local server on {addr}: {e}"))?;
             eprintln!("mtg-ledger: server on http://{bound}");
             let origin = if dev {
                 DEV_UI_URL.to_string()
@@ -59,4 +78,25 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("error while running MTG Ledger");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn data_dir_prefers_xdg_data_home() {
+        assert_eq!(
+            data_dir_from(Some("/x/data"), Some("/home/u")),
+            Some(PathBuf::from("/x/data/mtg-ledger"))
+        );
+    }
+
+    #[test]
+    fn data_dir_falls_back_to_home() {
+        let expected = Some(PathBuf::from("/home/u/.local/share/mtg-ledger"));
+        assert_eq!(data_dir_from(None, Some("/home/u")), expected);
+        assert_eq!(data_dir_from(Some(""), Some("/home/u")), expected);
+        assert_eq!(data_dir_from(None, None), None);
+    }
 }

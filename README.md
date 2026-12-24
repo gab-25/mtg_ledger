@@ -8,7 +8,7 @@ Data lives in `$XDG_DATA_HOME/mtg-ledger/` (default `~/.local/share/mtg-ledger/`
 
 ## Prerequisites (Linux)
 
-- Rust stable, Node.js and npm.
+- Rust stable, Node.js and npm. Run `cd ui && npm run build` once, or the build creates an empty `ui/dist` placeholder (enough for `cargo build`, `cargo test` and clippy).
 - WebKitGTK and the usual Tauri system libraries (on Fedora: `webkit2gtk4.1-devel`, `gtk3-devel`,
   `libappindicator-gtk3-devel`, `librsvg2-devel`, `openssl-devel`). On an immutable host, use a toolbox container.
 - The Tauri CLI: `cargo install tauri-cli --version "^2"`.
@@ -19,4 +19,4 @@ Data lives in `$XDG_DATA_HOME/mtg-ledger/` (default `~/.local/share/mtg-ledger/`
 - Run the app in development (Vite on :5173, API on :8765): `cd app/src-tauri && cargo tauri dev`
 - Rust tests: `cargo test --workspace` (lint: `cargo clippy --workspace --all-targets -- -D warnings`)
 - UI tests: `cd ui && npm test`
-- Package: `cd app/src-tauri && cargo tauri build --bundles rpm` (or `appimage`)
+- Package: `cd app/src-tauri && cargo tauri build --bundles rpm`
