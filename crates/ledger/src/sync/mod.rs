@@ -4,7 +4,9 @@
 
 pub mod conflicts;
 pub mod links;
+pub mod plan;
 pub mod prices;
+pub mod report;
 pub mod types;
 
 use rusqlite::{params, Connection, OptionalExtension};

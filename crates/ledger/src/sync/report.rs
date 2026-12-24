@@ -1,0 +1,360 @@
+//! Applying a run's report: results onto their listings, the market's stock against ours (conflicts, listings not
+//! known here), the market ids learned, the connection state and the log (`extension.apply_report`,
+//! `_apply_result`, `_reconcile`, `_suggest_item`).
+//!
+//! The report no longer travels over the network, so there is no idempotency per `run_id`.
+
+use std::collections::HashMap;
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::{json, Value};
+
+use super::conflicts::diff_listings;
+use super::links::{learn, Reported};
+use super::plan::action_of;
+use super::prices::set_issue;
+use super::types::{ChangeResult, PlanAction, Report, ReportResponse, StockRow};
+use super::{log, mark_synced, Level};
+use crate::collection::timestamp;
+use crate::domain::Market;
+use crate::money;
+use crate::{Error, Result};
+
+/// The listing a result applies to.
+struct Listing {
+    id: i64,
+    printing_id: String,
+    status: String,
+    quantity: i64,
+    market_listing_id: String,
+    pending_delete: bool,
+}
+
+fn load_listing(conn: &Connection, market: Market, id: i64) -> Result<Option<Listing>> {
+    Ok(conn
+        .query_row(
+            "SELECT l.id, ci.printing_id, l.status, l.quantity, l.market_listing_id, l.pending_delete \
+             FROM listing l JOIN collection_item ci ON ci.id = l.item_id WHERE l.id = ?1 AND l.market = ?2",
+            params![id, market.code()],
+            |r| {
+                Ok(Listing {
+                    id: r.get(0)?,
+                    printing_id: r.get(1)?,
+                    status: r.get(2)?,
+                    quantity: r.get(3)?,
+                    market_listing_id: r.get(4)?,
+                    pending_delete: r.get(5)?,
+                })
+            },
+        )
+        .optional()?)
+}
+
+/// Applies one result of the plan to its listing. True when something changed.
+fn apply_result(conn: &Connection, listing: &Listing, result: &ChangeResult) -> Result<bool> {
+    let action = action_of(
+        &listing.status,
+        listing.pending_delete,
+        listing.quantity,
+        &listing.market_listing_id,
+    );
+    let now = timestamp();
+    let remote_id = result.market_listing_id.as_deref().unwrap_or("");
+    if !result.ok {
+        let message: String = result
+            .error
+            .as_deref()
+            .filter(|e| !e.is_empty())
+            .unwrap_or("Unknown error")
+            .chars()
+            .take(300)
+            .collect();
+        let failed_push = matches!(action, Some(PlanAction::Create | PlanAction::Update));
+        conn.execute(
+            "UPDATE listing SET status = ?2, error_message = ?3, updated_at = ?4 WHERE id = ?1",
+            params![
+                listing.id,
+                if failed_push {
+                    "error"
+                } else {
+                    &listing.status
+                },
+                message,
+                now
+            ],
+        )?;
+        // the product was not found on the market: an issue the seller can act on
+        if let Some(candidates) = &result.candidates {
+            set_issue(conn, listing.id, &message, candidates)?;
+        }
+        return Ok(true);
+    }
+    match action {
+        Some(PlanAction::Delete) => {
+            if listing.pending_delete || listing.quantity < 1 && listing.status != "paused" {
+                conn.execute("DELETE FROM listing WHERE id = ?1", [listing.id])?;
+            } else {
+                // paused: off the market, kept here
+                conn.execute(
+                    "UPDATE listing SET market_listing_id = '', error_message = '', updated_at = ?2 WHERE id = ?1",
+                    params![listing.id, now],
+                )?;
+            }
+            Ok(true)
+        }
+        Some(PlanAction::Create | PlanAction::Update) => {
+            conn.execute(
+                "UPDATE listing SET market_listing_id = CASE WHEN ?2 != '' THEN ?2 ELSE market_listing_id END, \
+                 status = 'published', error_message = '', listed_at = COALESCE(listed_at, ?3), updated_at = ?3, \
+                 market_issue = '', market_issue_candidates = '[]', market_issue_at = NULL WHERE id = ?1",
+                params![listing.id, remote_id, now],
+            )?;
+            Ok(true)
+        }
+        None if !remote_id.is_empty() && listing.market_listing_id.is_empty() => {
+            // changed since the plan: only learn its id
+            conn.execute(
+                "UPDATE listing SET market_listing_id = ?2, updated_at = ?3 WHERE id = ?1",
+                params![listing.id, remote_id, now],
+            )?;
+            Ok(true)
+        }
+        None => Ok(false),
+    }
+}
+
+/// Sort key of the items a shared product id may be (the catalog gives one id to several printings): for a foil
+/// copy the foil-only printing first (MTG 101★ before 101), for a non-foil one a printing with a non-foil finish;
+/// then an English printing (-EN), then the oldest item.
+fn preference(finishes: &str, number: &str, id: i64, foil: bool) -> (bool, bool, i64) {
+    let finishes: Vec<String> = serde_json::from_str(finishes).unwrap_or_default();
+    let finish = if foil {
+        finishes == ["foil"]
+    } else {
+        finishes.iter().any(|f| f == "nonfoil")
+    };
+    (!finish, !number.to_uppercase().contains("-EN"), id)
+}
+
+/// The collection item a market listing not known here probably is (its product: the catalog's id of the printing,
+/// else the learned one; same copies), or None. An id several printings share picks by foil, then the English
+/// printing.
+fn suggest_item(conn: &Connection, row: &StockRow) -> Result<Option<i64>> {
+    let (market, id) = if let Some(id) = row.cm_product_id.filter(|i| *i != 0) {
+        (Market::Cardmarket, id)
+    } else if let Some(id) = row.ct_blueprint_id.filter(|i| *i != 0) {
+        (Market::CardTrader, id)
+    } else {
+        return Ok(None);
+    };
+    let column = match market {
+        Market::Cardmarket => "cm_product_id",
+        Market::CardTrader => "ct_blueprint_id",
+    };
+    let sql = format!(
+        "SELECT ci.id, p.finishes, p.number FROM collection_item ci JOIN printing p ON p.id = ci.printing_id \
+         WHERE (p.{column} = ?1 OR (p.{column} IS NULL AND EXISTS( \
+             SELECT 1 FROM market_link ml WHERE ml.printing_id = p.id AND ml.{column} = ?1))) \
+           AND (?2 = '' OR ci.condition = ?2) AND (?3 = '' OR ci.language = ?3) AND ci.foil = ?4 \
+         ORDER BY ci.id LIMIT 50"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let items = stmt
+        .query_map(params![id, row.condition, row.language, row.foil], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(items
+        .into_iter()
+        .min_by_key(|(item, finishes, number)| preference(finishes, number, *item, row.foil))
+        .map(|i| i.0))
+}
+
+/// Conflicts for the known listings that differ from the market's stock, and the stock rows not known here. A
+/// known listing's row teaches its printing the market's ids (ids only, no expansion name).
+fn reconcile(
+    conn: &Connection,
+    market: Market,
+    stock: &[StockRow],
+    prices: &[Option<i64>],
+) -> Result<(i64, Vec<Value>)> {
+    let mut known: HashMap<String, String> = HashMap::new(); // market listing id -> printing id
+    let mut stmt = conn.prepare(
+        "SELECT l.market_listing_id, ci.printing_id FROM listing l JOIN collection_item ci ON ci.id = l.item_id \
+         WHERE l.market = ?1 AND l.market_listing_id != '' ORDER BY l.id",
+    )?;
+    for row in stmt.query_map([market.code()], |r| Ok((r.get(0)?, r.get(1)?)))? {
+        let (id, printing) = row?;
+        known.insert(id, printing);
+    }
+    let mut remote = HashMap::new();
+    let mut unmatched = Vec::new();
+    for (row, price) in stock.iter().zip(prices) {
+        if let Some(printing) = known.get(&row.market_listing_id) {
+            remote.insert(row.market_listing_id.clone(), (*price, row.quantity));
+            learn(
+                conn,
+                printing,
+                market,
+                Reported {
+                    cm_product_id: row.cm_product_id,
+                    ct_blueprint_id: row.ct_blueprint_id,
+                    cm_expansion_name: None,
+                },
+            )?;
+        } else {
+            let mut value = serde_json::to_value(row).expect("stock row serializes");
+            value["price"] = json!(money::to_api(*price));
+            value["item_id"] = json!(suggest_item(conn, row)?);
+            unmatched.push(value);
+        }
+    }
+    let conflicts = diff_listings(conn, market, &remote)?;
+    Ok((conflicts, unmatched))
+}
+
+fn invalid(message: String) -> Error {
+    Error::Source(message)
+}
+
+/// A stock price in cents: a non-negative decimal with at most two places.
+fn stock_price(row: &StockRow) -> Result<Option<i64>> {
+    row.price
+        .as_deref()
+        .map(|p| {
+            money::parse(p).map_err(|e| {
+                invalid(format!(
+                    "Invalid price {p:?} for stock row {}: {e}",
+                    row.market_listing_id
+                ))
+            })
+        })
+        .transpose()
+}
+
+/// Applies one run (a report): the results, the stock, the market ids learned, the connection state and the log.
+/// Returns `{applied, conflicts, orders_new, unmatched}`. An invalid report (a bad price, quantity or fee) is
+/// refused before anything is stored; the rest happens in one transaction.
+pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
+    let market: Market = report.market.into();
+    let label = market.label();
+    let stock = report.stock.as_deref();
+    let stock_prices = stock
+        .unwrap_or(&[])
+        .iter()
+        .map(stock_price)
+        .collect::<Result<Vec<_>>>()?;
+    for row in stock.unwrap_or(&[]) {
+        if row.quantity.is_some_and(|q| q < 0) {
+            return Err(invalid(format!(
+                "Invalid quantity for stock row {}.",
+                row.market_listing_id
+            )));
+        }
+    }
+    for fee in report.fees.iter().flatten() {
+        money::parse(&fee.market_fee).map_err(|e| {
+            invalid(format!(
+                "Invalid fee {:?} for order {}: {e}",
+                fee.market_fee, fee.market_order_id
+            ))
+        })?;
+    }
+    let tx = conn.unchecked_transaction()?;
+    let mut applied = 0;
+    let mut failed: Vec<(String, String)> = Vec::new();
+    for result in &report.results {
+        // another market's listing, or a gone one: ignored
+        let Some(listing) = load_listing(&tx, market, result.listing_id)? else {
+            continue;
+        };
+        if !result.ok {
+            let name: String = tx.query_row(
+                "SELECT name FROM printing WHERE id = ?1",
+                [&listing.printing_id],
+                |r| r.get(0),
+            )?;
+            let reason = result
+                .error
+                .as_deref()
+                .filter(|e| !e.is_empty())
+                .unwrap_or("unknown error");
+            failed.push((name, reason.to_owned()));
+        }
+        learn(
+            &tx,
+            &listing.printing_id,
+            market,
+            Reported {
+                cm_product_id: result.cm_product_id,
+                cm_expansion_name: result.cm_expansion_name.as_deref(),
+                ct_blueprint_id: result.ct_blueprint_id,
+            },
+        )?;
+        if apply_result(&tx, &listing, result)? {
+            applied += 1;
+        }
+    }
+
+    // TODO(plan 4): save the orders, and the fees read for `fees_wanted`, once orders exist; for now the sections
+    // are accepted and dropped.
+    let orders_new = 0;
+
+    let (conflicts, unmatched) = match stock {
+        Some(stock) => reconcile(&tx, market, stock, &stock_prices)?,
+        None => (0, Vec::new()),
+    };
+
+    let error = report.error.as_deref().unwrap_or("").trim();
+    let handle: Option<String> = report
+        .handle
+        .as_deref()
+        .filter(|h| !h.is_empty())
+        .map(|h| h.chars().take(120).collect());
+    mark_synced(
+        &tx,
+        market,
+        Some(error).filter(|e| !e.is_empty()),
+        handle.as_deref(),
+    )?;
+
+    for (name, reason) in &failed {
+        log(
+            &tx,
+            Level::Warn,
+            &format!("{label}: {name} not synced ({reason})"),
+        )?;
+    }
+    if error.is_empty() {
+        let level = if failed.is_empty() && conflicts == 0 {
+            Level::Ok
+        } else {
+            Level::Warn
+        };
+        log(
+            &tx,
+            level,
+            &format!(
+                "{label}: extension sync, {applied} changes applied, {orders_new} new orders, {conflicts} conflicts, {} unmatched listings",
+                unmatched.len()
+            ),
+        )?;
+    } else {
+        log(
+            &tx,
+            Level::Error,
+            &format!("{label}: extension sync failed ({error})"),
+        )?;
+    }
+    tx.commit()?;
+    Ok(ReportResponse {
+        applied,
+        conflicts,
+        orders_new,
+        unmatched,
+    })
+}

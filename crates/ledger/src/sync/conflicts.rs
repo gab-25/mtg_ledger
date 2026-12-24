@@ -223,3 +223,96 @@ pub fn resolve(conn: &mut Connection, id: i64, keep: &str) -> Result<Resolved> {
     tx.commit()?;
     Ok(Resolved::Done(name))
 }
+
+/// Opens or refreshes the conflicts between the published listings on `market` and `remote` (the market's stock:
+/// `market listing id -> (price in cents, quantity)`), and closes the open ones no longer found. Returns the
+/// number of open conflicts (`services.diff_listings`). `remote_amount` is cents for a price, units for a quantity.
+pub fn diff_listings(
+    conn: &Connection,
+    market: Market,
+    remote: &HashMap<String, (Option<i64>, Option<i64>)>,
+) -> Result<i64> {
+    let label = market.label();
+    let mut stmt = conn.prepare(
+        "SELECT item_id, market_listing_id, price_cents, quantity FROM listing \
+         WHERE market = ?1 AND status = 'published' AND pending_delete = 0 AND market_listing_id != '' ORDER BY id",
+    )?;
+    let listings = stmt
+        .query_map([market.code()], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<i64>>(2)?,
+                r.get::<_, i64>(3)?,
+            ))
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let mut seen: Vec<i64> = Vec::new();
+    for (item_id, market_id, price, quantity) in listings {
+        // (field, local text, remote text, remote amount)
+        let mut diffs: Vec<(&str, String, String, Option<i64>)> = Vec::new();
+        match remote.get(&market_id) {
+            None => diffs.push((
+                "status",
+                "Published".into(),
+                format!("Not on {label}"),
+                None,
+            )),
+            Some((remote_price, remote_qty)) => {
+                if let (Some(rp), Some(lp)) = (remote_price, price) {
+                    if *rp != lp {
+                        let text =
+                            |c| format!("€{}", crate::money::to_api(Some(c)).unwrap_or_default());
+                        diffs.push(("price", text(lp), text(*rp), Some(*rp)));
+                    }
+                }
+                if let Some(rq) = remote_qty {
+                    if *rq != quantity {
+                        diffs.push((
+                            "quantity",
+                            format!("{quantity} for sale"),
+                            format!("{rq} for sale"),
+                            Some(*rq),
+                        ));
+                    }
+                }
+            }
+        }
+        for (field, local, remote_value, amount) in diffs {
+            let open: Option<i64> = conn
+                .query_row(
+                    "SELECT id FROM sync_conflict WHERE market = ?1 AND item_id = ?2 AND field = ?3 \
+                     AND resolution = 'open' ORDER BY id LIMIT 1",
+                    params![market.code(), item_id, field],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let id = match open {
+                Some(id) => {
+                    conn.execute(
+                        "UPDATE sync_conflict SET local_value = ?2, remote_value = ?3, remote_amount = ?4 WHERE id = ?1",
+                        params![id, local, remote_value, amount],
+                    )?;
+                    id
+                }
+                None => {
+                    conn.execute(
+                        "INSERT INTO sync_conflict(market, item_id, field, local_value, remote_value, remote_amount, created_at) \
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                        params![market.code(), item_id, field, local, remote_value, amount, timestamp()],
+                    )?;
+                    conn.last_insert_rowid()
+                }
+            };
+            seen.push(id);
+        }
+    }
+    let open: Vec<i64> = conn
+        .prepare("SELECT id FROM sync_conflict WHERE market = ?1 AND resolution = 'open'")?
+        .query_map([market.code()], |r| r.get(0))?
+        .collect::<std::result::Result<_, _>>()?;
+    for id in open.into_iter().filter(|id| !seen.contains(id)) {
+        conn.execute("DELETE FROM sync_conflict WHERE id = ?1", [id])?;
+    }
+    Ok(seen.len() as i64)
+}
