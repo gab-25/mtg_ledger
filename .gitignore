@@ -31,3 +31,5 @@ spikes/
 ui/node_modules/
 ui/dist/
 app/src-tauri/gen/
+market-agents/node_modules/
+market-agents/dist/

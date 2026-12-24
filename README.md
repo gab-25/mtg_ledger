@@ -27,6 +27,12 @@ cd ui && npm ci                                  # UI dependencies
 
 After changing `distrobox.ini`: `distrobox assemble create --replace --file distrobox.ini`.
 
+### Market agents
+
+The page agents that the backend injects into the Cardmarket and CardTrader windows are TypeScript, ported from the
+CardLedger extension, in `market-agents/`. Build them with `cd market-agents && npm ci && npm run build` (output in
+`market-agents/dist/`; tests with `npm test`). The Tauri build runs this too.
+
 ### Everyday commands (inside the box)
 
 - Development mode with hot reload: `cd app/src-tauri && cargo tauri dev` (Vite on :5173, API on :8765). The box
