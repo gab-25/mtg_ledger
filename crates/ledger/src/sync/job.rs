@@ -13,6 +13,7 @@ use tokio::sync::watch;
 use super::cardmarket::adapter as cardmarket;
 use super::cardtrader::adapter as cardtrader;
 use super::driver::MarketDriver;
+use super::lock::MarketLocks;
 use super::plan::plan;
 use super::prices::{needed, record};
 use super::prices_phase::{read_prices, seller_name};
@@ -22,6 +23,7 @@ use super::types::{
     ChangeResult, LookupCount, MarketCode, MarketRunOutput, Report, ReportResponse,
 };
 use crate::domain::Market;
+use crate::orders::ship::ShipJobs;
 use crate::{Db, Error, Result};
 
 /// Failures kept in the summary, for the UI.
@@ -120,17 +122,8 @@ impl SyncStatus {
     }
 }
 
-/// Returned by [`SyncJobs::start`] when the market's sync is already running.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Busy;
-
-impl std::fmt::Display for Busy {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "a sync of this market is already running")
-    }
-}
-
-impl std::error::Error for Busy {}
+/// Returned by [`SyncJobs::start`] when the market has a sync or a ship job running.
+pub use super::lock::Busy;
 
 struct MarketJob {
     status: Mutex<SyncStatus>,
@@ -163,6 +156,8 @@ struct Inner {
     driver: Arc<dyn MarketDriver + Send + Sync>,
     cm: Arc<MarketJob>,
     ct: Arc<MarketJob>,
+    locks: MarketLocks,
+    ship: ShipJobs,
 }
 
 impl Inner {
@@ -182,14 +177,22 @@ pub struct SyncJobs {
 
 impl SyncJobs {
     pub fn new(db: Db, driver: Arc<dyn MarketDriver + Send + Sync>) -> SyncJobs {
+        let locks = MarketLocks::default();
         SyncJobs {
             inner: Arc::new(Inner {
+                ship: ShipJobs::new(db.clone(), driver.clone(), locks.clone()),
+                locks,
                 db,
                 driver,
                 cm: Arc::new(MarketJob::new(MarketCode::Cm)),
                 ct: Arc::new(MarketJob::new(MarketCode::Ct)),
             }),
         }
+    }
+
+    /// The ship job, which shares the markets' locks with the syncs.
+    pub fn ship(&self) -> &ShipJobs {
+        &self.inner.ship
     }
 
     pub fn status(&self, market: MarketCode) -> SyncStatus {
@@ -206,11 +209,10 @@ impl SyncJobs {
     /// Starts the market's sync in a tokio task; must be called inside a tokio runtime.
     pub fn start(&self, market: MarketCode) -> std::result::Result<(), Busy> {
         let job = self.inner.job(market).clone();
+        // the market's lock decides: a sync or a ship job of the market holds it
+        let guard = self.inner.locks.acquire(&[market])?;
         {
             let mut status = job.lock();
-            if status.state == SyncState::Running {
-                return Err(Busy);
-            }
             *status = SyncStatus {
                 state: SyncState::Running,
                 phase: Some(SyncPhase::Prices),
@@ -248,6 +250,8 @@ impl SyncJobs {
                     }
                 }
             });
+            // free the market before waking the waiters, so a woken waiter can start again
+            drop(guard);
             job.running.send_replace(false);
         });
         Ok(())

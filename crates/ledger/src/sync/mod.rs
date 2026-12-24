@@ -10,6 +10,7 @@ pub mod driver;
 pub mod fake;
 pub mod job;
 pub mod links;
+pub mod lock;
 pub mod matching;
 pub mod plan;
 pub mod prices;

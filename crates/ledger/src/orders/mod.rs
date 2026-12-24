@@ -2,6 +2,7 @@
 //! collection and the shipments they create (`services.save_order`, `extension._save_order`/`_save_fees`/`fees_wanted`).
 
 pub mod query;
+pub mod ship;
 pub mod shipments;
 pub mod stock;
 
