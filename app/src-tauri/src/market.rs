@@ -71,6 +71,16 @@ fn agent_global(market: MarketCode) -> &'static str {
     }
 }
 
+/// An unguessable call id (a page frame can't forge an answer to a call it didn't see). Kept under 2^53: it travels
+/// through JavaScript numbers.
+fn random_id() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    std::collections::hash_map::RandomState::new()
+        .build_hasher()
+        .finish()
+        & ((1 << 53) - 1)
+}
+
 /// An agent's `{ok, value|error}` answer as a result.
 fn parse_response(response: &Value) -> Result<Value> {
     if response.get("ok").and_then(Value::as_bool) == Some(true) {
@@ -92,15 +102,20 @@ struct Pending {
 /// The calls waiting for their window's answer.
 #[derive(Default)]
 pub struct CallRegistry {
-    next: AtomicU64,
     pending: Mutex<HashMap<u64, Pending>>,
 }
 
 impl CallRegistry {
     fn register(&self, tab: TabId, label: &str) -> (u64, oneshot::Receiver<Value>) {
-        let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
         let (tx, rx) = oneshot::channel();
-        self.pending.lock().unwrap().insert(
+        let mut pending = self.pending.lock().unwrap();
+        let id = loop {
+            let id = random_id();
+            if !pending.contains_key(&id) {
+                break id;
+            }
+        };
+        pending.insert(
             id,
             Pending {
                 tab,
@@ -124,7 +139,7 @@ impl CallRegistry {
     }
 
     /// The window is gone: its waiting calls end without an answer.
-    fn fail_tab(&self, tab: TabId) {
+    pub fn fail_tab(&self, tab: TabId) {
         self.pending.lock().unwrap().retain(|_, p| p.tab != tab);
     }
 
@@ -231,16 +246,19 @@ impl MarketDriver for TauriDriver {
             .map_err(|e| Error::Source(format!("invalid market url {url}: {e}")))?;
         let loading = Arc::new(AtomicBool::new(true));
         let on_load = loading.clone();
+        let on_load_registry = self.registry.clone();
         let window = WebviewWindowBuilder::new(&self.app, &label, WebviewUrl::External(url))
             .title(format!("{} - MTG Ledger", site(market).name))
             .inner_size(1100.0, 800.0)
             .visible(false)
             .data_directory(dir)
             .on_page_load(move |_, payload| {
-                on_load.store(
-                    matches!(payload.event(), PageLoadEvent::Started),
-                    Ordering::SeqCst,
-                );
+                let started = matches!(payload.event(), PageLoadEvent::Started);
+                on_load.store(started, Ordering::SeqCst);
+                if started {
+                    // A reload or navigation drops the page a call was waiting on: fail it now, not after 120 s.
+                    on_load_registry.fail_tab(tab);
+                }
             })
             .build()
             .map_err(tauri_err)?;
@@ -375,6 +393,26 @@ mod tests {
             did_not_answer(MarketCode::Cm),
             "The Cardmarket tab did not answer (was it closed or reloaded?)."
         );
+    }
+
+    #[tokio::test]
+    async fn page_load_fails_pending_calls_of_the_tab() {
+        let registry = CallRegistry::default();
+        let (id, rx) = registry.register(TAB, "market-cm-1");
+        registry.fail_tab(TAB); // what `on_page_load(Started)` does
+        assert_eq!(registry.wait(id, rx, Duration::from_secs(5)).await, None);
+    }
+
+    #[test]
+    fn call_ids_are_not_sequential() {
+        let registry = CallRegistry::default();
+        let ids: Vec<u64> = (0..8)
+            .map(|_| registry.register(TAB, "market-cm-1").0)
+            .collect();
+        assert!(ids.windows(2).any(|w| w[1] != w[0] + 1));
+        assert!(ids.iter().all(|id| *id < 1 << 53));
+        let unique: std::collections::HashSet<_> = ids.iter().collect();
+        assert_eq!(unique.len(), ids.len());
     }
 
     #[test]

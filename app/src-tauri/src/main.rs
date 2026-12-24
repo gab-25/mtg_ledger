@@ -12,7 +12,7 @@ use ledger::Db;
 mod market;
 
 use market::{CallRegistry, TauriDriver};
-use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 const DEV_API_PORT: u16 = 8765;
 const DEV_UI_URL: &str = "http://localhost:5173";
@@ -80,10 +80,17 @@ fn main() {
                 format!("http://{bound}")
             };
             let url = format!("{origin}/launch?ticket={ticket}").parse()?;
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+            let main = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 .title("MTG Ledger")
                 .inner_size(1400.0, 900.0)
                 .build()?;
+            // Closing the app interrupts a running sync: market windows (even hidden ones) must not keep it alive.
+            let handle = app.handle().clone();
+            main.on_window_event(move |event| {
+                if matches!(event, WindowEvent::Destroyed) {
+                    handle.exit(0);
+                }
+            });
             Ok::<(), Box<dyn Error>>(())
         })
         .run(tauri::generate_context!())
