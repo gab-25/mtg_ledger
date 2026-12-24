@@ -532,14 +532,19 @@ pub fn row(conn: &Connection, item_id: i64) -> Result<Option<Value>> {
 
 // ---- the list ----
 
+/// A SUM that may overflow i64 (SQLite then yields a REAL): read as f64 and saturate.
+fn saturating(v: Option<f64>) -> i64 {
+    v.map_or(0, |f| f.round() as i64)
+}
+
 fn money_total(conn: &Connection, sql: &str) -> Result<i64> {
-    Ok(conn
-        .query_row(sql, [], |r| r.get::<_, Option<i64>>(0))?
-        .unwrap_or(0))
+    Ok(saturating(
+        conn.query_row(sql, [], |r| r.get::<_, Option<f64>>(0))?,
+    ))
 }
 
 fn stats(conn: &Connection, items: &str) -> Result<Value> {
-    let (total, cost_value, below, not_listed, stale, unique): (Option<i64>, Option<i64>, i64, i64, i64, i64) = conn
+    let (total, cost_value, below, not_listed, stale, unique): (Option<i64>, Option<f64>, i64, i64, i64, i64) = conn
         .query_row(
             &format!(
                 "SELECT SUM(t.quantity), SUM(t.cost_cents * t.quantity), COALESCE(SUM(t.has_below = 1), 0), \
@@ -569,7 +574,7 @@ fn stats(conn: &Connection, items: &str) -> Result<Value> {
         "total": total,
         "unique": unique,
         "for_sale": for_sale,
-        "cost_value": money::to_api(cost_value),
+        "cost_value": money::to_api(cost_value.map(|v| v.round() as i64)),
         "below_market": below,
         "not_listed": not_listed,
         "stale": stale,

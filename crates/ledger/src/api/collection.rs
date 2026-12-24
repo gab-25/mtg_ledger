@@ -280,13 +280,14 @@ pub async fn export(_: GameParam, State(state): State<AppState>) -> Result<Respo
         Ok(out)
     })
     .await?;
+    let disposition = format!(
+        "attachment; filename=\"mtg-ledger-{}.csv\"",
+        chrono::Local::now().format("%Y-%m-%d")
+    );
     Ok((
         [
-            (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
-            (
-                header::CONTENT_DISPOSITION,
-                "attachment; filename=\"collection.csv\"",
-            ),
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+            (header::CONTENT_DISPOSITION, disposition),
         ],
         body,
     )

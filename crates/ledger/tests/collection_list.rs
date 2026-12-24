@@ -944,3 +944,19 @@ async fn the_views() {
     assert_eq!(all["stats"]["stale"], 1);
     assert_eq!(all["stats"]["not_listed"], 3);
 }
+
+#[tokio::test]
+async fn stats_survive_overflowing_totals() {
+    let h = harness().await;
+    for id in [RAGAVAN, SHEOLDRED] {
+        New {
+            quantity: 2_147_483_647,
+            cost: Some(9_999_999_999),
+            ..new(id)
+        }
+        .insert(&h.db);
+    }
+    let data = h.collection("").await;
+    assert_eq!(data["stats"]["unique"], 2);
+    assert!(data["stats"]["cost_value"].is_string());
+}

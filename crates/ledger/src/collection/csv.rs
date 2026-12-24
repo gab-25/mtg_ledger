@@ -124,7 +124,19 @@ fn csv_cost(value: &str, line: usize) -> Result<Option<i64>, CsvError> {
     if value.is_empty() {
         return Ok(None);
     }
-    money::parse(&value.replace(',', "."))
+    let value = value.replace(',', ".");
+    // more than 2 decimals are quantized half-even, as Python's Decimal.quantize does (the item form rejects them)
+    let mut rounded = value.trim().to_string();
+    if let Some((_, frac)) = value.trim().split_once('.') {
+        if frac.len() > 2 && frac.bytes().all(|b| b.is_ascii_digit()) {
+            if let Ok(d) = value.trim().parse::<rust_decimal::Decimal>() {
+                rounded = d
+                    .round_dp_with_strategy(2, rust_decimal::RoundingStrategy::MidpointNearestEven)
+                    .to_string();
+            }
+        }
+    }
+    money::parse(&rounded)
         .map(Some)
         .map_err(|_| invalid(format!("Line {line}: invalid cost '{value}'")))
 }
@@ -145,7 +157,7 @@ fn find_printing(
         if name.trim().is_empty() {
             return Ok(None);
         }
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare_cached(
             "SELECT id, kind FROM printing WHERE expansion_code = ?1 AND number = '' \
              AND name = ?2 COLLATE NOCASE LIMIT 2",
         )?;
@@ -162,7 +174,7 @@ fn find_printing(
     if key.is_empty() {
         return Ok(None);
     }
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT id, kind, variant FROM printing WHERE expansion_code = ?1 AND number_key = ?2 ORDER BY variant",
     )?;
     let matches = stmt

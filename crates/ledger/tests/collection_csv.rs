@@ -253,7 +253,10 @@ async fn export_then_import_roundtrip() {
     );
     assert_eq!(
         res.headers()[header::CONTENT_DISPOSITION].to_str().unwrap(),
-        "attachment; filename=\"collection.csv\""
+        format!(
+            "attachment; filename=\"mtg-ledger-{}.csv\"",
+            chrono::Local::now().format("%Y-%m-%d")
+        )
     );
     let bytes = res.into_body().collect().await.unwrap().to_bytes();
     let text = String::from_utf8(bytes.to_vec()).unwrap();
@@ -502,4 +505,15 @@ async fn import_stays_in_magic() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert!(owned(&h).is_empty());
+}
+
+#[tokio::test]
+async fn cost_with_many_decimals_is_rounded_half_even() {
+    let h = harness().await;
+    for (cost, cents) in [("0.125", 12), ("0.135", 14), ("1.500", 150), ("2,345", 234)] {
+        let text = format!("name,set,number,cost\nRagavan,MH2,138,\"{cost}\"\n");
+        let (status, body) = upload(&h, &text).await;
+        assert_eq!(status, StatusCode::OK, "{cost}: {body}");
+        assert_eq!(owned(&h)[0].5, Some(cents), "{cost}");
+    }
 }
