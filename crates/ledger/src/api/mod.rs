@@ -16,6 +16,7 @@ pub mod static_ui;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
+use axum::extract::DefaultBodyLimit;
 use axum::middleware::from_fn_with_state;
 use axum::routing::{get, patch, post};
 use axum::Router;
@@ -49,6 +50,13 @@ pub fn router(state: AppState) -> Router {
         .route("/images/{id}/{size}", get(images::image))
         .route("/choices/", get(collection::choices))
         .route("/collection/bulk/", post(collection::bulk))
+        .route(
+            "/collection/import/",
+            get(collection::import_columns)
+                .post(collection::import)
+                .layer(DefaultBodyLimit::max(collection::IMPORT_LIMIT)),
+        )
+        .route("/collection/export/", get(collection::export))
         .route("/locations/", get(locations::list).post(locations::create))
         .route("/locations/suggest/", get(locations::suggest))
         .route(

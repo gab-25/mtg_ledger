@@ -2,14 +2,15 @@
 
 use std::collections::HashMap;
 
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::extract::{Multipart, Path, Query, State};
+use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Value};
 
 use super::game::GameParam;
 use super::{ApiError, AppState};
+use crate::collection::csv;
 use crate::collection::items::{self, AddForm, ItemError, ItemForm};
 use crate::collection::query;
 use crate::domain::{Condition, Language, ListingStatus};
@@ -198,6 +199,96 @@ pub async fn bulk(
     Ok((
         StatusCode::OK,
         Json(json!({"messages": [{"level": level, "text": text}], "count": n})),
+    )
+        .into_response())
+}
+
+/// The largest CSV the import takes (axum's default would stop at 2 MB).
+pub const IMPORT_LIMIT: usize = 20 * 1024 * 1024;
+
+fn file_error(message: &str) -> ApiError {
+    ApiError::Invalid(HashMap::from([("file".into(), vec![message.into()])]))
+}
+
+/// `GET /api/collection/import/`: the columns of the CSV.
+pub async fn import_columns(_: GameParam) -> Json<Value> {
+    Json(json!({"columns": csv::FIELDS}))
+}
+
+/// `POST /api/collection/import/`: the multipart field `file` is a CSV; all of it is imported or none.
+pub async fn import(
+    _: GameParam,
+    State(state): State<AppState>,
+    mut multipart: Multipart,
+) -> Result<Response, ApiError> {
+    let mut file = None;
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|_| file_error("The upload could not be read."))?
+    {
+        if field.name() == Some("file") {
+            file = Some(
+                field
+                    .bytes()
+                    .await
+                    .map_err(|_| file_error("The upload could not be read."))?,
+            );
+        }
+    }
+    let Some(bytes) = file else {
+        return Err(file_error("No file was submitted."));
+    };
+    if bytes.is_empty() {
+        return Err(file_error("The submitted file is empty."));
+    }
+    let result = blocking(&state, move |conn| {
+        csv::import(conn, &bytes).map_err(|e| match e {
+            csv::CsvError::Invalid(m) => file_error(&m),
+            csv::CsvError::Db(e) => e.into(),
+        })
+    })
+    .await?;
+    let mut messages = vec![json!({
+        "level": "success",
+        "text": format!("Imported: {} new, {} updated.", result.imported, result.merged),
+    })];
+    if !result.unmatched.is_empty() {
+        let first: Vec<&str> = result
+            .unmatched
+            .iter()
+            .take(10)
+            .map(String::as_str)
+            .collect();
+        messages.push(json!({
+            "level": "warning",
+            "text": format!(
+                "{} rows not imported (no catalog printing): {}",
+                result.unmatched.len(),
+                first.join("; ")
+            ),
+        }));
+    }
+    Ok((StatusCode::OK, Json(json!({"messages": messages}))).into_response())
+}
+
+/// `GET /api/collection/export/`: the whole collection as a CSV download.
+pub async fn export(_: GameParam, State(state): State<AppState>) -> Result<Response, ApiError> {
+    let body = blocking(&state, |conn| {
+        let mut out = Vec::new();
+        csv::export(conn, &mut out)?;
+        Ok(out)
+    })
+    .await?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"collection.csv\"",
+            ),
+        ],
+        body,
     )
         .into_response())
 }

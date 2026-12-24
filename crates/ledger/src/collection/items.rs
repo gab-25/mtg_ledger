@@ -17,7 +17,7 @@ pub type FieldErrors = HashMap<String, Vec<String>>;
 /// Sealed products are stored as Near Mint and non-foil.
 const PRODUCT_CONDITION: Condition = Condition::NearMint;
 /// The largest quantity of a stack (a 32-bit integer, as the old database held it).
-const MAX_QUANTITY: i64 = 2_147_483_647;
+pub(super) const MAX_QUANTITY: i64 = 2_147_483_647;
 
 #[derive(Debug)]
 pub enum ItemError {
@@ -244,6 +244,75 @@ impl AddForm {
     }
 }
 
+/// The copies to put in the collection: a new stack, or added to the identical one.
+pub(super) struct Copies<'a> {
+    pub printing_id: &'a str,
+    pub condition: Condition,
+    pub language: Language,
+    pub foil: bool,
+    pub quantity: i64,
+    pub cost: Option<i64>,
+    pub location: &'a str,
+    pub lot: Option<i64>,
+}
+
+/// Adds the copies to the oldest identical stack, or starts one; returns the stack and whether it already existed.
+/// What is blank (location, cost, lot) stays as the stack has it. Sealed products must already be normalized.
+pub(super) fn put_copies(tx: &Connection, c: &Copies) -> Result<(i64, bool), ItemError> {
+    // older rows may hold duplicate stacks: the oldest gets the copies
+    let stack: Option<(i64, i64)> = tx
+        .query_row(
+            "SELECT id, quantity FROM collection_item WHERE printing_id = ?1 AND condition = ?2 AND language = ?3 \
+             AND foil = ?4 ORDER BY id LIMIT 1",
+            params![c.printing_id, c.condition.code(), c.language.code(), c.foil],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let now = timestamp();
+    match stack {
+        None => {
+            tx.execute(
+                "INSERT INTO collection_item(printing_id, condition, language, foil, quantity, cost_cents, location, \
+                 lot_id, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+                params![
+                    c.printing_id,
+                    c.condition.code(),
+                    c.language.code(),
+                    c.foil,
+                    c.quantity,
+                    c.cost,
+                    c.location,
+                    c.lot,
+                    now
+                ],
+            )?;
+            Ok((tx.last_insert_rowid(), false))
+        }
+        Some((id, have)) => {
+            if have + c.quantity > MAX_QUANTITY {
+                let mut errors = FieldErrors::new();
+                fail(
+                    &mut errors,
+                    "quantity",
+                    format!(
+                        "Ensure this value is less than or equal to {}.",
+                        MAX_QUANTITY - have
+                    ),
+                );
+                return Err(ItemError::Invalid(errors));
+            }
+            // what the form leaves blank stays as the stack has it
+            tx.execute(
+                "UPDATE collection_item SET quantity = quantity + ?2, updated_at = ?3, \
+                 location = CASE WHEN ?4 != '' THEN ?4 ELSE location END, \
+                 cost_cents = COALESCE(?5, cost_cents), lot_id = COALESCE(?6, lot_id) WHERE id = ?1",
+                params![id, c.quantity, now, c.location, c.cost, c.lot],
+            )?;
+            Ok((id, true))
+        }
+    }
+}
+
 /// Adds the copies to the oldest identical stack, or starts one. Returns the item, whether the copies were merged
 /// into a stack and the quantity added.
 pub fn add(conn: &mut Connection, form: AddForm) -> Result<(i64, bool, i64), ItemError> {
@@ -288,58 +357,19 @@ pub fn add(conn: &mut Connection, form: AddForm) -> Result<(i64, bool, i64), Ite
         (condition, foil) = (PRODUCT_CONDITION, false);
     }
 
-    // older rows may hold duplicate stacks: the oldest gets the copies
-    let stack: Option<(i64, i64)> = tx
-        .query_row(
-            "SELECT id, quantity FROM collection_item WHERE printing_id = ?1 AND condition = ?2 AND language = ?3 \
-             AND foil = ?4 ORDER BY id LIMIT 1",
-            params![printing_id, condition.code(), language.code(), foil],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .optional()?;
-    let now = timestamp();
-    let (id, merged) = match stack {
-        None => {
-            tx.execute(
-                "INSERT INTO collection_item(printing_id, condition, language, foil, quantity, cost_cents, location, \
-                 lot_id, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
-                params![
-                    printing_id,
-                    condition.code(),
-                    language.code(),
-                    foil,
-                    form.quantity,
-                    form.cost,
-                    form.location,
-                    lot,
-                    now
-                ],
-            )?;
-            (tx.last_insert_rowid(), false)
-        }
-        Some((id, have)) => {
-            if have + form.quantity > MAX_QUANTITY {
-                let mut errors = FieldErrors::new();
-                fail(
-                    &mut errors,
-                    "quantity",
-                    format!(
-                        "Ensure this value is less than or equal to {}.",
-                        MAX_QUANTITY - have
-                    ),
-                );
-                return Err(ItemError::Invalid(errors));
-            }
-            // what the form leaves blank stays as the stack has it
-            tx.execute(
-                "UPDATE collection_item SET quantity = quantity + ?2, updated_at = ?3, \
-                 location = CASE WHEN ?4 != '' THEN ?4 ELSE location END, \
-                 cost_cents = COALESCE(?5, cost_cents), lot_id = COALESCE(?6, lot_id) WHERE id = ?1",
-                params![id, form.quantity, now, form.location, form.cost, lot],
-            )?;
-            (id, true)
-        }
-    };
+    let (id, merged) = put_copies(
+        &tx,
+        &Copies {
+            printing_id: &printing_id,
+            condition,
+            language,
+            foil,
+            quantity: form.quantity,
+            cost: form.cost,
+            location: &form.location,
+            lot,
+        },
+    )?;
     tx.commit()?;
     Ok((id, merged, form.quantity))
 }

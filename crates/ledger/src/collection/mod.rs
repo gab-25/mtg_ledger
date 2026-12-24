@@ -1,5 +1,6 @@
 //! The collection: the user's copies of printings, read (and, in later tasks, written) in SQLite.
 
+pub mod csv;
 pub mod items;
 pub mod locations;
 pub mod query;

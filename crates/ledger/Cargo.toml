@@ -4,7 +4,8 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-axum = "0.8"
+axum = { version = "0.8", features = ["multipart"] }
+csv = "1"
 rand = "0.9"
 subtle = "2"
 tower-http = { version = "0.6", features = ["fs"] }
