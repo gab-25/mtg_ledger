@@ -14,6 +14,7 @@ pub mod repricing;
 pub mod sale;
 pub mod saved_views;
 pub mod static_ui;
+pub mod sync;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -91,6 +92,8 @@ pub fn router(state: AppState) -> Router {
             "/listings/{item_id}/",
             get(sale::item).put(sale::save).delete(sale::delete),
         )
+        .route("/sync/", get(sync::page))
+        .route("/sync/conflicts/{id}/resolve/", post(sync::resolve))
         .route("/repricing/quote/", get(repricing::quote))
         .route("/catalog/", get(catalog::catalog))
         .route("/catalog/categories/", get(catalog::categories))

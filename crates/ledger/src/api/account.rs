@@ -47,11 +47,11 @@ fn account(conn: &Connection) -> rusqlite::Result<Account> {
     )
 }
 
-/// `GET /api/me/`: the single local user, the sidebar counters; markets and extension stay as before (plan 3).
+/// `GET /api/me/`: the single local user, the sidebar counters and the markets' connections.
 pub async fn me(game: GameParam, State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
     // Magic is the only game: `?game=` is accepted and changes nothing.
     let _ = game;
-    let (joined, user, counts) = blocking(&state, |conn| {
+    let (joined, user, counts, markets, last_seen) = blocking(&state, |conn| {
         let imported_at: Option<String> =
             conn.query_row("SELECT imported_at FROM catalog_state", [], |r| r.get(0))?;
         let n = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0));
@@ -64,14 +64,13 @@ pub async fn me(game: GameParam, State(state): State<AppState>) -> Result<Json<V
             "orders_to_pack": 0, "shipment_problems": 0, "rules_on": 0, "rules_total": 0,
             "lots_to_process": n("SELECT COUNT(*) FROM purchase_lot WHERE status IN ('in_post', 'received', 'grading')")?,
         });
-        Ok((imported_at, account(conn)?, counts))
+        Ok((imported_at, account(conn)?, counts, crate::sync::market_states(conn)?, crate::sync::last_sync(conn)?))
     })
     .await?;
     let joined = joined.unwrap_or_else(|| Utc::now().to_rfc3339());
     let full_name = format!("{} {}", user.first_name, user.last_name)
         .trim()
         .to_owned();
-    let market = |code: &str, name: &str| json!({"code": code, "name": name, "connected": true, "status": "never", "last_sync": null, "handle": ""});
     Ok(Json(json!({
         "user": {
             "username": "local", "first_name": user.first_name, "last_name": user.last_name,
@@ -79,8 +78,8 @@ pub async fn me(game: GameParam, State(state): State<AppState>) -> Result<Json<V
             "is_staff": false, "date_joined": joined, "last_login": null, "shop_name": user.shop_name,
         },
         "counts": counts,
-        "markets": [market("cm", "Cardmarket"), market("ct", "CardTrader")],
-        "extension": {"paired": true, "last_seen_at": null},
+        "markets": markets,
+        "extension": {"paired": true, "last_seen_at": last_seen},
     })))
 }
 

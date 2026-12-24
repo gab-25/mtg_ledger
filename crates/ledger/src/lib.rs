@@ -8,6 +8,7 @@ pub mod images;
 pub mod money;
 pub mod sale;
 pub mod search;
+pub mod sync;
 pub mod text;
 
 pub use db::Db;
