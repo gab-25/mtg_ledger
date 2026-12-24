@@ -464,3 +464,62 @@ fn no_criteria_lists_latest_releases() {
         .collect();
     assert_eq!(got, expected);
 }
+
+#[test]
+fn huge_query_is_bounded_and_not_an_error() {
+    let db = db();
+    let q: String = (0..5000).map(|i| format!("w{i} ")).collect();
+    assert!(db
+        .with(|c| search(c, &q, &CatalogFilter::default()))
+        .unwrap()
+        .is_empty());
+    let same: String = "mother ".repeat(5000);
+    assert_eq!(
+        q_names(&db, &same),
+        [
+            "Mother of Prunes",
+            "Mother of Runes",
+            "Mother of Runes Playmat",
+            "Queen Mother Ramonda"
+        ]
+    );
+}
+
+fn q_names(db: &Db, query: &str) -> Vec<String> {
+    q(db, query)
+}
+
+#[test]
+fn page_is_cut_in_sql_with_the_same_order_and_count() {
+    let db = Db::open_in_memory().unwrap();
+    db.with(|c| {
+        expansion(c, "new", "NEW", Some("2026-01-01"));
+        for i in 0..120 {
+            printing(
+                c,
+                "new",
+                &i.to_string(),
+                &format!("Card {i:03}"),
+                "card",
+                "",
+            );
+        }
+        Ok(())
+    })
+    .unwrap();
+    let f = CatalogFilter::default();
+    let all = db.with(|c| search(c, "card", &f)).unwrap();
+    for (param, page, expected) in [
+        (None, 1, 0..50),
+        (Some("3"), 3, 100..120),
+        (Some("9"), 3, 100..120),
+        (Some("0"), 3, 100..120),
+        (Some("x"), 1, 0..50),
+    ] {
+        let found = db
+            .with(|c| ledger::search::search_page(c, "card", &f, param))
+            .unwrap();
+        assert_eq!((found.count, found.page, found.num_pages), (120, page, 3));
+        assert_eq!(found.ids, all[expected]);
+    }
+}

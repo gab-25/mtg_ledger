@@ -350,3 +350,11 @@ async fn game_parameter_is_accepted_for_mtg_only() {
         StatusCode::NOT_FOUND
     );
 }
+
+#[tokio::test]
+async fn huge_query_answers_200() {
+    let h = harness().await;
+    let q: String = (0..5000).map(|i| format!("w{i}+")).collect();
+    let body = h.catalog(&format!("q={q}")).await;
+    assert_eq!(body["count"], 0);
+}

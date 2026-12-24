@@ -14,6 +14,8 @@ pub const FUZZY_THRESHOLD: f32 = 0.4;
 /// Minimum similarity of `q` to a printing name for "Did you mean".
 pub const SUGGESTION_THRESHOLD: f32 = 0.3;
 pub const PAGE_SIZE: usize = 50;
+/// Terms of `q` that count: more would only deepen the SQL expression for nothing.
+const MAX_TERMS: usize = 20;
 
 pub const KINDS: [&str; 2] = ["card", "sealed"];
 const ORDERINGS: [&str; 4] = ["name", "year", "stock", "sold"];
@@ -204,7 +206,12 @@ struct Query {
 impl Query {
     fn parse(conn: &Connection, q: &str) -> Result<Query> {
         let lower = q.to_lowercase();
-        let tokens: Vec<&str> = lower.split_whitespace().collect();
+        let mut tokens: Vec<&str> = Vec::new();
+        for t in lower.split_whitespace() {
+            if !tokens.contains(&t) && tokens.len() < MAX_TERMS {
+                tokens.push(t);
+            }
+        }
         let normalized: Vec<String> = tokens.iter().map(|t| search_text(t)).collect();
         let mut candidates: Vec<String> = tokens.iter().map(|t| (*t).to_owned()).collect();
         candidates.extend(
@@ -249,6 +256,9 @@ impl Query {
                 }
             }
         }
+        let mut seen = HashSet::new();
+        terms.retain(|t: &Term| seen.insert((t.set.clone(), t.words.clone())));
+        terms.truncate(MAX_TERMS);
         let mut set_codes: Vec<String> = terms.iter().filter_map(|t| t.set.clone()).collect();
         set_codes.sort();
         set_codes.dedup();
@@ -363,27 +373,45 @@ fn ordering_sql(ordering: &str) -> String {
     }
 }
 
+const FROM: &str = " FROM printing p JOIN expansion e ON e.code = p.expansion_code";
+
+fn where_sql(w: &Where) -> String {
+    if w.clauses.is_empty() {
+        return String::new();
+    }
+    let all = w
+        .clauses
+        .iter()
+        .map(|c| format!("({c})"))
+        .collect::<Vec<_>>();
+    format!(" WHERE {}", all.join(" AND "))
+}
+
+fn count(conn: &Connection, w: &Where) -> Result<usize> {
+    let sql = format!("SELECT COUNT(*){FROM}{}", where_sql(w));
+    let n: i64 = conn.query_row(&sql, rusqlite::params_from_iter(w.params.iter()), |r| {
+        r.get(0)
+    })?;
+    Ok(n as usize)
+}
+
+/// The ids (and, with `with_text`, the search texts) of the matching rows in `order_by`; `window` is
+/// (offset, limit).
 fn select(
     conn: &Connection,
     w: &Where,
     order_by: &str,
     mut order_params: Vec<Value>,
+    window: Option<(usize, usize)>,
+    with_text: bool,
 ) -> Result<Vec<(String, String)>> {
-    let mut sql = String::from(
-        "SELECT p.id, p.search_text FROM printing p JOIN expansion e ON e.code = p.expansion_code",
-    );
-    if !w.clauses.is_empty() {
-        sql.push_str(" WHERE ");
-        sql.push_str(
-            &w.clauses
-                .iter()
-                .map(|c| format!("({c})"))
-                .collect::<Vec<_>>()
-                .join(" AND "),
-        );
-    }
+    let column = if with_text { "p.search_text" } else { "''" };
+    let mut sql = format!("SELECT p.id, {column}{FROM}{}", where_sql(w));
     sql.push_str(" ORDER BY ");
     sql.push_str(order_by);
+    if let Some((offset, limit)) = window {
+        sql.push_str(&format!(" LIMIT {limit} OFFSET {offset}"));
+    }
     let mut params = w.params.clone();
     params.append(&mut order_params);
     let mut stmt = conn.prepare(&sql)?;
@@ -421,9 +449,94 @@ fn term_condition(query: &Query, term: &Term) -> (String, Vec<Value>) {
     (cond, params)
 }
 
-/// The ids of the printings matching `q` and `filter`: by relevance, or by `filter.ordering` when it is set; with
+/// One page of a search: the ids of the page, the total count and the page actually served.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Found {
+    pub ids: Vec<String>,
+    pub count: usize,
+    pub page: usize,
+    pub num_pages: usize,
+}
+
+/// One page of `total` items with `Paginator.get_page` semantics: a page that is not a number gives the first, one
+/// out of range (below 1 included) the last. Returns (page, num_pages).
+pub fn page_of(param: Option<&str>, total: usize, per_page: usize) -> (usize, usize) {
+    let num_pages = total.div_ceil(per_page).max(1);
+    let page = match param.map(str::trim).map(str::parse::<i64>) {
+        Some(Ok(n)) if n >= 1 && n as u64 <= num_pages as u64 => n as usize,
+        Some(Ok(_)) => num_pages,
+        _ => 1,
+    };
+    (page, num_pages)
+}
+
+/// Which part of the result to return: all of it, or the page named by the `page` parameter.
+#[derive(Clone, Copy)]
+enum Window<'a> {
+    All,
+    Page(Option<&'a str>),
+}
+
+/// The rows of `w` in order, counted and cut with LIMIT/OFFSET.
+fn paged(
+    conn: &Connection,
+    w: &Where,
+    order: &str,
+    order_params: Vec<Value>,
+    window: Window,
+) -> Result<Found> {
+    match window {
+        Window::All => {
+            let ids: Vec<String> = select(conn, w, order, order_params, None, false)?
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect();
+            Ok(Found {
+                count: ids.len(),
+                ids,
+                page: 1,
+                num_pages: 1,
+            })
+        }
+        Window::Page(param) => {
+            let total = count(conn, w)?;
+            let (page, num_pages) = page_of(param, total, PAGE_SIZE);
+            let rows = select(
+                conn,
+                w,
+                order,
+                order_params,
+                Some(((page - 1) * PAGE_SIZE, PAGE_SIZE)),
+                false,
+            )?;
+            let ids = rows.into_iter().map(|(id, _)| id).collect();
+            Ok(Found {
+                ids,
+                count: total,
+                page,
+                num_pages,
+            })
+        }
+    }
+}
+
+/// The ids of every printing matching `q` and `filter`: by relevance, or by `filter.ordering` when it is set; with
 /// no `q`, by name (any filter) or latest releases first.
 pub fn search(conn: &Connection, q: &str, filter: &CatalogFilter) -> Result<Vec<String>> {
+    Ok(search_in(conn, q, filter, Window::All)?.ids)
+}
+
+/// Like `search`, but only the page named by the `page` parameter (counted and cut in SQL).
+pub fn search_page(
+    conn: &Connection,
+    q: &str,
+    filter: &CatalogFilter,
+    page: Option<&str>,
+) -> Result<Found> {
+    search_in(conn, q, filter, Window::Page(page))
+}
+
+fn search_in(conn: &Connection, q: &str, filter: &CatalogFilter, window: Window) -> Result<Found> {
     let q = q.trim();
     let base = filter_clauses(filter);
     let explicit = (!filter.ordering.is_empty()).then(|| ordering_sql(&filter.ordering));
@@ -436,10 +549,7 @@ pub fn search(conn: &Connection, q: &str, filter: &CatalogFilter) -> Result<Vec<
                 "p.name COLLATE NOCASE, p.name, p.expansion_code, p.id".to_owned()
             }
         });
-        return Ok(select(conn, &base, &order, vec![])?
-            .into_iter()
-            .map(|(id, _)| id)
-            .collect());
+        return paged(conn, &base, &order, vec![], window);
     }
 
     let query = Query::parse(conn, q)?;
@@ -458,11 +568,31 @@ pub fn search(conn: &Connection, q: &str, filter: &CatalogFilter) -> Result<Vec<
         let (cond, params) = term_condition(&query, term);
         exact.add(cond, params);
     }
-    let found = select(conn, &exact, &order, order_params.clone())?;
-    if query.terms.is_empty() || !found.is_empty() {
-        return Ok(found.into_iter().map(|(id, _)| id).collect());
+    let found = paged(conn, &exact, &order, order_params.clone(), window)?;
+    if query.terms.is_empty() || found.count > 0 {
+        return Ok(found);
     }
-    fuzzy(conn, &query, base, filter, &order, order_params)
+    let ids = fuzzy(conn, &query, base, filter, &order, order_params)?;
+    let count = ids.len();
+    Ok(match window {
+        Window::All => Found {
+            ids,
+            count,
+            page: 1,
+            num_pages: 1,
+        },
+        Window::Page(param) => {
+            let (page, num_pages) = page_of(param, count, PAGE_SIZE);
+            let start = (page - 1) * PAGE_SIZE;
+            let ids = ids.into_iter().skip(start).take(PAGE_SIZE).collect();
+            Found {
+                ids,
+                count,
+                page,
+                num_pages,
+            }
+        }
+    })
 }
 
 /// Set codes and collector numbers as filters, every other word close to a word of the name: the closest words
@@ -489,7 +619,7 @@ fn fuzzy(
         return Ok(vec![]);
     }
     let whole_phrase = words.join(" ");
-    let rows = select(conn, &w, order, order_params)?;
+    let rows = select(conn, &w, order, order_params, None, true)?;
     let mut cache: HashMap<&str, Option<(f32, f32)>> = HashMap::new();
     let mut scored = Vec::new();
     for (id, st) in &rows {

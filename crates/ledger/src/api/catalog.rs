@@ -9,20 +9,8 @@ use serde_json::{json, Value};
 
 use super::game::GameParam;
 use super::{ApiError, AppState};
-use crate::search::{self, CatalogFilter, PAGE_SIZE};
+use crate::search::{self, CatalogFilter};
 use crate::Result;
-
-/// One page of `total` items with `Paginator.get_page` semantics: a page that is not a number gives the first, one
-/// out of range (below 1 included) the last. Returns (page, num_pages).
-pub fn page_of(param: Option<&str>, total: usize, per_page: usize) -> (usize, usize) {
-    let num_pages = total.div_ceil(per_page).max(1);
-    let page = match param.map(str::trim).map(str::parse::<i64>) {
-        Some(Ok(n)) if n >= 1 && n as u64 <= num_pages as u64 => n as usize,
-        Some(Ok(_)) => num_pages,
-        _ => 1,
-    };
-    (page, num_pages)
-}
 
 fn image(id: &str, stored: &str, size: &str) -> String {
     if stored.is_empty() {
@@ -95,13 +83,10 @@ pub async fn catalog(
         let filter = CatalogFilter::from_query(&params);
         let searched = !q.is_empty() || !filter.is_empty();
         db.with(|conn| {
-            let ids = search::search(conn, &q, &filter)?;
-            let (page, num_pages) =
-                page_of(params.get("page").map(String::as_str), ids.len(), PAGE_SIZE);
-            let start = (page - 1) * PAGE_SIZE;
-            let slice = &ids[start.min(ids.len())..(start + PAGE_SIZE).min(ids.len())];
-            let results = printing_rows(conn, slice)?;
-            let suggestion = if !q.is_empty() && ids.is_empty() {
+            let found =
+                search::search_page(conn, &q, &filter, params.get("page").map(String::as_str))?;
+            let results = printing_rows(conn, &found.ids)?;
+            let suggestion = if !q.is_empty() && found.count == 0 {
                 search::suggestion(conn, &q)?
             } else {
                 None
@@ -118,9 +103,9 @@ pub async fn catalog(
                     "ordering": filter.ordering,
                 },
                 "results": results,
-                "count": ids.len(),
-                "page": page,
-                "num_pages": num_pages,
+                "count": found.count,
+                "page": found.page,
+                "num_pages": found.num_pages,
                 "rarities": rarities,
                 "suggestion": suggestion,
             }))
@@ -135,11 +120,16 @@ pub async fn categories(
     _: GameParam,
     State(state): State<AppState>,
 ) -> std::result::Result<Json<Vec<String>>, ApiError> {
-    let rows = state.db.with(|conn| {
-        distinct_column(
-            conn,
-            "SELECT DISTINCT category FROM printing WHERE kind = 'sealed' AND category != '' ORDER BY category",
-        )
-    })?;
+    let db = state.db.clone();
+    let rows = tokio::task::spawn_blocking(move || {
+        db.with(|conn| {
+            distinct_column(
+                conn,
+                "SELECT DISTINCT category FROM printing WHERE kind = 'sealed' AND category != '' ORDER BY category",
+            )
+        })
+    })
+    .await
+    .map_err(|e| ApiError::Internal(e.to_string()))??;
     Ok(Json(rows))
 }
