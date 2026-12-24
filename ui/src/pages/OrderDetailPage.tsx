@@ -241,7 +241,6 @@ function Order({ order }: { order: OrderDetail }) {
   const shipJob = useShipJob();
   const navigate = useNavigate();
   const notify = useNotify();
-  const [shippingNow, setShipping] = useState(false);
   const [reporting, setReporting] = useState(false);
   const pack = useAction((force: boolean) => packOrder(order.id, force));
   const unpack = useAction(() => unpackOrder(order.id));
@@ -275,9 +274,8 @@ function Order({ order }: { order: OrderDetail }) {
       notify([{ level: "error", text: "Tracked orders need a tracking code before shipping." }]);
       return;
     }
-    setShipping(true);
     const outcome = await shipJob.run([{ id: order.id, tracking_code: tracking.trim() }], [order.market]);
-    setShipping(false);
+    if (outcome.aborted) return;
     const result = outcome.status?.results.find((r) => r.id === order.id);
     if (outcome.problem && !result?.ok) {
       notify([{ level: "error", text: outcome.problem }]);
@@ -431,8 +429,8 @@ function Order({ order }: { order: OrderDetail }) {
                         onChange={(e) => setTracking(e.target.value)} />
                     </Field>
                     {/* The markets only take "shipped": there is no "save the code only". */}
-                    <Button type="submit" variant="primary" disabled={shippingNow}>
-                      {shippingNow ? "Marking as shipped…" : "Mark as shipped"}
+                    <Button type="submit" variant="primary" disabled={shipJob.running}>
+                      {shipJob.running ? "Marking as shipped…" : "Mark as shipped"}
                     </Button>
                   </form>
                   <p className={cn(HINT, "m-0")}>

@@ -123,6 +123,20 @@ describe("OrderDetailPage", () => {
     expect(shipApi.startShip).not.toHaveBeenCalled();
   });
 
+  it("leaving the page mid-shipment shows no failure", async () => {
+    vi.mocked(shipApi.startShip).mockResolvedValue({ ...shipped(5, "ct"), state: "running", results: [] });
+    vi.mocked(shipApi.getShip).mockResolvedValue({ ...shipped(5, "ct"), state: "running", results: [] });
+    vi.mocked(api.getOrder).mockResolvedValue(detail());
+    const { unmount } = renderPage("/mtg/orders/5");
+    await userEvent.click(await screen.findByRole("button", { name: "Mark as shipped" }));
+    expect(shipApi.startShip).toHaveBeenCalled();
+    unmount();
+    const other = renderPage("/mtg/orders");
+    await new Promise((r) => setTimeout(r, 1300));
+    expect(screen.queryByText(/could not be marked as shipped/)).not.toBeInTheDocument();
+    other.unmount();
+  });
+
   describe("a Cardmarket order", () => {
     it("stays on the order when the market fails", async () => {
       vi.mocked(shipApi.startShip).mockResolvedValue(shipped(5, "cm", false, "Not logged in"));

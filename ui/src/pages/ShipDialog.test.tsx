@@ -1,4 +1,4 @@
-import { render as rtl, screen, within } from "@testing-library/react";
+import { cleanup, render as rtl, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { Providers } from "../test/renderPage";
@@ -103,6 +103,27 @@ describe("ShipDialog", () => {
     expect(within(dialog).getByRole("button", { name: "Shipping…" })).toBeDisabled();
     expect(await within(dialog).findByText("2 orders marked as shipped.", {}, { timeout: 4000 })).toBeInTheDocument();
     expect(shipApi.getShip).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaving the page mid-shipment is not a failure: onShipped is not called", async () => {
+    const onShipped = vi.fn();
+    vi.mocked(shipApi.startShip).mockResolvedValueOnce(status({ state: "running", done: 0, total: 2 }));
+    vi.mocked(shipApi.getShip).mockResolvedValue(status({ state: "running", done: 0, total: 2 }));
+    render(onShipped);
+    const dialog = screen.getByRole("dialog");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Tracking number for #1960" }), "RR1");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm shipment" }));
+    cleanup();
+    await new Promise((r) => setTimeout(r, 1300));
+    expect(onShipped).not.toHaveBeenCalled();
+  });
+
+  it("shows the error of a failed job", async () => {
+    vi.mocked(shipApi.startShip).mockResolvedValueOnce(status({ state: "failed", error: "The shipment crashed." }));
+    const dialog = renderDialog();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Tracking number for #1960" }), "RR1");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm shipment" }));
+    expect(await within(dialog).findByText("The shipment crashed.")).toBeInTheDocument();
   });
 
   it("busy explains a sync is running", async () => {

@@ -14,13 +14,16 @@ export const needsUserText = (markets: Market[]) =>
   `Log in or confirm you're human in the ${names(markets)} window, then try again.`;
 
 /**
+ * How a run ended: the last status (null when it never started), why it did not go through, if so, and `aborted` when
+ * the page was left while the job was still running (the job goes on in the backend; nothing is known of its end).
+ */
+export type ShipOutcome = { status: ShipStatus | null; problem: string | null; aborted: boolean };
+
+/**
  * Marks orders shipped through the backend job: starts it, follows it every second while it runs, and reloads the
  * orders, shipments and account at the end. `problem` is why the run did not go through (a sync of the market is
- * running, the market's window needs the user, the request failed), null otherwise.
+ * running, the market's window needs the user, the job failed, the request failed), null otherwise.
  */
-/** How a run ended: the last status (null when it never started) and why it did not go through, if so. */
-export type ShipOutcome = { status: ShipStatus | null; problem: string | null };
-
 export function useShipJob() {
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<ShipStatus | null>(null);
@@ -38,6 +41,7 @@ export function useShipJob() {
       setProblem(null);
       let current: ShipStatus | null = null;
       let why: string | null = null;
+      let aborted = false;
       try {
         current = await startShip(orders);
         if (mounted.current) setStatus(current);
@@ -46,7 +50,11 @@ export function useShipJob() {
           current = await getShip();
           if (mounted.current) setStatus(current);
         }
-        if (current.needs_user) {
+        if (current.state === "running") {
+          aborted = true;
+        } else if (current.state === "failed" && current.error) {
+          why = current.error;
+        } else if (current.needs_user) {
           const stuck = current.results.filter((r) => !r.ok && r.market).map((r) => r.market as Market);
           why = needsUserText(stuck.length ? stuck : markets);
         }
@@ -64,7 +72,7 @@ export function useShipJob() {
         setRunning(false);
       }
       await queryClient.invalidateQueries();
-      return { status: current, problem: why };
+      return { status: current, problem: why, aborted };
     },
     [queryClient],
   );

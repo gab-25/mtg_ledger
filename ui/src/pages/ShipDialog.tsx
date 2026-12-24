@@ -68,7 +68,7 @@ function ShipForm({ orders, onShipped }: { orders: OrderRow[]; onShipped?: () =>
       pending.map((o) => ({ id: o.id, tracking_code: (tracking[o.id] ?? "").trim() })),
       pending.map((o) => o.market),
     );
-    if (outcome.status) onShipped?.();
+    if (outcome.status && !outcome.aborted) onShipped?.();
   }
 
   const failed = orders.filter((o) => state(o).status === "error").length;
