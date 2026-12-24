@@ -102,7 +102,7 @@ fn listing_exists(conn: &Connection, market: Market, id: i64) -> Result<bool> {
     )?)
 }
 
-/// Stores the market prices the agent read on `market`: price (None when the market has no offer), offers, and
+/// Stores (inside the caller's transaction) the market prices the agent read on `market`: price (None when the market has no offer), offers, and
 /// the product id it matched (learned for the printing as in a report). Rows of another market's listing (or a
 /// gone one) are skipped. An invalid row fails the whole call before anything is stored.
 fn record_rows(conn: &Connection, market: Market, rows: &[PriceRow]) -> Result<(i64, i64)> {
@@ -115,10 +115,10 @@ fn record_rows(conn: &Connection, market: Market, rows: &[PriceRow]) -> Result<(
             )));
         }
     }
-    let tx = conn.unchecked_transaction()?;
+    let tx = conn;
     let (mut saved, mut skipped) = (0, 0);
     for (row, price) in rows.iter().zip(prices) {
-        if !listing_exists(&tx, market, row.listing_id)? {
+        if !listing_exists(tx, market, row.listing_id)? {
             skipped += 1;
             continue;
         }
@@ -133,7 +133,7 @@ fn record_rows(conn: &Connection, market: Market, rows: &[PriceRow]) -> Result<(
             |r| r.get(0),
         )?;
         learn(
-            &tx,
+            tx,
             &printing,
             market,
             Reported {
@@ -144,8 +144,33 @@ fn record_rows(conn: &Connection, market: Market, rows: &[PriceRow]) -> Result<(
         )?;
         saved += 1;
     }
-    tx.commit()?;
     Ok((saved, skipped))
+}
+
+/// Keeps an issue on a listing: its reason (cut to 300 characters, "unknown reason" when blank) and the first
+/// [`ISSUE_CANDIDATES`] closest market products. Returns the reason stored.
+pub(crate) fn set_issue(
+    conn: &Connection,
+    listing_id: i64,
+    reason: &str,
+    candidates: &[Candidate],
+) -> Result<String> {
+    let reason: String = if reason.is_empty() {
+        "unknown reason".to_owned()
+    } else {
+        reason.chars().take(300).collect()
+    };
+    let candidates: Vec<&Candidate> = candidates.iter().take(ISSUE_CANDIDATES).collect();
+    conn.execute(
+        "UPDATE listing SET market_issue = ?2, market_issue_candidates = ?3, market_issue_at = ?4 WHERE id = ?1",
+        params![
+            listing_id,
+            reason,
+            serde_json::to_string(&candidates).expect("candidates serialize"),
+            timestamp()
+        ],
+    )?;
+    Ok(reason)
 }
 
 /// Stores why the agent found no price for some listings on `market` (reason and closest products); the listing
@@ -170,25 +195,11 @@ fn record_issues(
             )
             .optional()?;
         let Some(name) = name else { continue };
-        let reason: String = if row.reason.is_empty() {
-            "unknown reason".to_owned()
-        } else {
-            row.reason.chars().take(300).collect()
-        };
-        let candidates: Vec<&Candidate> = row
-            .candidates
-            .iter()
-            .flatten()
-            .take(ISSUE_CANDIDATES)
-            .collect();
-        conn.execute(
-            "UPDATE listing SET market_issue = ?2, market_issue_candidates = ?3, market_issue_at = ?4 WHERE id = ?1",
-            params![
-                row.listing_id,
-                reason,
-                serde_json::to_string(&candidates).expect("candidates serialize"),
-                timestamp()
-            ],
+        let reason = set_issue(
+            conn,
+            row.listing_id,
+            &row.reason,
+            row.candidates.as_deref().unwrap_or(&[]),
         )?;
         updated.push((row.listing_id, name, reason));
     }
@@ -318,12 +329,14 @@ pub fn record(
     rows: &[PriceRow],
     unresolved: &[PriceIssue],
 ) -> Result<PricesResult> {
-    let (saved, skipped) = record_rows(conn, market, rows)?;
-    let issues = record_issues(conn, market, unresolved)?;
+    let tx = conn.unchecked_transaction()?;
+    let (saved, skipped) = record_rows(&tx, market, rows)?;
+    let issues = record_issues(&tx, market, unresolved)?;
     if !issues.is_empty() {
-        log_price_issues(conn, market, &issues)?;
+        log_price_issues(&tx, market, &issues)?;
     }
-    let repriced = reprice(conn, market)?;
+    let repriced = reprice(&tx, market)?;
+    tx.commit()?;
     Ok(PricesResult {
         saved,
         skipped,
