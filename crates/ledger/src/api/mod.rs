@@ -4,6 +4,7 @@ pub mod account;
 pub mod auth;
 pub mod catalog_update;
 pub mod errors;
+pub mod game;
 pub mod games;
 pub mod static_ui;
 
@@ -57,6 +58,11 @@ pub fn router(state: AppState) -> Router {
 
 /// Binds `addr` (port 0 picks a free one) and serves in the background; returns the bound address.
 pub async fn serve(state: AppState, addr: SocketAddr) -> Result<(SocketAddr, JoinHandle<()>)> {
+    if !addr.ip().is_loopback() {
+        return Err(Error::Source(format!(
+            "refusing to bind non-loopback address {addr}"
+        )));
+    }
     let listener = tokio::net::TcpListener::bind(addr)
         .await
         .map_err(|e| Error::Source(format!("cannot bind {addr}: {e}")))?;

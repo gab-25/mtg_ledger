@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 
 use super::auth::{cookie, csrf_cookie_header, random_token, CSRF_COOKIE};
 use super::errors::ApiError;
+use super::game::GameParam;
 use super::AppState;
 
 /// `GET /api/auth/csrf/`: 204, and the `csrftoken` cookie is (re)set when the browser has none.
@@ -21,7 +22,7 @@ pub async fn csrf(headers: HeaderMap) -> Response {
 }
 
 /// `GET /api/me/`: the single local user; later plans fill the counters.
-pub async fn me(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+pub async fn me(_: GameParam, State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
     let imported_at: Option<String> = state
         .db
         .with(|c| Ok(c.query_row("SELECT imported_at FROM catalog_state", [], |r| r.get(0))?))?;

@@ -371,3 +371,42 @@ async fn serve_binds_a_random_port() {
     assert_ne!(addr.port(), 0);
     handle.abort();
 }
+
+#[tokio::test]
+async fn game_param_accepts_mtg_and_refuses_others() {
+    let h = harness().await;
+    let (cookie, _) = login(&h).await;
+    for (uri, status) in [
+        ("/api/me/?game=mtg", StatusCode::OK),
+        ("/api/me/", StatusCode::OK),
+        ("/api/me/?game=pokemon", StatusCode::NOT_FOUND),
+        ("/api/games/?game=pokemon", StatusCode::NOT_FOUND),
+        ("/api/games/?game=mtg", StatusCode::OK),
+    ] {
+        let res = h.app.clone().oneshot(get(uri, &cookie)).await.unwrap();
+        assert_eq!(res.status(), status, "{uri}");
+        if status == StatusCode::NOT_FOUND {
+            assert_eq!(body_json(res).await["code"], "not_found");
+        }
+    }
+}
+
+#[tokio::test]
+async fn serve_refuses_non_loopback_addresses() {
+    let h = harness().await;
+    let (launch, _) = LaunchTicket::new();
+    let state = AppState {
+        db: Db::open_in_memory().unwrap(),
+        catalog_job: CatalogJob::new(
+            Db::open_in_memory().unwrap(),
+            http::client(),
+            Sources::default(),
+            h._dir.path().join("c"),
+        ),
+        launch,
+        ui_dir: None,
+    };
+    assert!(ledger::api::serve(state, "0.0.0.0:0".parse().unwrap())
+        .await
+        .is_err());
+}
