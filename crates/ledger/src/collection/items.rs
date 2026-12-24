@@ -8,8 +8,9 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 
 use super::timestamp;
-use crate::domain::{Condition, Language};
+use crate::domain::{Condition, Language, Market};
 use crate::money;
+use crate::sale::listings;
 
 /// One list of messages per field: the body of a 400.
 pub type FieldErrors = HashMap<String, Vec<String>>;
@@ -61,7 +62,7 @@ pub(crate) fn field<'a>(body: &'a Value, key: &str) -> Option<&'a Value> {
     body.get(key).filter(|v| !v.is_null())
 }
 
-fn stringify(v: &Value) -> String {
+pub(crate) fn stringify(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
         Value::Bool(true) => "True".into(),
@@ -84,7 +85,7 @@ pub(crate) fn text(body: &Value, key: &str, max: usize) -> Result<String, String
 }
 
 /// A whole number between `min` and `MAX_QUANTITY`; None when blank.
-pub(super) fn integer(body: &Value, key: &str, min: i64) -> Result<Option<i64>, String> {
+pub(crate) fn integer(body: &Value, key: &str, min: i64) -> Result<Option<i64>, String> {
     let Some(v) = field(body, key) else {
         return Ok(None);
     };
@@ -113,7 +114,7 @@ pub(super) fn integer(body: &Value, key: &str, min: i64) -> Result<Option<i64>, 
 }
 
 /// A choice of a closed set; None when blank.
-fn choice<T>(
+pub(crate) fn choice<T>(
     body: &Value,
     key: &str,
     from_code: fn(&str) -> Option<T>,
@@ -184,6 +185,7 @@ pub struct AddForm {
     cost: Option<i64>,
     location: String,
     lot: String,
+    list_on: Vec<Market>,
     errors: FieldErrors,
 }
 
@@ -211,19 +213,7 @@ impl AddForm {
         let location =
             keep(&mut errors, "location", text(body, "location", 40)).unwrap_or_default();
         let lot = keep(&mut errors, "lot", lot_code(body)).unwrap_or_default();
-        let list_on = match body.get("list_on") {
-            None | Some(Value::Null) => false,
-            Some(Value::Array(a)) => !a.is_empty(),
-            Some(Value::String(s)) => !s.is_empty(),
-            Some(_) => true,
-        };
-        if list_on {
-            fail(
-                &mut errors,
-                "list_on",
-                "Listing on the markets comes with the sale features.",
-            );
-        }
+        let list_on = listings::markets_field(body, "list_on", &mut errors);
         if printing.is_empty() && !errors.contains_key("printing") {
             fail(&mut errors, "printing", REQUIRED);
         }
@@ -239,6 +229,7 @@ impl AddForm {
             cost,
             location,
             lot,
+            list_on,
             errors,
         }
     }
@@ -313,9 +304,19 @@ pub(super) fn put_copies(tx: &Connection, c: &Copies) -> Result<(i64, bool), Ite
     }
 }
 
-/// Adds the copies to the oldest identical stack, or starts one. Returns the item, whether the copies were merged
-/// into a stack and the quantity added.
-pub fn add(conn: &mut Connection, form: AddForm) -> Result<(i64, bool, i64), ItemError> {
+/// What `add` did: the item, whether the copies were merged into an existing stack, the quantity added and, when
+/// listed on markets, the markets listed at a price and the ones listed unpriced.
+#[derive(Debug)]
+pub struct Added {
+    pub id: i64,
+    pub merged: bool,
+    pub added: i64,
+    pub listed: Vec<String>,
+    pub waiting: Vec<String>,
+}
+
+/// Adds the copies to the oldest identical stack, or starts one, and lists them on the markets asked for.
+pub fn add(conn: &mut Connection, form: AddForm) -> Result<Added, ItemError> {
     let mut errors = form.errors;
     let tx = conn.transaction()?;
     let printing: Option<(String, String)> = if form.printing.is_empty() {
@@ -370,8 +371,19 @@ pub fn add(conn: &mut Connection, form: AddForm) -> Result<(i64, bool, i64), Ite
             lot,
         },
     )?;
+    let (listed, waiting) = if form.list_on.is_empty() {
+        (Vec::new(), Vec::new())
+    } else {
+        listings::list_new_copies(&tx, id, &form.list_on, form.quantity)?
+    };
     tx.commit()?;
-    Ok((id, merged, form.quantity))
+    Ok(Added {
+        id,
+        merged,
+        added: form.quantity,
+        listed,
+        waiting,
+    })
 }
 
 // ---- edit ----
@@ -450,17 +462,30 @@ impl ItemForm {
 pub fn update(conn: &mut Connection, id: i64, form: ItemForm) -> Result<String, ItemError> {
     let mut errors = form.errors;
     let tx = conn.transaction()?;
-    // (kind, cost, location, lot, name) of the printing and the item
+    // (kind, cost, location, lot, name, condition, language, foil) of the printing and the item
     #[allow(clippy::type_complexity)]
-    let current: Option<(String, Option<i64>, String, Option<i64>, String)> = tx
+    let current: Option<(String, Option<i64>, String, Option<i64>, String, String, String, bool)> = tx
         .query_row(
-            "SELECT p.kind, ci.cost_cents, ci.location, ci.lot_id, p.name FROM collection_item ci \
-             JOIN printing p ON p.id = ci.printing_id WHERE ci.id = ?1",
+            "SELECT p.kind, ci.cost_cents, ci.location, ci.lot_id, p.name, ci.condition, ci.language, ci.foil \
+             FROM collection_item ci JOIN printing p ON p.id = ci.printing_id WHERE ci.id = ?1",
             [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                    r.get(7)?,
+                ))
+            },
         )
         .optional()?;
-    let Some((kind, old_cost, old_location, old_lot, name)) = current else {
+    let Some((kind, old_cost, old_location, old_lot, name, old_condition, old_language, old_foil)) =
+        current
+    else {
         return Err(ItemError::NotFound);
     };
     let lot = match &form.lot {
@@ -476,6 +501,10 @@ pub fn update(conn: &mut Connection, id: i64, form: ItemForm) -> Result<String, 
     if !errors.is_empty() {
         return Err(ItemError::Invalid(errors));
     }
+    // the market prices read for the item's listings describe its condition, language and foil
+    let copy_changed = form.condition.code() != old_condition
+        || form.language.code() != old_language
+        || form.foil != old_foil;
     let (mut condition, mut foil) = (form.condition, form.foil);
     if kind == "sealed" {
         (condition, foil) = (PRODUCT_CONDITION, false);
@@ -495,6 +524,9 @@ pub fn update(conn: &mut Connection, id: i64, form: ItemForm) -> Result<String, 
             timestamp()
         ],
     )?;
+    if copy_changed {
+        listings::clear_market_prices(&tx, id)?;
+    }
     tx.commit()?;
     Ok(name)
 }
@@ -521,6 +553,8 @@ pub fn delete(conn: &mut Connection, id: i64) -> crate::Result<Option<String>> {
 pub enum BulkAction {
     SetLocation(String),
     Delete,
+    /// List the items on these markets.
+    List(Vec<Market>),
 }
 
 /// The body of `POST /api/collection/bulk/`, validated as `BulkForm` of CardLedger is.
@@ -553,35 +587,15 @@ impl BulkForm {
         );
         let location =
             keep(&mut errors, "location", text(body, "location", 40)).unwrap_or_default();
-        match body.get("markets") {
-            None | Some(Value::Null) => {}
-            Some(Value::Array(a)) => {
-                for m in a {
-                    let m = stringify(m);
-                    if m != "cm" && m != "ct" {
-                        fail(
-                            &mut errors,
-                            "markets",
-                            format!(
-                                "Select a valid choice. {m} is not one of the available choices."
-                            ),
-                        );
-                    }
-                }
-            }
-            Some(_) => fail(&mut errors, "markets", "Enter a list of values."),
-        }
+        let markets = listings::markets_field(body, "markets", &mut errors);
         let action = match action.as_deref() {
             Some("set_location") => Some(BulkAction::SetLocation(location)),
             Some("delete") => Some(BulkAction::Delete),
-            Some("list") => {
-                fail(
-                    &mut errors,
-                    "action",
-                    "Listing on the markets comes with the sale features.",
-                );
-                None
-            }
+            Some("list") => Some(BulkAction::List(if markets.is_empty() {
+                vec![Market::CardTrader]
+            } else {
+                markets
+            })),
             Some(other) => {
                 fail(
                     &mut errors,
@@ -599,9 +613,18 @@ impl BulkForm {
     }
 }
 
-/// Applies a bulk action to the existing items among `ids` (the others are ignored); how many there were.
+/// The result of a bulk action: the items it found, and for `List` how many were listed (the others had no
+/// copies left or were already listed) and how many of those have an unpriced listing.
+#[derive(Debug, Default)]
+pub struct BulkOutcome {
+    pub count: i64,
+    pub listed: i64,
+    pub waiting: i64,
+}
+
+/// Applies a bulk action to the existing items among `ids` (the others are ignored).
 /// Deleting an item deletes its listings too.
-pub fn bulk(conn: &mut Connection, form: &BulkForm) -> crate::Result<i64> {
+pub fn bulk(conn: &mut Connection, form: &BulkForm) -> crate::Result<BulkOutcome> {
     let tx = conn.transaction()?;
     tx.execute_batch(
         "CREATE TEMP TABLE IF NOT EXISTS bulk_ids(id INTEGER PRIMARY KEY); DELETE FROM bulk_ids;",
@@ -612,7 +635,16 @@ pub fn bulk(conn: &mut Connection, form: &BulkForm) -> crate::Result<i64> {
             ins.execute([id])?;
         }
     }
+    let mut outcome = BulkOutcome::default();
     let n = match &form.action {
+        BulkAction::List(markets) => {
+            let ids: Vec<i64> = tx
+                .prepare("SELECT id FROM collection_item WHERE id IN (SELECT id FROM bulk_ids) ORDER BY id")?
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            (outcome.listed, outcome.waiting) = listings::list_items(&tx, &ids, markets)?;
+            ids.len()
+        }
         BulkAction::SetLocation(location) => tx.execute(
             "UPDATE collection_item SET location = ?1, updated_at = ?2 WHERE id IN (SELECT id FROM bulk_ids)",
             params![location, timestamp()],
@@ -624,5 +656,6 @@ pub fn bulk(conn: &mut Connection, form: &BulkForm) -> crate::Result<i64> {
     };
     tx.execute("DELETE FROM bulk_ids", [])?;
     tx.commit()?;
-    Ok(n as i64)
+    outcome.count = n as i64;
+    Ok(outcome)
 }

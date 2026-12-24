@@ -10,6 +10,8 @@ pub mod game;
 pub mod games;
 pub mod images;
 pub mod locations;
+pub mod repricing;
+pub mod sale;
 pub mod saved_views;
 pub mod static_ui;
 
@@ -83,6 +85,13 @@ pub fn router(state: AppState) -> Router {
                 .put(collection::update)
                 .delete(collection::delete),
         )
+        .route("/listings/", get(sale::list))
+        .route("/listings/bulk/", post(sale::bulk))
+        .route(
+            "/listings/{item_id}/",
+            get(sale::item).put(sale::save).delete(sale::delete),
+        )
+        .route("/repricing/quote/", get(repricing::quote))
         .route("/catalog/", get(catalog::catalog))
         .route("/catalog/categories/", get(catalog::categories))
         .route(

@@ -106,20 +106,97 @@ async fn unknown_ids_are_a_warning() {
     );
 }
 
+fn listings(h: &Harness) -> Vec<(i64, String, i64, Option<i64>, String)> {
+    h.db.with(|c| {
+        let mut stmt = c.prepare(
+            "SELECT item_id, market, quantity, price_cents, status FROM listing ORDER BY item_id, market",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    })
+    .unwrap()
+}
+
 #[tokio::test]
-async fn bulk_list_is_refused_until_sale() {
+async fn bulk_list_creates_unpriced_listings() {
+    let h = harness().await;
+    let a = id(&h, SHEOLDRED, json!({"quantity": 3})).await;
+    let b = id(&h, THOUGHTSEIZE, json!({})).await;
+    let (status, body) = bulk(
+        &h,
+        json!([a, b, 9999]),
+        "list",
+        json!({"markets": ["cm", "ct"]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body,
+        json!({"count": 2, "messages": [
+            {"level": "success", "text": "Listed 2 items."},
+            {"level": "warning", "text": "2 items will be priced at the next sync from the market."},
+        ]})
+    );
+    let t = |i, m: &str, q| (i, m.to_string(), q, None, "to_publish".to_string());
+    assert_eq!(
+        listings(&h),
+        [t(a, "cm", 3), t(a, "ct", 3), t(b, "cm", 1), t(b, "ct", 1)]
+    );
+}
+
+#[tokio::test]
+async fn bulk_list_defaults_to_cardtrader_and_skips_listed_and_empty_items() {
     let h = harness().await;
     let a = id(&h, SHEOLDRED, json!({})).await;
-    let (status, body) = bulk(&h, json!([a]), "list", json!({"markets": ["cm", "ct"]})).await;
+    let b = id(&h, THOUGHTSEIZE, json!({})).await;
+    let c = id(&h, PLAYMAT, json!({})).await;
+    h.send(
+        "PUT",
+        &format!("/api/collection/{c}/"),
+        Some(json!({"condition": "NM", "language": "EN", "quantity": 0})),
+    )
+    .await;
+    h.db.with(|conn| {
+        conn.execute(
+            "INSERT INTO listing(item_id, market, quantity, price_cents, status, updated_at) \
+             VALUES (?1, 'ct', 1, 500, 'published', '2026-01-01T00:00:00+00:00')",
+            [b],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    let (_, body) = bulk(&h, json!([a, b, c]), "list", json!({})).await;
+    assert_eq!(
+        body,
+        json!({"count": 1, "messages": [
+            {"level": "success", "text": "Listed 1 item."},
+            {"level": "warning", "text": "1 item will be priced at the next sync from the market."},
+            {"level": "warning", "text": "Skipped 2 items with no copies left or already listed."},
+        ]})
+    );
+    let rows = listings(&h);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1], (b, "ct".into(), 1, Some(500), "published".into()));
+    assert_eq!(rows[0].0, a);
+    // listed again: nothing is left to list
+    let (_, body) = bulk(&h, json!([a]), "list", json!({})).await;
+    assert_eq!(body["count"], 0);
+    assert_eq!(body["messages"][0]["text"], "Listed 0 items.");
+}
+
+#[tokio::test]
+async fn bulk_list_validates_markets() {
+    let h = harness().await;
+    let a = id(&h, SHEOLDRED, json!({})).await;
+    let (status, body) = bulk(&h, json!([a]), "list", json!({"markets": ["xx"]})).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(
         body,
-        json!({"action": ["Listing on the markets comes with the sale features."]})
+        json!({"markets": ["Select a valid choice. xx is not one of the available choices."]})
     );
-    let listings: i64 =
-        h.db.with(|c| Ok(c.query_row("SELECT COUNT(*) FROM listing", [], |r| r.get(0))?))
-            .unwrap();
-    assert_eq!(listings, 0);
+    assert!(listings(&h).is_empty());
 }
 
 #[tokio::test]

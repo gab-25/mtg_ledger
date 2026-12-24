@@ -34,7 +34,7 @@ const ACTIVE: &str = "l.status IN ('to_publish','published','paused') AND l.pend
 const NOT_SOLD: &str = "l.status != 'sold' AND l.pending_delete = 0";
 
 /// `n` / `d` rounded half away from zero, `n` and `d` being SQL expressions with `d` > 0.
-fn round_div(n: &str, d: &str) -> String {
+pub(crate) fn round_div(n: &str, d: &str) -> String {
     format!(
         "(CASE WHEN ({n}) >= 0 THEN (2 * ({n}) + ({d})) / (2 * ({d})) \
          ELSE -((2 * -({n}) + ({d})) / (2 * ({d}))) END)"
@@ -77,18 +77,18 @@ fn items_sql() -> String {
 }
 
 #[derive(Default)]
-struct Where {
-    clauses: Vec<String>,
-    params: Vec<Sql>,
+pub(crate) struct Where {
+    pub(crate) clauses: Vec<String>,
+    pub(crate) params: Vec<Sql>,
 }
 
 impl Where {
-    fn add(&mut self, clause: impl Into<String>, params: impl IntoIterator<Item = Sql>) {
+    pub(crate) fn add(&mut self, clause: impl Into<String>, params: impl IntoIterator<Item = Sql>) {
         self.clauses.push(clause.into());
         self.params.extend(params);
     }
 
-    fn sql(&self, extra: Option<&str>) -> String {
+    pub(crate) fn sql(&self, extra: Option<&str>) -> String {
         let all: Vec<String> = self
             .clauses
             .iter()
@@ -104,22 +104,22 @@ impl Where {
     }
 }
 
-fn text(s: &str) -> Sql {
+pub(crate) fn text(s: &str) -> Sql {
     Sql::Text(s.to_owned())
 }
 
-fn marks(n: usize) -> String {
+pub(crate) fn marks(n: usize) -> String {
     vec!["?"; n].join(",")
 }
 
 // ---- parameters (an unreadable value is ignored, never an error) ----
 
-fn param<'a>(params: &'a HashMap<String, String>, name: &str) -> &'a str {
+pub(crate) fn param<'a>(params: &'a HashMap<String, String>, name: &str) -> &'a str {
     params.get(name).map(|v| v.trim()).unwrap_or("")
 }
 
 /// The comma-separated values of an enum parameter, kept when `allowed` accepts them.
-fn enum_values(
+pub(crate) fn enum_values(
     params: &HashMap<String, String>,
     name: &str,
     allowed: impl Fn(&str) -> bool,
@@ -145,7 +145,11 @@ fn decimal(value: &str) -> Option<Decimal> {
 }
 
 /// The inclusive bounds of `<base>_min`/`<base>_max` over values stored in 1/`scale` units, as integers.
-fn range(params: &HashMap<String, String>, base: &str, scale: i64) -> (Option<i64>, Option<i64>) {
+pub(crate) fn range(
+    params: &HashMap<String, String>,
+    base: &str,
+    scale: i64,
+) -> (Option<i64>, Option<i64>) {
     let bound = |suffix: &str, up: bool| {
         let n = decimal(param(params, &format!("{base}_{suffix}")))? * Decimal::from(scale);
         if up { n.ceil() } else { n.floor() }.to_i64()
@@ -153,7 +157,7 @@ fn range(params: &HashMap<String, String>, base: &str, scale: i64) -> (Option<i6
     (bound("min", true), bound("max", false))
 }
 
-fn add_range(w: &mut Where, column: &str, bounds: (Option<i64>, Option<i64>)) {
+pub(crate) fn add_range(w: &mut Where, column: &str, bounds: (Option<i64>, Option<i64>)) {
     if let Some(low) = bounds.0 {
         w.add(format!("{column} >= ?"), [Sql::Integer(low)]);
     }
@@ -163,7 +167,7 @@ fn add_range(w: &mut Where, column: &str, bounds: (Option<i64>, Option<i64>)) {
 }
 
 /// Midnight in Rome of `day` (+ `plus` days) in UTC, as SQLite's `datetime()` writes it; None when out of range.
-fn rome_midnight(day: NaiveDate, plus: u64) -> Option<String> {
+pub(crate) fn rome_midnight(day: NaiveDate, plus: u64) -> Option<String> {
     let local = day
         .checked_add_days(Days::new(plus))?
         .and_hms_opt(0, 0, 0)?;
@@ -176,11 +180,11 @@ fn rome_midnight(day: NaiveDate, plus: u64) -> Option<String> {
         .then(|| utc.format("%Y-%m-%d %H:%M:%S").to_string())
 }
 
-fn day(params: &HashMap<String, String>, name: &str) -> Option<NaiveDate> {
+pub(crate) fn day(params: &HashMap<String, String>, name: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(param(params, name), "%Y-%m-%d").ok()
 }
 
-fn like_contains(term: &str) -> String {
+pub(crate) fn like_contains(term: &str) -> String {
     let escaped = term
         .replace('\\', "\\\\")
         .replace('%', "\\%")

@@ -431,18 +431,179 @@ async fn merging_cannot_overflow_the_quantity() {
     assert!(body.get("quantity").is_some());
 }
 
+/// (market, status, quantity, price) of the listings of an item.
+fn listings_of(h: &Harness, id: i64) -> Vec<(String, String, i64, Option<i64>)> {
+    h.db.with(|c| {
+        let mut stmt = c.prepare(
+            "SELECT market, status, quantity, price_cents FROM listing WHERE item_id = ?1 ORDER BY market",
+        )?;
+        let rows = stmt.query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    })
+    .unwrap()
+}
+
 #[tokio::test]
-async fn list_on_is_refused_until_sale() {
+async fn list_on_creates_unpriced_listings_to_publish() {
     let h = harness().await;
-    let (status, body) = h.add(SHEOLDRED, json!({"list_on": ["ct"]})).await;
+    let (status, body) = h
+        .add(SHEOLDRED, json!({"quantity": 2, "list_on": ["cm", "ct"]}))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(
+        text(&body),
+        "Added 2× Sheoldred, the Apocalypse. Listed on Cardmarket and CardTrader: priced at the next sync."
+    );
+    let id = body["id"].as_i64().unwrap();
+    assert_eq!(
+        listings_of(&h, id),
+        [
+            ("cm".to_string(), "to_publish".to_string(), 2, None),
+            ("ct".to_string(), "to_publish".to_string(), 2, None)
+        ]
+    );
+    // more copies of the same stack: the active listings grow, capped to the copies owned
+    let (status, body) = h
+        .add(SHEOLDRED, json!({"quantity": 1, "list_on": ["ct"]}))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(text(&body).ends_with(" Listed on CardTrader: priced at the next sync."));
+    let rows = listings_of(&h, id);
+    assert_eq!((rows[0].2, rows[1].2), (2, 3));
+}
+
+#[tokio::test]
+async fn list_on_validation_and_blank_values() {
+    let h = harness().await;
+    let (status, body) = h.add(SHEOLDRED, json!({"list_on": ["xx"]})).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(
         body["list_on"],
-        json!(["Listing on the markets comes with the sale features."])
+        json!(["Select a valid choice. xx is not one of the available choices."])
     );
+    let (status, body) = h.add(SHEOLDRED, json!({"list_on": "ct"})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["list_on"], json!(["Enter a list of values."]));
     assert_eq!(count(&h), 0);
-    let (status, _) = h.add(SHEOLDRED, json!({"list_on": []})).await;
-    assert_eq!(status, StatusCode::CREATED);
+    for blank in [json!([]), json!(""), Value::Null] {
+        let (status, body) = h.add(SHEOLDRED, json!({"list_on": blank})).await;
+        assert!(status.is_success(), "{body}");
+        assert!(!text(&body).contains("Listed on"), "{body}");
+    }
+    let n: i64 =
+        h.db.with(|c| Ok(c.query_row("SELECT COUNT(*) FROM listing", [], |r| r.get(0))?))
+            .unwrap();
+    assert_eq!(n, 0);
+}
+
+#[tokio::test]
+async fn list_on_reopens_a_paused_and_a_sold_listing() {
+    let h = harness().await;
+    let (_, body) = h.add(SHEOLDRED, json!({"list_on": ["ct", "cm"]})).await;
+    let id = body["id"].as_i64().unwrap();
+    h.db.with(|c| {
+        c.execute("UPDATE listing SET status = 'paused' WHERE market = 'ct'", [])?;
+        c.execute(
+            "UPDATE listing SET status = 'sold', market_listing_id = '5', sold_at = '2026-01-01T00:00:00+00:00' \
+             WHERE market = 'cm'",
+            [],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    h.add(SHEOLDRED, json!({"list_on": ["ct", "cm"]})).await;
+    let rows = listings_of(&h, id);
+    // paused stays paused (more copies); sold is a new listing
+    assert_eq!(
+        rows[0],
+        ("cm".to_string(), "to_publish".to_string(), 1, None)
+    );
+    assert_eq!(rows[1].1, "paused");
+    assert_eq!(rows[1].2, 2);
+    let reset: (String, Option<String>) =
+        h.db.with(|c| {
+            Ok(c.query_row(
+                "SELECT market_listing_id, sold_at FROM listing WHERE market = 'cm'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(reset, (String::new(), None));
+}
+
+/// Gives the item's listing market prices.
+fn read_market_price(h: &Harness, id: i64) {
+    h.db.with(|c| {
+        c.execute(
+            "UPDATE listing SET market_price_cents = 150, market_offers = 4, \
+             market_price_at = '2026-12-24T10:00:00.000000+00:00' WHERE item_id = ?1",
+            [id],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+}
+
+fn market_price(h: &Harness, id: i64) -> (Option<i64>, Option<i64>, Option<String>) {
+    h.db.with(|c| {
+        Ok(c.query_row(
+            "SELECT market_price_cents, market_offers, market_price_at FROM listing WHERE item_id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?)
+    })
+    .unwrap()
+}
+
+#[tokio::test]
+async fn editing_condition_clears_market_prices() {
+    let h = harness().await;
+    for change in [
+        json!({"condition": "EX", "language": "EN", "quantity": 1}),
+        json!({"condition": "NM", "language": "IT", "quantity": 1}),
+        json!({"condition": "NM", "language": "EN", "quantity": 1, "foil": true}),
+    ] {
+        let (_, body) = h.add(SHEOLDRED, json!({"list_on": ["ct", "cm"]})).await;
+        let id = body["id"].as_i64().unwrap();
+        read_market_price(&h, id);
+        assert_eq!(market_price(&h, id).0, Some(150));
+        let (status, _) = h
+            .send(
+                "PUT",
+                &format!("/api/collection/{id}/"),
+                Some(change.clone()),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{change}");
+        assert_eq!(market_price(&h, id), (None, None, None), "{change}");
+        h.db.with(|c| Ok(c.execute("DELETE FROM collection_item", [])?))
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn editing_cost_keeps_market_prices() {
+    let h = harness().await;
+    let (_, body) = h.add(SHEOLDRED, json!({"list_on": ["ct"]})).await;
+    let id = body["id"].as_i64().unwrap();
+    read_market_price(&h, id);
+    let (status, _) = h
+        .send(
+            "PUT",
+            &format!("/api/collection/{id}/"),
+            Some(json!({"condition": "NM", "language": "EN", "quantity": 1, "cost": "2.50", "location": "A1"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        market_price(&h, id),
+        (
+            Some(150),
+            Some(4),
+            Some("2026-12-24T10:00:00.000000+00:00".into())
+        )
+    );
 }
 
 #[tokio::test]

@@ -90,15 +90,16 @@ pub async fn add(
     State(state): State<AppState>,
     Json(body): Json<Value>,
 ) -> Result<Response, ApiError> {
-    let (id, merged, added, name) = blocking(&state, move |conn| {
-        let (id, merged, added) = items::add(conn, AddForm::from_json(&body))?;
-        let name = query::row(conn, id)?
+    let (done, name) = blocking(&state, move |conn| {
+        let done = items::add(conn, AddForm::from_json(&body))?;
+        let name = query::row(conn, done.id)?
             .and_then(|r| r["name"].as_str().map(str::to_owned))
             .unwrap_or_default();
-        Ok((id, merged, added, name))
+        Ok((done, name))
     })
     .await?;
-    let (status, text) = if merged {
+    let added = done.added;
+    let (status, mut text) = if done.merged {
         (
             StatusCode::OK,
             format!("Added {added}× {name} to the copies you already had."),
@@ -106,7 +107,16 @@ pub async fn add(
     } else {
         (StatusCode::CREATED, format!("Added {added}× {name}."))
     };
-    Ok(success(status, text, Some(id)))
+    if !done.listed.is_empty() {
+        text += &format!(" Listed on {}.", done.listed.join(" and "));
+    }
+    if !done.waiting.is_empty() {
+        text += &format!(
+            " Listed on {}: priced at the next sync.",
+            done.waiting.join(" and ")
+        );
+    }
+    Ok(success(status, text, Some(done.id)))
 }
 
 /// `GET /api/collection/{id}/`.
@@ -176,29 +186,52 @@ pub async fn bulk(
     let form = items::BulkForm::from_json(&body).map_err(ApiError::Invalid)?;
     let location = match &form.action {
         items::BulkAction::SetLocation(l) => Some(l.clone()),
-        items::BulkAction::Delete => None,
+        _ => None,
     };
-    let n = blocking(&state, move |conn| Ok(items::bulk(conn, &form)?)).await?;
-    let (level, text) = match (n, &location) {
-        (0, _) => (
-            "warning",
-            "None of the selected items is in this collection.".to_string(),
-        ),
-        (n, Some(loc)) if !loc.is_empty() => {
-            ("success", format!("Moved {} to {loc}.", plural(n, "item")))
+    let is_list = matches!(form.action, items::BulkAction::List(_));
+    let done = blocking(&state, move |conn| Ok(items::bulk(conn, &form)?)).await?;
+    let n = done.count;
+    let mut messages = Vec::new();
+    if n == 0 {
+        messages.push(json!({
+            "level": "warning",
+            "text": "None of the selected items is in this collection.",
+        }));
+    } else if is_list {
+        messages.push(json!({
+            "level": "success",
+            "text": format!("Listed {}.", plural(done.listed, "item")),
+        }));
+        if done.waiting > 0 {
+            messages.push(json!({
+                "level": "warning",
+                "text": format!(
+                    "{} will be priced at the next sync from the market.",
+                    plural(done.waiting, "item")
+                ),
+            }));
         }
-        (n, Some(_)) => (
-            "success",
-            format!("Cleared the location of {}.", plural(n, "item")),
-        ),
-        (n, None) => (
-            "success",
-            format!("Removed {} from the collection.", plural(n, "item")),
-        ),
-    };
+        if n - done.listed > 0 {
+            messages.push(json!({
+                "level": "warning",
+                "text": format!(
+                    "Skipped {} with no copies left or already listed.",
+                    plural(n - done.listed, "item")
+                ),
+            }));
+        }
+    } else {
+        let text = match &location {
+            Some(loc) if !loc.is_empty() => format!("Moved {} to {loc}.", plural(n, "item")),
+            Some(_) => format!("Cleared the location of {}.", plural(n, "item")),
+            None => format!("Removed {} from the collection.", plural(n, "item")),
+        };
+        messages.push(json!({"level": "success", "text": text}));
+    }
+    let count = if is_list { done.listed } else { n };
     Ok((
         StatusCode::OK,
-        Json(json!({"messages": [{"level": level, "text": text}], "count": n})),
+        Json(json!({"messages": messages, "count": count})),
     )
         .into_response())
 }
