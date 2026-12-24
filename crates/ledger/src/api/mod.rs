@@ -7,6 +7,7 @@ pub mod catalog_update;
 pub mod errors;
 pub mod game;
 pub mod games;
+pub mod images;
 pub mod static_ui;
 
 use std::net::SocketAddr;
@@ -21,6 +22,7 @@ pub use auth::LaunchTicket;
 pub use errors::ApiError;
 
 use crate::catalog::job::CatalogJob;
+use crate::images::ImageCache;
 use crate::{Db, Error, Result};
 
 #[derive(Clone)]
@@ -28,6 +30,7 @@ pub struct AppState {
     pub db: Db,
     pub catalog_job: CatalogJob,
     pub launch: LaunchTicket,
+    pub images: ImageCache,
     pub ui_dir: Option<PathBuf>,
 }
 
@@ -40,6 +43,7 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/csrf/", get(account::csrf))
         .route("/games/", get(games::list))
         .route("/me/", get(account::me))
+        .route("/images/{id}/{size}", get(images::image))
         .route("/catalog/", get(catalog::catalog))
         .route("/catalog/categories/", get(catalog::categories))
         .route(

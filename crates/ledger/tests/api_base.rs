@@ -48,6 +48,7 @@ async fn harness() -> Harness {
         db,
         catalog_job: job,
         launch,
+        images: ledger::images::ImageCache::new(dir.path().join("images"), http::client()),
         ui_dir: Some(ui_dir),
     });
     Harness {
@@ -363,6 +364,7 @@ async fn serve_binds_a_random_port() {
             h._dir.path().join("c"),
         ),
         launch,
+        images: ledger::images::ImageCache::new(h._dir.path().join("images"), http::client()),
         ui_dir: None,
     };
     let (addr, handle) = ledger::api::serve(state, "127.0.0.1:0".parse().unwrap())
@@ -404,6 +406,7 @@ async fn serve_refuses_non_loopback_addresses() {
             h._dir.path().join("c"),
         ),
         launch,
+        images: ledger::images::ImageCache::new(h._dir.path().join("images"), http::client()),
         ui_dir: None,
     };
     assert!(ledger::api::serve(state, "0.0.0.0:0".parse().unwrap())

@@ -37,6 +37,7 @@ async fn harness() -> Harness {
         db: db.clone(),
         catalog_job: job,
         launch,
+        images: ledger::images::ImageCache::new(dir.path().join("images"), http::client()),
         ui_dir: None,
     });
     let res = app
