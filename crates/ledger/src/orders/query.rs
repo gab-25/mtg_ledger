@@ -296,6 +296,33 @@ pub fn to_pack_count(conn: &Connection) -> Result<i64> {
     )?)
 }
 
+/// `(paid_at, max_shipping_days, state)` of an order.
+pub type PackRow = (Option<String>, Option<i64>, String);
+
+/// `(paid_at, max_shipping_days, state)` of the orders to pack or being picked (of one market when given).
+pub fn to_pack_rows(conn: &Connection, market: Option<&str>) -> Result<Vec<PackRow>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT t.paid_at, t.max_shipping_days, t.state FROM ({}) t WHERE {}{}",
+        base_sql(),
+        tab_filter("to_pack"),
+        if market.is_some() {
+            " AND t.market = ?1"
+        } else {
+            ""
+        }
+    ))?;
+    let map = |r: &Row| Ok((r.get(0)?, r.get(1)?, r.get(2)?));
+    let rows = match market {
+        Some(m) => stmt
+            .query_map([m], map)?
+            .collect::<std::result::Result<_, _>>()?,
+        None => stmt
+            .query_map([], map)?
+            .collect::<std::result::Result<_, _>>()?,
+    };
+    Ok(rows)
+}
+
 /// Late shipments and untracked ones past their expected date (the sidebar's `shipment_problems`): the same
 /// predicate as the Shipments page's `problems` tab.
 pub fn problem_count(conn: &Connection) -> Result<i64> {

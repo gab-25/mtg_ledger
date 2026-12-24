@@ -105,6 +105,10 @@ pub struct Line {
     /// Lower-case expansion code of the printing.
     pub expansion: String,
     pub listed_at: Option<DateTime<Utc>>,
+    /// Price x quantity in cents; None when the line has no price.
+    pub gross: Option<Decimal>,
+    /// The line's printing is a sealed product.
+    pub sealed: bool,
 }
 
 impl Line {
@@ -131,6 +135,10 @@ pub struct Counted {
     pub net: Decimal,
     pub fee: Decimal,
     pub postage: Decimal,
+    /// The share of the order's value in its counted lines.
+    pub share: Decimal,
+    /// The order's total (cents) x `share`; None when the order has no total.
+    pub revenue: Option<Decimal>,
     pub lines: Vec<Line>,
     pub paid_at: DateTime<Utc>,
     /// The Rome day of the payment.
@@ -168,11 +176,14 @@ struct RawOrder {
     paid_at: DateTime<Utc>,
 }
 
+/// `(cost, expansion code, listed_at, sealed)` of a line's item.
+type RawItem = (Option<i64>, String, Option<DateTime<Utc>>, bool);
+
 struct RawLine {
     quantity: i64,
     price: Option<i64>,
-    /// `(cost, expansion code, listed_at)` of the line's item; None when the listing is gone.
-    item: Option<(Option<i64>, String, Option<DateTime<Utc>>)>,
+    /// The line's item; None when the listing is gone.
+    item: Option<RawItem>,
 }
 
 fn instant(moment: &str) -> Option<DateTime<Utc>> {
@@ -230,7 +241,7 @@ pub(crate) fn counted_with(
     }
 
     let mut stmt = conn.prepare(&format!(
-        "SELECT oi.order_id, oi.quantity, oi.price_cents, l.id, ci.cost_cents, p.expansion_code, l.listed_at \
+        "SELECT oi.order_id, oi.quantity, oi.price_cents, l.id, ci.cost_cents, p.expansion_code, l.listed_at, p.kind \
          FROM order_item oi JOIN \"order\" o ON o.id = oi.order_id \
          LEFT JOIN listing l ON l.id = oi.listing_id \
          LEFT JOIN collection_item ci ON ci.id = l.item_id \
@@ -245,6 +256,7 @@ pub(crate) fn counted_with(
                 r.get::<_, Option<i64>>(4)?,
                 r.get::<_, Option<String>>(5)?.unwrap_or_default(),
                 r.get::<_, Option<String>>(6)?.and_then(|m| instant(&m)),
+                r.get::<_, Option<String>>(7)?.as_deref() == Some("sealed"),
             )),
             None => None,
         };
@@ -301,16 +313,20 @@ pub(crate) fn counted_with(
             net: mul(net, share),
             fee: mul(Decimal::from(o.fee.unwrap_or(0)), share),
             postage: mul(Decimal::from(o.postage.unwrap_or(0)), share),
+            share,
+            revenue: o.total.map(|t| mul(Decimal::from(t), share)),
             lines: keep
                 .iter()
                 .map(|&i| {
-                    let (cost, expansion, listed) = items[i].item.clone().unwrap();
+                    let (cost, expansion, listed, sealed) = items[i].item.clone().unwrap();
                     Line {
                         quantity: items[i].quantity,
                         net: mul(net, share_of(i)),
                         cost_cents: cost,
                         expansion,
                         listed_at: listed,
+                        gross: items[i].price.map(|_| values[i]),
+                        sealed,
                     }
                 })
                 .collect(),

@@ -12,6 +12,7 @@ pub mod images;
 pub mod locations;
 pub mod media;
 pub mod orders;
+pub mod overview;
 pub mod purchases;
 pub mod reports;
 pub mod repricing;
@@ -112,6 +113,7 @@ pub fn router(state: AppState) -> Router {
         .route("/orders/{id}/pack/", post(orders::pack))
         .route("/orders/{id}/unpack/", post(orders::unpack))
         .route("/orders/{id}/issue/", post(orders::issue))
+        .route("/overview/", get(overview::overview))
         .route("/reports/", get(reports::report))
         .route("/reports/sets.csv", get(reports::sets_csv))
         .route("/shipments/", get(shipments::list))

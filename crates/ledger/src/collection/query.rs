@@ -29,7 +29,8 @@ pub const VIEWS: [&str; 5] = ["all", "below_market", "not_listed", "stale", "bul
 const VIEW_ALIASES: [(&str, &str); 1] = [("below_trend", "below_market")];
 
 /// Listings that are active: to publish, published or paused, not removed.
-const ACTIVE: &str = "l.status IN ('to_publish','published','paused') AND l.pending_delete = 0";
+pub(crate) const ACTIVE: &str =
+    "l.status IN ('to_publish','published','paused') AND l.pending_delete = 0";
 /// Listings that are not sold nor removed (an error one counts).
 const NOT_SOLD: &str = "l.status != 'sold' AND l.pending_delete = 0";
 
@@ -42,7 +43,7 @@ pub(crate) fn round_div(n: &str, d: &str) -> String {
 }
 
 /// Every item with its printing and the values derived from its listings.
-fn items_sql() -> String {
+pub(crate) fn items_sql() -> String {
     let stale_before = (Utc::now() - Duration::days(STALE_DAYS))
         .format("%Y-%m-%d %H:%M:%S")
         .to_string();
@@ -547,6 +548,16 @@ fn money_total(conn: &Connection, sql: &str) -> Result<i64> {
     ))
 }
 
+/// Per item with an active listing priced: `item_id`, its copies on sale (the largest active listing quantity) and
+/// the lowest active listing price (cents). With `by_market`, only the listings of the market bound to `?1`.
+pub(crate) fn on_sale_sql(by_market: bool) -> String {
+    format!(
+        "SELECT l.item_id AS item_id, MAX(l.quantity) AS copies, MIN(l.price_cents) AS price \
+         FROM listing l WHERE {ACTIVE}{} GROUP BY l.item_id HAVING MIN(l.price_cents) IS NOT NULL",
+        if by_market { " AND l.market = ?1" } else { "" }
+    )
+}
+
 fn stats(conn: &Connection, items: &str) -> Result<Value> {
     let (total, cost_value, below, not_listed, stale, unique): (Option<i64>, Option<f64>, i64, i64, i64, i64) = conn
         .query_row(
@@ -569,10 +580,7 @@ fn stats(conn: &Connection, items: &str) -> Result<Value> {
     // per item: its copies on sale (the largest active listing quantity) x the lowest active listing price
     let on_sale = money_total(
         conn,
-        &format!(
-            "SELECT SUM(copies * price) FROM (SELECT MAX(l.quantity) AS copies, MIN(l.price_cents) AS price \
-             FROM listing l WHERE {ACTIVE} GROUP BY l.item_id HAVING MIN(l.price_cents) IS NOT NULL)"
-        ),
+        &format!("SELECT SUM(copies * price) FROM ({})", on_sale_sql(false)),
     )?;
     Ok(json!({
         "total": total,

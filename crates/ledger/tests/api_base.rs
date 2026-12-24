@@ -143,6 +143,20 @@ async fn api_without_session_is_not_authenticated() {
 }
 
 #[tokio::test]
+async fn launch_lands_on_the_overview() {
+    let h = harness().await;
+    let uri = format!("/launch?ticket={}", h.ticket);
+    let res = h
+        .app
+        .clone()
+        .oneshot(Request::get(&uri).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::FOUND);
+    assert_eq!(res.headers()[header::LOCATION], "/mtg/overview");
+}
+
+#[tokio::test]
 async fn launch_ticket_sets_cookies_once() {
     let h = harness().await;
     let uri = format!("/launch?ticket={}", h.ticket);
@@ -153,7 +167,7 @@ async fn launch_ticket_sets_cookies_once() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::FOUND);
-    assert_eq!(res.headers()[header::LOCATION], "/mtg/inventory");
+    assert_eq!(res.headers()[header::LOCATION], "/mtg/overview");
     let cookies = set_cookies(&res);
     assert_eq!(cookies.len(), 2);
     let session = cookies
