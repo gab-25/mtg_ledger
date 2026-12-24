@@ -30,7 +30,6 @@ export function me(counts: Partial<Me["counts"]> = {}, user: Partial<Me["user"]>
       { code: "cm", name: "Cardmarket", connected: false, status: "off", last_sync: null, handle: "" },
       { code: "ct", name: "CardTrader", connected: false, status: "off", last_sync: null, handle: "" },
     ],
-    extension: { paired: false, last_seen_at: null },
   };
 }
 

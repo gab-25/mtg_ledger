@@ -1,13 +1,13 @@
 /**
- * The bridge to the CardLedger browser extension. Its content script runs on the CardLedger origin and talks to the
- * page with window.postMessage:
+ * The bridge to the CardLedger browser extension, kept only for shipping orders (until plan 4 brings it into the app).
+ * Its content script runs on the CardLedger origin and talks to the page with window.postMessage:
  *   page → `{type: "cardledger:ping"}`            extension → `{type: "cardledger:pong", version, paired}`
  *   page → `{type: "cardledger:ship", id, market, market_order_id, tracking_code, game}`
  *                                    extension → `{type: "cardledger:ship-result", id, market, market_order_id, ok, error}`
  *   (the extension marks the order shipped on the market, then tells CardLedger itself: /api/extension/shipped/)
  * No pong within PING_TIMEOUT means the extension is not installed (or not enabled on this site). The extension may
- * also post a pong on its own (e.g. after being paired): it updates the state the same way. The page never starts a
- * sync: the markets are synced only from the extension's own popup.
+ * also post a pong on its own: it updates the state the same way. Syncing the markets is not done through it: the Sync
+ * page runs the backend sync.
  */
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
@@ -118,12 +118,6 @@ export function requestShip(order: ShipRequest, timeout = SHIP_TIMEOUT): Promise
 function subscribe(fn: () => void) {
   subscribers.add(fn);
   return () => subscribers.delete(fn);
-}
-
-/** Pings again (e.g. after pairing): the state follows the answer. */
-export function refreshExtension() {
-  pinged = true;
-  return ping();
 }
 
 /** Tests only: forget the extension (state, first ping). */

@@ -36,10 +36,8 @@ export type Me = {
     /** Purchase lots in the post, received or grading. */
     lots_to_process: number;
   };
-  /** The marketplaces (Cardmarket and CardTrader) and their sync state; the browser extension syncs them. */
+  /** The marketplaces (Cardmarket and CardTrader) and their sync state; the Sync page syncs them. */
   markets: MarketStatus[];
-  /** Whether a CardLedger browser extension is paired with the account, and when it last called the API. */
-  extension: { paired: boolean; last_seen_at: string | null };
 };
 
 export type MarketStatus = {

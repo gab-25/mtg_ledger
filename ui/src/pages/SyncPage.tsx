@@ -17,6 +17,7 @@ import { Card } from "@/components/ui/card";
 import { DIM, FACTS, H2, HINT, SECTION, SECTION_HEAD, SUB } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import PageState from "../components/PageState";
+import SyncPanel from "../components/SyncPanel";
 import { capfirst, naturalday, time } from "../format";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useMe } from "../hooks/useMe";
@@ -35,7 +36,7 @@ const SERVICE_FILTER: FilterSpec = {
   kind: "enum", param: "service", label: "Service", options: MARKET_CODES.map((value) => ({ value, label: marketName(value) })),
 };
 
-/** ledger/sync.html: the markets (synced by the browser extension), the conflicts it found and the log. */
+/** ledger/sync.html: the markets (synced from here, by the app), the conflicts the sync found and the log. */
 export default function SyncPage() {
   const game = useShownGame();
   useDocumentTitle("Sync");
@@ -105,7 +106,7 @@ export default function SyncPage() {
       />
 
       <p className={cn(HINT, "m-0")}>
-        The CardLedger extension syncs each market from your browser, in a logged-in tab of the market, when you press Sync in its popup.
+        Each market is synced from here, in a market window of the app with your session, when you press its Sync button. Nothing syncs by itself.
         {pending > 0 && ` ${pending} listing change${pending === 1 ? "" : "s"} wait${pending === 1 ? "s" : ""} for the next sync.`}
       </p>
       {unpriced > 0 && (
@@ -135,8 +136,8 @@ export default function SyncPage() {
               </div>
               <dl className={FACTS}>
                 <div><dt>Last sync</dt><dd className="font-mono">{when(m.last_sync)}</dd></div>
-                <div><dt>Synced by</dt><dd>CardLedger extension, with your {m.name} session</dd></div>
               </dl>
+              <SyncPanel market={m.code} />
               <div className="flex flex-wrap items-center gap-2.5">
                 <Button asChild variant="ghost"><PlainLink to="/$game/account" params={{ game }} hash={MARKET_ANCHOR[m.code]}>Settings</PlainLink></Button>
               </div>

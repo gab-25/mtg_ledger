@@ -2,18 +2,12 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as api from "../api/sync";
 import type { SyncData } from "../api/sync";
-import { useExtension } from "../extension";
+import * as run from "../api/syncRun";
 import { me, mockMe, renderPage } from "../test/renderPage";
 
 vi.mock("../api/account");
 vi.mock("../api/sync");
-vi.mock("../extension");
-
-function mockExtension(over: Partial<ReturnType<typeof useExtension>> = {}) {
-  vi.mocked(useExtension).mockReturnValue({
-    available: true, checking: false, paired: true, version: "1.0.0", ship: vi.fn(), ...over,
-  });
-}
+vi.mock("../api/syncRun");
 
 function data(over: Partial<SyncData> = {}): SyncData {
   return {
@@ -33,7 +27,10 @@ function data(over: Partial<SyncData> = {}): SyncData {
 }
 
 beforeEach(() => {
-  mockExtension();
+  vi.mocked(run.getSyncRuns).mockResolvedValue({
+    cm: { market: "cm", state: "idle", phase: null, needs_user: false, started_at: null, finished_at: null, summary: null, error: null },
+    ct: { market: "ct", state: "idle", phase: null, needs_user: false, started_at: null, finished_at: null, summary: null, error: null },
+  });
   mockMe({
     ...me(),
     markets: [
@@ -52,8 +49,9 @@ describe("SyncPage", () => {
     const ct = screen.getByRole("article", { name: "CardTrader" });
     expect(within(ct).getByText("1 conflict")).toHaveAttribute("data-variant", "pending");
     expect(within(ct).getByText("Never")).toBeInTheDocument();
-    // The markets are synced from the extension's popup: no Sync button here.
-    expect(screen.queryByRole("button", { name: /^Sync/ })).toBeNull();
+    // Each market has its own Sync button.
+    expect(within(ct).getByRole("button", { name: "Sync CardTrader" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Sync Cardmarket" })).toBeEnabled();
     expect(within(ct).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/mtg/account#cardtrader");
     const cm = screen.getByRole("article", { name: "Cardmarket" });
     expect(within(cm).getByText("In sync")).toHaveAttribute("data-variant", "ok");

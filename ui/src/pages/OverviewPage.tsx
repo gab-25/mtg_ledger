@@ -299,7 +299,7 @@ function clientAlerts(
       <Attention
         key="publish" href={link({ to: "/$game/sale", params: { game }, search: { status: "to_publish" } })} tone="warn" cta="Review"
         title={`${intcomma(sale.to_publish)} listing${pluralize(sale.to_publish)} to publish`}
-        sub="Changes not on the markets yet: the next extension sync publishes them"
+        sub="Changes not on the markets yet: the next sync publishes them"
       />,
     );
   }

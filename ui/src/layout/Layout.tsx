@@ -163,7 +163,7 @@ function Sidebar({ me, game, nav }: NavProps) {
   );
 }
 
-/** A marketplace in the sidebar footer: its sync state (the extension syncs it, from its own popup). */
+/** A marketplace in the sidebar footer: its sync state (synced from the Sync page). */
 function MarketRow({ market: m }: { market: MarketStatus }) {
   const text = `${m.name} ${MARKET_STATE[m.status].text}`;
   return (

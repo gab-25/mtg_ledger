@@ -1,5 +1,4 @@
-// /api/sync/: conflicts to resolve and the activity log. The markets are synced by the browser extension (src/extension.ts),
-// never by the server: there is no sync action here.
+// /api/sync/: conflicts to resolve and the activity log. Starting a sync is /api/sync/run/ (api/syncRun.ts).
 import type { Done } from "./account";
 import { request } from "./client";
 import type { Market } from "./sale";

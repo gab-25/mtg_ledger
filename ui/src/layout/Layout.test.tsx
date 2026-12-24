@@ -3,22 +3,14 @@ import * as account from "../api/account";
 import { ApiError } from "../api/client";
 import { me, mockMe, renderPage } from "../test/renderPage";
 import { section } from "./Layout";
-import { useExtension } from "../extension";
 
 vi.mock("../api/account");
 vi.mock("../api/scan");
-vi.mock("../extension");
-
-function mockExtension(over: Partial<ReturnType<typeof useExtension>> = {}) {
-  vi.mocked(useExtension).mockReturnValue({
-    available: false, checking: false, paired: false, version: null, ship: vi.fn(), ...over,
-  });
-}
+vi.mock("../api/syncRun");
 
 describe("Layout", () => {
   beforeEach(() => {
     localStorage.clear();
-    mockExtension();
   });
 
   it("shows the sidebar with the counters", async () => {
@@ -140,8 +132,7 @@ describe("Layout", () => {
     expect(within(nav).getByText("CardTrader never synced")).toBeInTheDocument();
   });
 
-  it("the market rows have no Sync: the extension's popup syncs the markets", async () => {
-    mockExtension({ available: true, paired: true });
+  it("the market rows have no Sync: the markets are synced from the Sync page", async () => {
     mockMe(me());
     renderPage("/mtg/catalog");
     const nav = await screen.findByRole("navigation", { name: "Main navigation" });

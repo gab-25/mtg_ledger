@@ -74,7 +74,7 @@ describe("SalePage", () => {
     expect(account.getMe).toHaveBeenCalledWith("pokemon");
   });
 
-  it("shows stats and listings, no Sync button (the extension's popup syncs)", async () => {
+  it("shows stats and listings, no Sync button (the Sync page syncs)", async () => {
     vi.mocked(api.getListings).mockResolvedValue(listings());
     renderPage("/mtg/sale/");
     expect(await screen.findByRole("heading", { name: "Listings" })).toBeInTheDocument();
@@ -450,7 +450,7 @@ describe("SalePage", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveAttribute("data-variant", "warning");
     expect(alert).toHaveTextContent("CardTrader is not connected.");
-    expect(alert).toHaveTextContent("sync it with the CardLedger extension in a logged-in CardTrader tab");
+    expect(alert).toHaveTextContent("sync it from the Sync page");
     expect(within(alert).getByRole("link", { name: "Connect CardTrader" })).toHaveAttribute("href", "/mtg/account#markets");
   });
 

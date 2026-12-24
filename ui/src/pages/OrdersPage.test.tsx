@@ -295,7 +295,7 @@ describe("OrdersPage", () => {
     expect(within(aside).getByText("Net to you").parentElement).toHaveTextContent("€189.63");
   });
 
-  it("no Sync orders: the extension's popup syncs the markets", async () => {
+  it("no Sync orders: the Sync page syncs the markets", async () => {
     vi.mocked(api.getOrders).mockResolvedValue(orders());
     renderPage("/mtg/orders");
     expect(await screen.findByRole("heading", { level: 1, name: "Orders" })).toBeInTheDocument();

@@ -300,7 +300,7 @@ function SyncBanner({ market }: { market: MarketStatus | undefined }) {
         {failed ? (
           <><b>CardTrader stopped syncing.</b> The last sync failed, so your listings there keep their old prices and stock until you reconnect.{since}</>
         ) : (
-          <><b>CardTrader is not connected.</b> Listings stay here and are not published until you sync it with the CardLedger extension in a logged-in CardTrader tab.</>
+          <><b>CardTrader is not connected.</b> Listings stay here and are not published until you sync it from the Sync page.</>
         )}
       </span>
       <PlainLink
