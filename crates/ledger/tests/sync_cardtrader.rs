@@ -190,7 +190,12 @@ fn reconcile_never_reports_back_a_blueprint_that_came_in_the_plan() {
         r.tag = format!("cardledger:{}", create.listing_id);
     }));
     assert_eq!(
-        reconcile(std::slice::from_ref(&create), &before(), &after, &no_notes()),
+        reconcile(
+            std::slice::from_ref(&create),
+            &before(),
+            &after,
+            &no_notes()
+        ),
         vec![done(create.listing_id, "9")]
     );
 }
@@ -321,7 +326,12 @@ fn reconcile_takes_an_existing_product_of_the_same_card_that_the_import_grew() {
         r.row.quantity = Some(2);
     }));
     assert_eq!(
-        reconcile(std::slice::from_ref(&foil), &before_foil, &after, &no_notes()),
+        reconcile(
+            std::slice::from_ref(&foil),
+            &before_foil,
+            &after,
+            &no_notes()
+        ),
         vec![done(foil.listing_id, "4")]
     );
 }
@@ -346,7 +356,12 @@ fn reconcile_reads_a_product_without_a_quantity_as_zero_when_the_import_grew_it(
         r.row.quantity = Some(1);
     }));
     assert_eq!(
-        reconcile(std::slice::from_ref(&foil), &before_foil, &after, &no_notes()),
+        reconcile(
+            std::slice::from_ref(&foil),
+            &before_foil,
+            &after,
+            &no_notes()
+        ),
         vec![done(foil.listing_id, "4")]
     );
 }
@@ -485,7 +500,11 @@ fn reads_the_new_products_a_single_create_could_be_when_several_fit_it() {
     inventory.push(row("10", |r| r.row.price = Some("5.00".into())));
     inventory.push(row("11", |r| r.row.price = Some("5.00".into())));
     assert_eq!(
-        ids(ambiguous_creates(std::slice::from_ref(&a), &before, &inventory)),
+        ids(ambiguous_creates(
+            std::slice::from_ref(&a),
+            &before,
+            &inventory
+        )),
         vec![a.listing_id]
     );
     assert_eq!(

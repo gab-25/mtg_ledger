@@ -35,7 +35,10 @@ async fn always_works_in_a_window_of_its_own() {
 
 #[tokio::test(start_paused = true)]
 async fn opens_the_site_waits_for_it_and_closes_it_after() {
-    let (d, a) = fake(FakeOptions { load_polls: 3, ..Default::default() });
+    let (d, a) = fake(FakeOptions {
+        load_polls: 3,
+        ..Default::default()
+    });
     let start = Instant::now();
     let s = open_session(a, MarketCode::Cm).await.unwrap();
     assert!(d.calls().contains(&HOME.to_string()));
@@ -48,7 +51,10 @@ async fn opens_the_site_waits_for_it_and_closes_it_after() {
 async fn keeps_the_window_in_front_when_the_user_must_log_in() {
     let (d, a) = fake(FakeOptions::default());
     let s = open_session(a, MarketCode::Cm).await.unwrap();
-    s.release(Some("Not logged in to Cardmarket: log in on cardmarket.com in this browser and sync again.")).await;
+    s.release(Some(
+        "Not logged in to Cardmarket: log in in the Cardmarket window and try again.",
+    ))
+    .await;
     assert!(!d.calls().iter().any(|c| c.starts_with("remove")));
     assert_eq!(d.calls().last().unwrap(), "focus 99");
 }
@@ -64,14 +70,20 @@ async fn keeps_the_window_in_front_when_cloudflare_challenged_the_sync() {
 
 #[tokio::test(start_paused = true)]
 async fn waits_for_cloudflares_check_to_pass_by_itself() {
-    let (d, a) = fake(FakeOptions { challenge_polls: 3, ..Default::default() });
+    let (d, a) = fake(FakeOptions {
+        challenge_polls: 3,
+        ..Default::default()
+    });
     open_session(a, MarketCode::Cm).await.unwrap();
     assert!(!d.calls().iter().any(|c| c.starts_with("focus")));
 }
 
 #[tokio::test(start_paused = true)]
 async fn stops_before_any_request_when_the_check_does_not_pass() {
-    let (d, a) = fake(FakeOptions { challenge_polls: 1_000_000, ..Default::default() });
+    let (d, a) = fake(FakeOptions {
+        challenge_polls: 1_000_000,
+        ..Default::default()
+    });
     let start = Instant::now();
     let e = open_session(a, MarketCode::Cm).await.err().unwrap();
     assert_eq!(msg(e), challenge_message(&CARDMARKET_SITE));
@@ -82,7 +94,10 @@ async fn stops_before_any_request_when_the_check_does_not_pass() {
 
 #[tokio::test(start_paused = true)]
 async fn stops_when_the_opened_window_never_finishes_loading() {
-    let (d, a) = fake(FakeOptions { load_polls: 1_000_000, ..Default::default() });
+    let (d, a) = fake(FakeOptions {
+        load_polls: 1_000_000,
+        ..Default::default()
+    });
     let start = Instant::now();
     let e = open_session(a, MarketCode::Cm).await.err().unwrap();
     assert!(msg(e).contains("Cardmarket did not load in the tab just opened"));
@@ -92,7 +107,10 @@ async fn stops_when_the_opened_window_never_finishes_loading() {
 
 #[tokio::test(start_paused = true)]
 async fn says_the_page_did_not_load_when_the_window_cannot_be_scripted() {
-    let (d, a) = fake(FakeOptions { unscriptable: true, ..Default::default() });
+    let (d, a) = fake(FakeOptions {
+        unscriptable: true,
+        ..Default::default()
+    });
     let e = open_session(a, MarketCode::Cm).await.err().unwrap();
     assert_eq!(msg(e), not_loaded_message(&CARDMARKET_SITE));
     assert_eq!(d.calls().last().unwrap(), "focus 99");
@@ -100,7 +118,11 @@ async fn says_the_page_did_not_load_when_the_window_cannot_be_scripted() {
 
 #[tokio::test(start_paused = true)]
 async fn stops_at_once_when_the_user_closes_the_window_while_it_loads() {
-    let (_d, a) = fake(FakeOptions { load_polls: 1_000_000, closed_after: Some(2), ..Default::default() });
+    let (_d, a) = fake(FakeOptions {
+        load_polls: 1_000_000,
+        closed_after: Some(2),
+        ..Default::default()
+    });
     let start = Instant::now();
     let e = open_session(a, MarketCode::Cm).await.err().unwrap();
     assert!(msg(e).contains("Cardmarket tab just opened was closed"));
@@ -131,7 +153,10 @@ async fn pauses_at_a_human_pace_before_the_first_request() {
 
 #[tokio::test(start_paused = true)]
 async fn does_not_fail_when_the_user_already_closed_the_window() {
-    let (_d, a) = fake(FakeOptions { remove_fails: true, ..Default::default() });
+    let (_d, a) = fake(FakeOptions {
+        remove_fails: true,
+        ..Default::default()
+    });
     let s = open_session(a, MarketCode::Cm).await.unwrap();
     s.release(None).await;
 }
@@ -147,7 +172,10 @@ async fn opens_cardtrader_on_its_own_home() {
 
 #[tokio::test(start_paused = true)]
 async fn reloads_injects_again_and_repeats_the_request_once() {
-    let (d, a) = fake(FakeOptions { refresh_challenge_polls: 2, ..Default::default() });
+    let (d, a) = fake(FakeOptions {
+        refresh_challenge_polls: 2,
+        ..Default::default()
+    });
     let s = open_session(a, MarketCode::Cm).await.unwrap();
     let mut n = 0;
     d.on_call(move |_, req| {
@@ -162,7 +190,9 @@ async fn reloads_injects_again_and_repeats_the_request_once() {
     let out = agent.call(json!({"cmd": "readStock"})).await.unwrap();
     assert_eq!(out, json!({"echoed": {"cmd": "readStock"}}));
     assert_eq!(d.injects().len(), 2);
-    assert!(d.calls().contains(&"navigate 99 https://www.cardmarket.com/en/Magic".to_string()));
+    assert!(d
+        .calls()
+        .contains(&"navigate 99 https://www.cardmarket.com/en/Magic".to_string()));
 }
 
 #[tokio::test(start_paused = true)]
@@ -173,12 +203,21 @@ async fn stops_when_the_request_is_challenged_again_after_the_reload() {
     let mut agent = s.with_recovery().await.unwrap();
     let e = agent.call(json!({"cmd": "bulkList"})).await.unwrap_err();
     assert!(msg(e).contains("confirm you're human"));
-    assert_eq!(d.calls().iter().filter(|c| c.starts_with("navigate")).count(), 1);
+    assert_eq!(
+        d.calls()
+            .iter()
+            .filter(|c| c.starts_with("navigate"))
+            .count(),
+        1
+    );
 }
 
 #[tokio::test(start_paused = true)]
 async fn stops_leaving_the_window_in_front_when_the_check_after_the_reload_needs_a_human() {
-    let (d, a) = fake(FakeOptions { refresh_challenge_polls: 1_000_000, ..Default::default() });
+    let (d, a) = fake(FakeOptions {
+        refresh_challenge_polls: 1_000_000,
+        ..Default::default()
+    });
     let s = open_session(a, MarketCode::Cm).await.unwrap();
     d.on_call(|_, _| Err(Error::Source(challenged_message("Cardmarket"))));
     let mut agent = s.with_recovery().await.unwrap();

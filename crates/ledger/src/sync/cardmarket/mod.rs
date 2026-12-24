@@ -10,4 +10,4 @@ pub mod plan;
 pub use adapter::{resolve_products, run, ship, BulkCache, CmCaches, CmProductLookup, SearchCache};
 
 pub const NOT_LOGGED_IN: &str =
-    "Not logged in to Cardmarket: log in on cardmarket.com in this browser and sync again.";
+    "Not logged in to Cardmarket: log in in the Cardmarket window and try again.";
