@@ -3,7 +3,11 @@ name = "ledger"
 version = "0.1.0"
 edition = "2021"
 
+[features]
+fake-driver = []
+
 [dependencies]
+async-trait = "0.1"
 axum = { version = "0.8", features = ["multipart"] }
 csv = "1"
 rand = "0.9"
@@ -18,7 +22,7 @@ rusqlite_migration = "2"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 thiserror = "2"
-tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "fs", "sync", "net"] }
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "fs", "sync", "net", "time"] }
 unicode-normalization = "0.1"
 url = "2.5.9"
 percent-encoding = "2"
@@ -28,9 +32,10 @@ rust_decimal = "1"
 chrono-tz = "0.10.4"
 
 [dev-dependencies]
+ledger = { path = ".", features = ["fake-driver"] }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 tempfile = "3.27.0"
-tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "net", "io-util"] }
+tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "net", "io-util", "test-util"] }
 wiremock = "0.6.5"
 rust_decimal_macros = "1"

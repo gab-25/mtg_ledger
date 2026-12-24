@@ -3,10 +3,14 @@
 //! Rules of `services.connection`, `mark_synced`, `market_states` and `_log` of CardLedger.
 
 pub mod conflicts;
+pub mod driver;
+#[cfg(any(test, feature = "fake-driver"))]
+pub mod fake;
 pub mod links;
 pub mod plan;
 pub mod prices;
 pub mod report;
+pub mod session;
 pub mod types;
 
 use rusqlite::{params, Connection, OptionalExtension};
