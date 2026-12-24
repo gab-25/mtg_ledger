@@ -1,0 +1,488 @@
+[
+ {
+  "productId": 777780,
+  "name": "Treetop Sentries",
+  "rarity": "Common",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Treetop-Sentries"
+ },
+ {
+  "productId": 778491,
+  "name": "Valley Mightcaller",
+  "rarity": "Rare",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Valley-Mightcaller"
+ },
+ {
+  "productId": 777654,
+  "name": "Wear Down",
+  "rarity": "Uncommon",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Wear-Down"
+ },
+ {
+  "productId": 777656,
+  "name": "Alania, Divergent Storm",
+  "rarity": "Rare",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Alania-Divergent-Storm"
+ },
+ {
+  "productId": 778356,
+  "name": "Baylen, the Haymaker",
+  "rarity": "Rare",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Baylen-the-Haymaker"
+ },
+ {
+  "productId": 778101,
+  "name": "Burrowguard Mentor",
+  "rarity": "Uncommon",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Burrowguard-Mentor"
+ },
+ {
+  "productId": 777659,
+  "name": "Camellia, the Seedmiser",
+  "rarity": "Rare",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Camellia-the-Seedmiser"
+ },
+ {
+  "productId": 777682,
+  "name": "Cindering Cutthroat",
+  "rarity": "Common",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Cindering-Cutthroat"
+ },
+ {
+  "productId": 777683,
+  "name": "Clement, the Worrywort",
+  "rarity": "Rare",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Clement-the-Worrywort"
+ },
+ {
+  "productId": 777684,
+  "name": "Corpseberry Cultivator",
+  "rarity": "Common",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Corpseberry-Cultivator"
+ },
+ {
+  "productId": 777685,
+  "name": "Dreamdew Entrancer",
+  "rarity": "Rare",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Dreamdew-Entrancer"
+ },
+ {
+  "productId": 777686,
+  "name": "Finneas, Ace Archer",
+  "rarity": "Rare",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Finneas-Ace-Archer"
+ },
+ {
+  "productId": 777687,
+  "name": "Fireglass Mentor",
+  "rarity": "Uncommon",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Fireglass-Mentor"
+ },
+ {
+  "productId": 778530,
+  "name": "Gev, Scaled Scorch",
+  "rarity": "Rare",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Gev-Scaled-Scorch"
+ },
+ {
+  "productId": 777688,
+  "name": "Glarb, Calamity's Augur",
+  "rarity": "Mythic",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Glarb-Calamitys-Augur"
+ },
+ {
+  "productId": 777689,
+  "name": "Head of the Homestead",
+  "rarity": "Common",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Head-of-the-Homestead"
+ },
+ {
+  "productId": 778138,
+  "name": "Helga, Skittish Seer",
+  "rarity": "Mythic",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Helga-Skittish-Seer"
+ },
+ {
+  "productId": 777690,
+  "name": "Hugs, Grisly Guardian",
+  "rarity": "Mythic",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Hugs-Grisly-Guardian"
+ },
+ {
+  "productId": 778137,
+  "name": "The Infamous Cruelclaw",
+  "rarity": "Mythic",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/The-Infamous-Cruelclaw"
+ },
+ {
+  "productId": 777691,
+  "name": "Junkblade Bruiser",
+  "rarity": "Common",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Junkblade-Bruiser"
+ },
+ {
+  "productId": 777692,
+  "name": "Kastral, the Windcrested",
+  "rarity": "Rare",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Kastral-the-Windcrested"
+ },
+ {
+  "productId": 777693,
+  "name": "Lilysplash Mentor",
+  "rarity": "Uncommon",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Lilysplash-Mentor"
+ },
+ {
+  "productId": 778438,
+  "name": "Lunar Convocation",
+  "rarity": "Rare",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Lunar-Convocation"
+ },
+ {
+  "productId": 778139,
+  "name": "Mabel, Heir to Cragflame",
+  "rarity": "Rare",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Mabel-Heir-to-Cragflame"
+ },
+ {
+  "productId": 777694,
+  "name": "Mind Drill Assailant",
+  "rarity": "Common",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Mind-Drill-Assailant"
+ },
+ {
+  "productId": 777695,
+  "name": "Moonrise Cleric",
+  "rarity": "Common",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Moonrise-Cleric"
+ },
+ {
+  "productId": 777696,
+  "name": "Muerra, Trash Tactician",
+  "rarity": "Rare",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Muerra-Trash-Tactician"
+ },
+ {
+  "productId": 777697,
+  "name": "Plumecreed Mentor",
+  "rarity": "Uncommon",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Plumecreed-Mentor"
+ },
+ {
+  "productId": 777698,
+  "name": "Pond Prophet",
+  "rarity": "Common",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Pond-Prophet"
+ },
+ {
+  "productId": 777699,
+  "name": "Ral, Crackling Wit",
+  "rarity": "Mythic",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Ral-Crackling-Wit"
+ },
+ {
+  "productId": 777700,
+  "name": "Seedglaive Mentor",
+  "rarity": "Uncommon",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Seedglaive-Mentor"
+ },
+ {
+  "productId": 777701,
+  "name": "Seedpod Squire",
+  "rarity": "Common",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Seedpod-Squire"
+ },
+ {
+  "productId": 777702,
+  "name": "Starseer Mentor",
+  "rarity": "Uncommon",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Starseer-Mentor"
+ },
+ {
+  "productId": 777703,
+  "name": "Stormcatch Mentor",
+  "rarity": "Uncommon",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Stormcatch-Mentor"
+ },
+ {
+  "productId": 777704,
+  "name": "Tempest Angler",
+  "rarity": "Common",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Tempest-Angler"
+ },
+ {
+  "productId": 777705,
+  "name": "Tidecaller Mentor",
+  "rarity": "Uncommon",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Tidecaller-Mentor"
+ },
+ {
+  "productId": 777706,
+  "name": "Veteran Guardmouse",
+  "rarity": "Common",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Veteran-Guardmouse"
+ },
+ {
+  "productId": 778127,
+  "name": "Vinereap Mentor",
+  "rarity": "Uncommon",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Vinereap-Mentor"
+ },
+ {
+  "productId": 777791,
+  "name": "Vren, the Relentless",
+  "rarity": "Rare",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Vren-the-Relentless"
+ },
+ {
+  "productId": 777707,
+  "name": "Wandertale Mentor",
+  "rarity": "Uncommon",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Wandertale-Mentor"
+ },
+ {
+  "productId": 777708,
+  "name": "Ygra, Eater of All",
+  "rarity": "Mythic",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Ygra-Eater-of-All"
+ },
+ {
+  "productId": 777794,
+  "name": "Zoraline, Cosmos Caller",
+  "rarity": "Rare",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Zoraline-Cosmos-Caller"
+ },
+ {
+  "productId": 777764,
+  "name": "Barkform Harvester",
+  "rarity": "Common",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Barkform-Harvester"
+ },
+ {
+  "productId": 778129,
+  "name": "Bumbleflower's Sharepot",
+  "rarity": "Common",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Bumbleflowers-Sharepot"
+ },
+ {
+  "productId": 778328,
+  "name": "Fountainport Bell",
+  "rarity": "Common",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Fountainport-Bell"
+ },
+ {
+  "productId": 778514,
+  "name": "Heirloom Epic",
+  "rarity": "Uncommon",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Heirloom-Epic"
+ },
+ {
+  "productId": 778436,
+  "name": "Patchwork Banner",
+  "rarity": "Uncommon",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Patchwork-Banner"
+ },
+ {
+  "productId": 779241,
+  "name": "Short Bow",
+  "rarity": "Uncommon",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Short-Bow"
+ },
+ {
+  "productId": 778532,
+  "name": "Starforged Sword",
+  "rarity": "Uncommon",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Starforged-Sword"
+ },
+ {
+  "productId": 778524,
+  "name": "Tangle Tumbler",
+  "rarity": "Uncommon",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Tangle-Tumbler"
+ },
+ {
+  "productId": 778501,
+  "name": "Three Tree Mascot",
+  "rarity": "Common",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Three-Tree-Mascot"
+ },
+ {
+  "productId": 778502,
+  "name": "Fabled Passage",
+  "rarity": "Rare",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Fabled-Passage"
+ },
+ {
+  "productId": 778531,
+  "name": "Fountainport",
+  "rarity": "Rare",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Fountainport"
+ },
+ {
+  "productId": 778110,
+  "name": "Hidden Grotto",
+  "rarity": "Common",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Hidden-Grotto"
+ },
+ {
+  "productId": 776460,
+  "name": "Lilypad Village",
+  "rarity": "Uncommon",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Lilypad-Village"
+ },
+ {
+  "productId": 776461,
+  "name": "Lupinflower Village",
+  "rarity": "Uncommon",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Lupinflower-Village"
+ },
+ {
+  "productId": 776462,
+  "name": "Mudflat Village",
+  "rarity": "Uncommon",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Mudflat-Village"
+ },
+ {
+  "productId": 776463,
+  "name": "Oakhollow Village",
+  "rarity": "Uncommon",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Oakhollow-Village"
+ },
+ {
+  "productId": 776464,
+  "name": "Rockface Village",
+  "rarity": "Uncommon",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Rockface-Village"
+ },
+ {
+  "productId": 777709,
+  "name": "Three Tree City",
+  "rarity": "Rare",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Three-Tree-City"
+ },
+ {
+  "productId": 778337,
+  "name": "Uncharted Haven",
+  "rarity": "Common",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Uncharted-Haven"
+ },
+ {
+  "productId": 777710,
+  "name": "Plains (V.1)",
+  "rarity": "Land",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Plains-V1"
+ },
+ {
+  "productId": 777711,
+  "name": "Plains (V.2)",
+  "rarity": "Land",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Plains-V2"
+ },
+ {
+  "productId": 777713,
+  "name": "Plains (V.3)",
+  "rarity": "Land",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Plains-V3"
+ },
+ {
+  "productId": 777714,
+  "name": "Plains (V.4)",
+  "rarity": "Land",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Plains-V4"
+ },
+ {
+  "productId": 777715,
+  "name": "Island (V.1)",
+  "rarity": "Land",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Island-V1"
+ },
+ {
+  "productId": 777716,
+  "name": "Island (V.2)",
+  "rarity": "Land",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Island-V2"
+ },
+ {
+  "productId": 777717,
+  "name": "Island (V.3)",
+  "rarity": "Land",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Island-V3"
+ },
+ {
+  "productId": 777718,
+  "name": "Island (V.4)",
+  "rarity": "Land",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Island-V4"
+ },
+ {
+  "productId": 777719,
+  "name": "Swamp (V.1)",
+  "rarity": "Land",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Swamp-V1"
+ },
+ {
+  "productId": 777720,
+  "name": "Swamp (V.2)",
+  "rarity": "Land",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Swamp-V2"
+ },
+ {
+  "productId": 777721,
+  "name": "Swamp (V.3)",
+  "rarity": "Land",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Swamp-V3"
+ },
+ {
+  "productId": 777722,
+  "name": "Swamp (V.4)",
+  "rarity": "Land",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Swamp-V4"
+ },
+ {
+  "productId": 776465,
+  "name": "Mountain (V.1)",
+  "rarity": "Land",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Mountain-V1"
+ },
+ {
+  "productId": 776466,
+  "name": "Mountain (V.2)",
+  "rarity": "Land",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Mountain-V2"
+ },
+ {
+  "productId": 776467,
+  "name": "Mountain (V.3)",
+  "rarity": "Land",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Mountain-V3"
+ },
+ {
+  "productId": 776468,
+  "name": "Mountain (V.4)",
+  "rarity": "Land",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Mountain-V4"
+ },
+ {
+  "productId": 777723,
+  "name": "Forest (V.1)",
+  "rarity": "Land",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Forest-V1"
+ },
+ {
+  "productId": 777724,
+  "name": "Forest (V.2)",
+  "rarity": "Land",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Forest-V2"
+ },
+ {
+  "productId": 777725,
+  "name": "Forest (V.3)",
+  "rarity": "Land",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Forest-V3"
+ },
+ {
+  "productId": 777726,
+  "name": "Forest (V.4)",
+  "rarity": "Land",
+  "path": "/en/Magic/Products/Singles/Bloomburrow/Forest-V4"
+ }
+]

@@ -1,0 +1,242 @@
+[
+ {
+  "productId": 273857,
+  "name": "Pikachu (JU 60)",
+  "expansion": "Jungle",
+  "path": "/en/Pokemon/Products/Singles/Jungle/Pikachu-JU60",
+  "number": "60",
+  "rarity": "Common"
+ },
+ {
+  "productId": 273753,
+  "name": "Pikachu (BS 58)",
+  "expansion": "Base Set",
+  "path": "/en/Pokemon/Products/Singles/Base-Set/Pikachu-V1-BS58",
+  "number": "58",
+  "rarity": "Common"
+ },
+ {
+  "productId": 293392,
+  "name": "Pikachu (EVO 35)",
+  "expansion": "Evolutions",
+  "path": "/en/Pokemon/Products/Singles/Evolutions/Pikachu-EVO35",
+  "number": "35",
+  "rarity": "Common"
+ },
+ {
+  "productId": 394592,
+  "name": "Pikachu (HIF 19)",
+  "expansion": "Hidden Fates",
+  "path": "/en/Pokemon/Products/Singles/Hidden-Fates/Pikachu-V1-HIF19",
+  "number": "19",
+  "rarity": "Common"
+ },
+ {
+  "productId": 302166,
+  "name": "Pikachu (SLG 28)",
+  "expansion": "Shining Legends",
+  "path": "/en/Pokemon/Products/Singles/Shining-Legends/Pikachu-SLG28",
+  "number": "28",
+  "rarity": "Common"
+ },
+ {
+  "productId": 299444,
+  "name": "Pikachu (BUS 40)",
+  "expansion": "Burning Shadows",
+  "path": "/en/Pokemon/Products/Singles/Burning-Shadows/Pikachu-BUS40",
+  "number": "40",
+  "rarity": "Common"
+ },
+ {
+  "productId": 274470,
+  "name": "Pikachu (NG 70)",
+  "expansion": "Neo Genesis",
+  "path": "/en/Pokemon/Products/Singles/Neo-Genesis/Pikachu-NG70",
+  "number": "70",
+  "rarity": "Common"
+ },
+ {
+  "productId": 311880,
+  "name": "Pikachu (CIN 30)",
+  "expansion": "Crimson Invasion",
+  "path": "/en/Pokemon/Products/Singles/Crimson-Invasion/Pikachu-CIN30",
+  "number": "30",
+  "rarity": "Common"
+ },
+ {
+  "productId": 275420,
+  "name": "Pikachu (WP 1)",
+  "expansion": "Wizards Black Star Promos",
+  "path": "/en/Pokemon/Products/Singles/Wizards-Black-Star-Promos/Pikachu-WP1",
+  "number": "1",
+  "rarity": "Promo"
+ },
+ {
+  "productId": 282688,
+  "name": "Pikachu (ROS 20)",
+  "expansion": "Roaring Skies",
+  "path": "/en/Pokemon/Products/Singles/Roaring-Skies/Pikachu-V1-ROS20",
+  "number": "20",
+  "rarity": "Common"
+ },
+ {
+  "productId": 436459,
+  "name": "Pikachu (SSH 65)",
+  "expansion": "Sword & Shield",
+  "path": "/en/Pokemon/Products/Singles/Sword-Shield/Pikachu-V1-SSH65",
+  "number": "65",
+  "rarity": "Common"
+ },
+ {
+  "productId": 275423,
+  "name": "Pikachu (WP 4)",
+  "expansion": "Wizards Black Star Promos",
+  "path": "/en/Pokemon/Products/Singles/Wizards-Black-Star-Promos/Pikachu-WP4",
+  "number": "4",
+  "rarity": "Promo"
+ },
+ {
+  "productId": 372210,
+  "name": "Detective Pikachu (SM 190)",
+  "expansion": "SM Black Star Promos",
+  "path": "/en/Pokemon/Products/Singles/SM-Black-Star-Promos/Detective-Pikachu-V1-SM190",
+  "number": "190",
+  "rarity": "Promo"
+ },
+ {
+  "productId": 274217,
+  "name": "Lt. Surge's Pikachu (GH 81)",
+  "expansion": "Gym Heroes",
+  "path": "/en/Pokemon/Products/Singles/Gym-Heroes/Lt-Surges-Pikachu-GH81",
+  "number": "81",
+  "rarity": "Common"
+ },
+ {
+  "productId": 407979,
+  "name": "Pikachu (CEC 66)",
+  "expansion": "Cosmic Eclipse",
+  "path": "/en/Pokemon/Products/Singles/Cosmic-Eclipse/Pikachu-V1-CEC66",
+  "number": "66",
+  "rarity": "Common"
+ },
+ {
+  "productId": 278119,
+  "name": "Pikachu Lv.12 (MD 70)",
+  "expansion": "Majestic Dawn",
+  "path": "/en/Pokemon/Products/Singles/Majestic-Dawn/Pikachu-Lv12-MD70",
+  "number": "70",
+  "rarity": "Common"
+ },
+ {
+  "productId": 293472,
+  "name": "Flying Pikachu (EVO 110)",
+  "expansion": "Evolutions",
+  "path": "/en/Pokemon/Products/Singles/Evolutions/Flying-Pikachu-EVO110",
+  "number": "110",
+  "rarity": "Secret Rare"
+ },
+ {
+  "productId": 388102,
+  "name": "Pikachu (UNM 56)",
+  "expansion": "Unified Minds",
+  "path": "/en/Pokemon/Products/Singles/Unified-Minds/Pikachu-UNM56",
+  "number": "56",
+  "rarity": "Common"
+ },
+ {
+  "productId": 286294,
+  "name": "Pikachu (BKT 48)",
+  "expansion": "BREAKthrough",
+  "path": "/en/Pokemon/Products/Singles/BREAKthrough/Pikachu-BKT48",
+  "number": "48",
+  "rarity": "Common"
+ },
+ {
+  "productId": 274010,
+  "name": "Pikachu (B2 87)",
+  "expansion": "Base Set 2",
+  "path": "/en/Pokemon/Products/Singles/Base-Set-2/Pikachu-B287",
+  "number": "87",
+  "rarity": "Common"
+ },
+ {
+  "productId": 301683,
+  "name": "Ash's Pikachu (SM 108)",
+  "expansion": "SM Black Star Promos",
+  "path": "/en/Pokemon/Products/Singles/SM-Black-Star-Promos/Ashs-Pikachu-SMSM108",
+  "number": "108",
+  "rarity": "Promo"
+ },
+ {
+  "productId": 372345,
+  "name": "Pikachu (UNB 54)",
+  "expansion": "Unbroken Bonds",
+  "path": "/en/Pokemon/Products/Singles/Unbroken-Bonds/Pikachu-UNB54",
+  "number": "54",
+  "rarity": "Common"
+ },
+ {
+  "productId": 274352,
+  "name": "Lt. Surge's Pikachu (GC 84)",
+  "expansion": "Gym Challenge",
+  "path": "/en/Pokemon/Products/Singles/Gym-Challenge/Lt-Surges-Pikachu-GC84",
+  "number": "84",
+  "rarity": "Common"
+ },
+ {
+  "productId": 293473,
+  "name": "Surfing Pikachu (EVO 111)",
+  "expansion": "Evolutions",
+  "path": "/en/Pokemon/Products/Singles/Evolutions/Surfing-Pikachu-EVO111",
+  "number": "111",
+  "rarity": "Secret Rare"
+ },
+ {
+  "productId": 388097,
+  "name": "Pikachu (UNM 55)",
+  "expansion": "Unified Minds",
+  "path": "/en/Pokemon/Products/Singles/Unified-Minds/Pikachu-UNM55",
+  "number": "55",
+  "rarity": "Common"
+ },
+ {
+  "productId": 281691,
+  "name": "Pikachu (FFI 27)",
+  "expansion": "Furious Fists",
+  "path": "/en/Pokemon/Products/Singles/Furious-Fists/Pikachu-FFI27",
+  "number": "27",
+  "rarity": "Common"
+ },
+ {
+  "productId": 274999,
+  "name": "Pikachu (EX 124)",
+  "expansion": "Expedition Base Set",
+  "path": "/en/Pokemon/Products/Singles/Expedition-Base-Set/Pikachu-EX124",
+  "number": "124",
+  "rarity": "Common"
+ },
+ {
+  "productId": 277049,
+  "name": "Pikachu δ Delta Species (HP 79)",
+  "expansion": "EX Holon Phantoms",
+  "path": "/en/Pokemon/Products/Singles/EX-Holon-Phantoms/Pikachu-Delta-Species-HP79",
+  "number": "79",
+  "rarity": "Common"
+ },
+ {
+  "productId": 276571,
+  "name": "Pikachu (EM 60)",
+  "expansion": "EX Emerald",
+  "path": "/en/Pokemon/Products/Singles/EX-Emerald/Pikachu-EM60",
+  "number": "60",
+  "rarity": "Common"
+ },
+ {
+  "productId": 281379,
+  "name": "Pikachu (XY 42)",
+  "expansion": "XY",
+  "path": "/en/Pokemon/Products/Singles/XY/Pikachu-XY42",
+  "number": "42",
+  "rarity": "Common"
+ }
+]

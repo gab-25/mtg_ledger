@@ -8,13 +8,16 @@
 //! group reads all failing (something systematic); `read_prices` then hands back the rows and issues already found
 //! with the stop error, and the sync records them before stopping.
 //!
-//! Port of `prices.ts` (the Cardmarket location of products comes with Task 8: `locate`'s `Cm` arm).
+//! Port of `prices.ts`.
 
 use std::collections::HashMap;
 use std::hash::Hash;
 
 use serde_json::{json, Value};
 
+use super::cardmarket::{
+    resolve_products, CmCaches, CmProductLookup, NOT_LOGGED_IN as CM_NOT_LOGGED_IN,
+};
 use super::cardtrader::adapter::{ask, resolve_blueprints, CtBlueprintLookup};
 use super::cardtrader::format::ct_game;
 use super::cardtrader::plan::GAME_UNKNOWN;
@@ -25,9 +28,6 @@ use super::types::{
     Candidate, LookupCount, MarketCode, PlanItem, PriceIssue, PriceItem, PriceRow, PricesNeeded,
 };
 use crate::{Error, Result};
-
-pub const CM_NOT_LOGGED_IN: &str =
-    "Not logged in to Cardmarket: log in on cardmarket.com in this browser and sync again.";
 
 /// The user's seller name on the market (Cardmarket username, CardTrader slug): offers of it are not compared.
 pub async fn seller_name(market: MarketCode, agent: &mut dyn AgentCall) -> Result<String> {
@@ -135,6 +135,35 @@ async fn locate_ct<'a>(agent: &mut dyn AgentCall, items: &'a [PriceItem]) -> Res
     Ok(out)
 }
 
+async fn locate_cm<'a>(agent: &mut dyn AgentCall, items: &'a [PriceItem]) -> Result<Location<'a>> {
+    let mut caches = CmCaches::default();
+    let mut out = Location {
+        located: Vec::new(),
+        issues: Vec::new(),
+    };
+    let entries: Vec<&PriceItem> = items.iter().collect();
+    for (game, entries) in group_by(entries, |e| e.item.game.clone()) {
+        let found = resolve_products(agent, &game, &unique_items(&entries), &mut caches).await?;
+        for entry in entries {
+            match found.get(&entry.item.id) {
+                Some(CmProductLookup::Found {
+                    product_id,
+                    learned,
+                }) => out.located.push(Located {
+                    entry,
+                    id: *product_id,
+                    learned: learned.is_some(),
+                }),
+                Some(CmProductLookup::Failed { error, candidates }) => {
+                    out.issues.push(issue_of(entry, Some(error), candidates))
+                }
+                None => out.issues.push(issue_of(entry, None, &None)),
+            }
+        }
+    }
+    Ok(out)
+}
+
 async fn locate<'a>(
     market: MarketCode,
     agent: &mut dyn AgentCall,
@@ -142,8 +171,7 @@ async fn locate<'a>(
 ) -> Result<Location<'a>> {
     match market {
         MarketCode::Ct => locate_ct(agent, items).await,
-        // Task 8 adds `locate_cm` (resolveCmProducts) here; the rest of the phase already serves both markets.
-        MarketCode::Cm => Err(Error::Source("Cardmarket prices come in Task 8".into())),
+        MarketCode::Cm => locate_cm(agent, items).await,
     }
 }
 

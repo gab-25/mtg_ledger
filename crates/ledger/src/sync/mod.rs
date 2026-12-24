@@ -2,6 +2,7 @@
 //!
 //! Rules of `services.connection`, `mark_synced`, `market_states` and `_log` of CardLedger.
 
+pub mod cardmarket;
 pub mod cardtrader;
 pub mod conflicts;
 pub mod driver;
