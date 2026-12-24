@@ -3,6 +3,9 @@
 //! Rules of `services.connection`, `mark_synced`, `market_states` and `_log` of CardLedger.
 
 pub mod conflicts;
+pub mod links;
+pub mod prices;
+pub mod types;
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
