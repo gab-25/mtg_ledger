@@ -5,11 +5,11 @@ mod common;
 use std::sync::Arc;
 
 use ledger::domain::Market;
-use ledger::orders::ship::{ShipRequest, ShipState};
+use ledger::orders::ship::{ShipRequest, ShipStartError, ShipState};
 use ledger::orders::{save_order, OrderFields};
 use ledger::sync::driver::{MarketDriver, TabId};
 use ledger::sync::fake::{FakeDriver, FakeOptions};
-use ledger::sync::job::{SyncJobs, SyncState};
+use ledger::sync::job::{Busy, SyncJobs, SyncState};
 use ledger::sync::types::MarketCode;
 use ledger::Db;
 use serde_json::{json, Value};
@@ -178,9 +178,15 @@ async fn ship_while_sync_runs_is_busy() {
     let (jobs, driver) = jobs(&db);
     logged_in(&driver);
     jobs.start(MarketCode::Ct).unwrap();
-    assert!(jobs.ship().start(vec![req(ct, "X")]).is_err());
+    assert!(matches!(
+        jobs.ship().start(vec![req(ct, "X")]),
+        Err(ShipStartError::Busy)
+    ));
     // an order of the other market in the same request: nothing is held, nothing runs
-    assert!(jobs.ship().start(vec![req(cm, "Y"), req(ct, "X")]).is_err());
+    assert!(matches!(
+        jobs.ship().start(vec![req(cm, "Y"), req(ct, "X")]),
+        Err(ShipStartError::Busy)
+    ));
     assert_eq!(jobs.ship().status().state, ShipState::Idle);
     // the other market is free
     jobs.ship().start(vec![req(cm, "Y")]).unwrap();
@@ -201,9 +207,12 @@ async fn sync_while_ship_runs_is_busy() {
     logged_in(&driver);
     jobs.ship().start(vec![req(ct, "X")]).unwrap();
     assert_eq!(jobs.ship().status().state, ShipState::Running);
-    assert!(jobs.start(MarketCode::Ct).is_err());
+    assert_eq!(jobs.start(MarketCode::Ct), Err(Busy));
     // a second ship is busy too
-    assert!(jobs.ship().start(vec![req(ct, "X")]).is_err());
+    assert!(matches!(
+        jobs.ship().start(vec![req(ct, "X")]),
+        Err(ShipStartError::Running)
+    ));
     // the other market's sync is free
     jobs.start(MarketCode::Cm).unwrap();
     assert_eq!(jobs.ship().wait().await.state, ShipState::Done);
@@ -287,4 +296,60 @@ async fn ship_api_validates_and_reports_unknown_orders() {
     assert_eq!(res["state"], "done");
     assert_eq!(res["results"][0]["ok"], false);
     assert_eq!(res["results"][0]["error"], "Order not found.");
+}
+
+#[tokio::test(start_paused = true)]
+async fn order_shipped_after_the_request_is_not_shipped_again() {
+    let db = Db::open_in_memory().unwrap();
+    let a = order(&db, Market::CardTrader, "221", "paid", "");
+    let b = order(&db, Market::CardTrader, "222", "paid", "");
+    let (jobs, driver) = jobs(&db);
+    // while the first order is shipped on the market, the second one gets shipped elsewhere
+    let db2 = db.clone();
+    let seen = std::sync::atomic::AtomicUsize::new(0);
+    driver.on_call(move |_tab: TabId, r: Value| {
+        Ok(match r["cmd"].as_str().unwrap_or_default() {
+            "whoami" => {
+                if seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                    db2.with(|c| {
+                        ledger::orders::ship::mark_shipped(c, Market::CardTrader, "222", "EARLY")
+                    })
+                    .unwrap();
+                }
+                json!({"username": "ledgershop"})
+            }
+            _ => Value::Null,
+        })
+    });
+    jobs.ship().start(vec![req(a, "A"), req(b, "B")]).unwrap();
+    let status = jobs.ship().wait().await;
+    assert_eq!((status.done, status.total), (2, 2));
+    assert!(status.results.iter().all(|r| r.ok));
+    let marks: Vec<Value> = driver
+        .requests()
+        .into_iter()
+        .filter(|r| r["cmd"] == "markShipped")
+        .collect();
+    assert_eq!(marks.len(), 1, "the second order is not shipped again");
+    assert_eq!(marks[0]["orderId"], "221");
+    assert_eq!(order_row(&db, b).2, "B", "its tracking is kept");
+}
+
+#[tokio::test(start_paused = true)]
+async fn order_with_an_unknown_market_fails_with_a_result() {
+    let db = Db::open_in_memory().unwrap();
+    let id = order(&db, Market::CardTrader, "222", "sent", "");
+    db.with(|c| {
+        c.execute("PRAGMA ignore_check_constraints = 1", [])?;
+        c.execute("UPDATE \"order\" SET market = 'xx' WHERE id = ?1", [id])?;
+        Ok(())
+    })
+    .unwrap();
+    let (jobs, _driver) = jobs(&db);
+    jobs.ship().start(vec![req(id, "T")]).unwrap();
+    let status = jobs.ship().wait().await;
+    assert_eq!(status.state, ShipState::Done);
+    assert_eq!((status.done, status.total), (1, 1));
+    assert!(!status.results[0].ok);
+    assert_eq!(status.results[0].error.as_deref(), Some("Unknown market."));
 }

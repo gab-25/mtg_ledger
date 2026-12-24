@@ -62,15 +62,18 @@ pub async fn start(State(state): State<AppState>, bytes: Bytes) -> Result<Respon
     let body = jobs.ship().status();
     match started {
         Ok(()) => Ok((StatusCode::ACCEPTED, Json(body)).into_response()),
-        Err(ShipStartError::Busy) => Ok((
-            StatusCode::CONFLICT,
-            Json(json!({
-                "detail": "A sync or a shipment of this market is already running.",
-                "code": "busy",
-                "status": body,
-            })),
-        )
-            .into_response()),
+        Err(e @ (ShipStartError::Busy | ShipStartError::Running)) => {
+            let detail = if matches!(e, ShipStartError::Running) {
+                "A shipment is already running."
+            } else {
+                "A sync or shipment is running for this market."
+            };
+            Ok((
+                StatusCode::CONFLICT,
+                Json(json!({"detail": detail, "code": "busy", "status": body})),
+            )
+                .into_response())
+        }
         Err(ShipStartError::Db(e)) => Err(e.into()),
     }
 }

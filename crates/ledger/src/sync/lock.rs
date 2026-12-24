@@ -49,10 +49,6 @@ impl MarketLocks {
             markets: markets.to_vec(),
         })
     }
-
-    pub fn is_held(&self, market: MarketCode) -> bool {
-        self.held()[slot(market)]
-    }
 }
 
 /// The locks taken by [`MarketLocks::acquire`]; dropping it (also when the job panics) frees them.

@@ -139,8 +139,10 @@ impl ShipStatus {
 
 #[derive(Debug)]
 pub enum ShipStartError {
-    /// A market of the orders has a sync or a ship running (nothing was started, nothing is held).
+    /// A market of the orders has a sync running (nothing was started, nothing is held).
     Busy,
+    /// Another ship job is running (there is one at a time).
+    Running,
     Db(Error),
 }
 
@@ -194,6 +196,7 @@ fn targets(conn: &Connection, requests: &[ShipRequest]) -> Result<Vec<Target>> {
                 let market = Market::from_code(&market);
                 let state = OrderState::from_code(&state);
                 let action = match state {
+                    _ if market.is_none() => Action::Fail("Unknown market.".into()),
                     Some(s) if s.is_open() => Action::Ship,
                     Some(s) if s.is_shipped() => Action::TrackingOnly,
                     Some(s) => Action::Fail(format!(
@@ -296,6 +299,34 @@ impl Inner {
             if let Some(message) = &stop {
                 self.push(t, Err(message.clone()));
                 continue;
+            }
+            // the state may have changed since the request was read (a sync of another window, an earlier job):
+            // an order shipped meanwhile is not shipped on the market again, only its tracking is kept
+            let id = t.id;
+            let still_open = self
+                .on_db(move |c| {
+                    let state: Option<String> = c
+                        .query_row("SELECT state FROM \"order\" WHERE id = ?1", [id], |r| {
+                            r.get(0)
+                        })
+                        .optional()?;
+                    Ok(state
+                        .as_deref()
+                        .and_then(OrderState::from_code)
+                        .is_some_and(OrderState::is_open))
+                })
+                .await;
+            match still_open {
+                Ok(false) => {
+                    let outcome = self.record(t).await;
+                    self.push(t, outcome);
+                    continue;
+                }
+                Ok(true) => {}
+                Err(e) => {
+                    self.push(t, Err(e.to_string()));
+                    continue;
+                }
             }
             let on_market = match market {
                 MarketCode::Ct => {
@@ -411,7 +442,7 @@ impl ShipJobs {
         {
             let mut status = inner.lock();
             if status.state == ShipState::Running {
-                return Err(ShipStartError::Busy);
+                return Err(ShipStartError::Running);
             }
             guard = inner.locks.acquire(&markets)?;
             *status = ShipStatus {
