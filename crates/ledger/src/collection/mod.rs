@@ -1,5 +1,6 @@
 //! The collection: the user's copies of printings, read (and, in later tasks, written) in SQLite.
 
+pub mod items;
 pub mod query;
 
 use chrono::{SecondsFormat, Utc};

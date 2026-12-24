@@ -46,7 +46,13 @@ pub fn router(state: AppState) -> Router {
         .route("/me/", get(account::me))
         .route("/images/{id}/{size}", get(images::image))
         .route("/choices/", get(collection::choices))
-        .route("/collection/", get(collection::list))
+        .route("/collection/", get(collection::list).post(collection::add))
+        .route(
+            "/collection/{id}/",
+            get(collection::item)
+                .put(collection::update)
+                .delete(collection::delete),
+        )
         .route("/catalog/", get(catalog::catalog))
         .route("/catalog/categories/", get(catalog::categories))
         .route(

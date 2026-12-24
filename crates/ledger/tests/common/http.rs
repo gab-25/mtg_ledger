@@ -83,6 +83,44 @@ impl Harness {
         )
     }
 
+    /// A write (POST, PUT, DELETE) with the CSRF header, a JSON body when given.
+    pub async fn send(&self, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let csrf = self
+            .cookie
+            .split("; ")
+            .find_map(|c| c.strip_prefix("csrftoken="))
+            .unwrap()
+            .to_owned();
+        let req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::COOKIE, &self.cookie)
+            .header("x-csrftoken", csrf)
+            .header(header::CONTENT_TYPE, "application/json");
+        let body = body.map_or_else(Body::empty, |b| Body::from(b.to_string()));
+        let res = self
+            .app
+            .clone()
+            .oneshot(req.body(body).unwrap())
+            .await
+            .unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    /// `POST /api/collection/` with the usual defaults under `fields`.
+    pub async fn add(&self, printing: &str, fields: Value) -> (StatusCode, Value) {
+        let mut body = serde_json::json!({"printing": printing, "condition": "NM", "language": "EN", "quantity": 1});
+        for (k, v) in fields.as_object().unwrap() {
+            body[k] = v.clone();
+        }
+        self.send("POST", "/api/collection/", Some(body)).await
+    }
+
     /// `GET /api/collection/?<query>`, expecting 200.
     pub async fn collection(&self, query: &str) -> Value {
         let (status, body) = self
