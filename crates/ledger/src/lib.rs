@@ -8,6 +8,7 @@ pub mod images;
 pub mod money;
 pub mod orders;
 pub mod purchases;
+pub mod reports;
 pub mod repricing;
 pub mod sale;
 pub mod search;

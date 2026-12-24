@@ -13,6 +13,7 @@ pub mod locations;
 pub mod media;
 pub mod orders;
 pub mod purchases;
+pub mod reports;
 pub mod repricing;
 pub mod sale;
 pub mod saved_views;
@@ -111,6 +112,8 @@ pub fn router(state: AppState) -> Router {
         .route("/orders/{id}/pack/", post(orders::pack))
         .route("/orders/{id}/unpack/", post(orders::unpack))
         .route("/orders/{id}/issue/", post(orders::issue))
+        .route("/reports/", get(reports::report))
+        .route("/reports/sets.csv", get(reports::sets_csv))
         .route("/shipments/", get(shipments::list))
         .route("/shipments/{id}/", patch(shipments::update))
         .route("/sync/", get(sync::page))

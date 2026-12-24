@@ -133,7 +133,7 @@ pub(crate) fn enum_values(
 }
 
 /// A finite decimal that the database can hold (as Django's `_decimal`: 1e-15 <= |x| < 1e16, or zero).
-fn decimal(value: &str) -> Option<Decimal> {
+pub(crate) fn decimal(value: &str) -> Option<Decimal> {
     let value = value.trim();
     let n = Decimal::from_str(value)
         .or_else(|_| Decimal::from_scientific(value))
