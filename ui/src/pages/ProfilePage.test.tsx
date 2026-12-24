@@ -5,21 +5,11 @@ import * as api from "../api/account";
 import type { SellerSettings } from "../api/account";
 import { ApiError } from "../api/client";
 import * as collection from "../api/collection";
-import * as ext from "../api/extension";
-import { useExtension } from "../extension";
 import { me, mockMe, renderPage } from "../test/renderPage";
 import { chooseOption } from "../test/select";
 
 vi.mock("../api/account");
 vi.mock("../api/collection");
-vi.mock("../api/extension");
-vi.mock("../extension");
-
-function mockExtension(over: Partial<ReturnType<typeof useExtension>> = {}) {
-  vi.mocked(useExtension).mockReturnValue({
-    available: false, checking: false, paired: false, version: null, ship: vi.fn(), ...over,
-  });
-}
 
 const FIVE_MINUTES_AGO = () => new Date(Date.now() - 5 * 60000).toISOString();
 /** The user with CardTrader synced five minutes ago. */
@@ -36,10 +26,6 @@ const SETTINGS: SellerSettings = {
 const ok = (text: string) => ({ messages: [{ level: "success" as const, text }] });
 
 beforeEach(() => {
-  mockExtension();
-  vi.mocked(ext.getExtensionTokens).mockResolvedValue([]);
-  vi.mocked(api.getAccount).mockResolvedValue({ password_help: ["Your password must contain at least 8 characters."] });
-  vi.mocked(api.getActivity).mockResolvedValue({ results: [] });
   vi.mocked(api.getSettings).mockResolvedValue(SETTINGS);
   vi.mocked(collection.getChoices).mockResolvedValue({
     conditions: [["NM", "Near Mint"], ["EX", "Excellent"]], languages: [], listing_statuses: [],
@@ -62,16 +48,14 @@ describe("ProfilePage", () => {
     expect(screen.getByLabelText("First name")).toHaveValue("Gabriele");
     expect(screen.getByLabelText("Email address")).toHaveValue("gab@example.com");
     expect(screen.getByLabelText("Username")).toHaveAttribute("readonly");
-    expect(screen.queryByLabelText("Old password")).not.toBeInTheDocument();
     const ct = screen.getByRole("group", { name: "CardTrader connection" });
     expect(within(ct).getByText("Not connected")).toHaveAttribute("data-tone", "off");
-    expect(ct).toHaveTextContent("open a logged-in CardTrader tab in this browser, then sync");
+    expect(ct).toHaveTextContent("Synced from the Sync page.");
     expect(screen.queryByLabelText(/API token/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /token|Connect|Settings/ })).not.toBeInTheDocument();
     const markets = screen.getByRole("region", { name: "Connected markets" });
     expect(within(markets).getByRole("group", { name: "CardTrader connection" })).toBeInTheDocument();
     expect(within(markets).queryByText("Coming soon")).not.toBeInTheDocument();
-    expect(within(markets).getByText(/open a logged-in Cardmarket tab in this browser/)).toBeInTheDocument();
     expect(within(markets).queryByRole("button", { name: /Connect market/ })).not.toBeInTheDocument();
     expect(document.title).toBe("Account · CardLedger");
   });
@@ -107,7 +91,7 @@ describe("ProfilePage", () => {
     });
   });
 
-  it("prefills and saves the shop name (no VAT number); shows the shop name in the card", async () => {
+  it("saves the shop name (prefilled, no VAT number) and shows it in the card", async () => {
     mockMe(me({}, { username: "gab", full_name: "Gabriele S", first_name: "Gabriele", last_name: "S",
       email: "gab@example.com", shop_name: "Northgate Cards" }));
     vi.mocked(api.updateProfile)
@@ -138,47 +122,12 @@ describe("ProfilePage", () => {
     expect(screen.queryByText(/ · Member since/)).not.toBeInTheDocument();
   });
 
-  it("security: changes the password from the page and clears the fields", async () => {
-    vi.mocked(api.changePassword).mockResolvedValue(ok("Password changed."));
+  it("no security section: no password change and no activity", async () => {
     renderPage("/mtg/account/");
-    const security = await screen.findByRole("region", { name: "Security" });
-    expect(screen.queryByLabelText("Old password")).not.toBeInTheDocument();
-    await userEvent.click(within(security).getByRole("button", { name: "Change password" }));
-    expect(await screen.findByText("Your password must contain at least 8 characters.")).toBeInTheDocument();
-    await userEvent.type(screen.getByLabelText("Old password"), "old");
-    await userEvent.type(screen.getByLabelText("New password"), "N3w-secret");
-    await userEvent.type(screen.getByLabelText("New password confirmation"), "N3w-secret");
-    await userEvent.click(within(security).getByRole("button", { name: "Change password" }));
-    expect(api.changePassword).toHaveBeenCalledWith({ old_password: "old", new_password1: "N3w-secret", new_password2: "N3w-secret" });
-    expect(await screen.findByText("Password changed.")).toBeInTheDocument();
-    expect(screen.getByLabelText("Old password")).toHaveValue("");
-  });
-
-  it("security: #password opens the password form", async () => {
-    Element.prototype.scrollIntoView = vi.fn();
-    renderPage("/mtg/account#password");
-    expect(await screen.findByLabelText("Old password")).toBeInTheDocument();
-  });
-
-  it("security: the recent activity with device, IP and date", async () => {
-    vi.mocked(api.getActivity).mockResolvedValue({ results: [
-      { at: "2026-11-20T07:51:00Z", kind: "login", text: "Sign-in", ip: "93.40.1.2", device: "Chrome on macOS" },
-      { at: "2026-11-09T10:00:00Z", kind: "login_failed", text: "Failed sign-in", ip: "185.1.1.1", device: "" },
-    ] });
-    renderPage("/mtg/account/");
-    const activity = await screen.findByRole("group", { name: "Recent activity" });
-    const rows = await within(activity).findAllByRole("listitem");
-    expect(rows).toHaveLength(2);
-    expect(rows[0]).toHaveTextContent("Sign-in");
-    expect(rows[0]).toHaveTextContent("Chrome on macOS · 93.40.1.2");
-    expect(rows[0]).toHaveTextContent("20 Nov 2026 08:51");
-    expect(rows[1]).toHaveTextContent("185.1.1.1");
-    expect(rows[1]).not.toHaveTextContent("·");
-  });
-
-  it("security: says when there is no activity", async () => {
-    renderPage("/mtg/account/");
-    expect(await screen.findByText("No recent activity.")).toBeInTheDocument();
+    await screen.findByRole("heading", { level: 1, name: "Account" });
+    expect(screen.queryByRole("region", { name: "Security" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /password/i })).not.toBeInTheDocument();
+    expect(screen.queryByText("Recent activity")).not.toBeInTheDocument();
   });
 
   it("selling switches and defaults are saved when changed", async () => {
@@ -206,13 +155,12 @@ describe("ProfilePage", () => {
   });
 
   it("CardTrader connects like Cardmarket: synced status, no Sync button", async () => {
-    mockExtension({ available: true, paired: true });
     mockMe(ctSynced());
     renderPage("/mtg/account/");
     const ct = await screen.findByRole("group", { name: "CardTrader connection" });
     expect(within(ct).getByText("Synced")).toHaveAttribute("data-tone", "ok");
     expect(ct).toHaveTextContent("Last sync 5 minutes ago.");
-    // The markets are synced from the extension's popup.
+    // The markets are synced from the Sync page.
     expect(within(ct).queryByRole("button", { name: /^Sync/ })).not.toBeInTheDocument();
   });
 
@@ -225,31 +173,27 @@ describe("ProfilePage", () => {
     expect(scroll.mock.contexts[0]).toHaveAttribute("id", "cardtrader");
   });
 
-  describe("connected markets and the extension", () => {
-    it("without the extension: an install hint", async () => {
-        renderPage("/mtg/account/");
+  describe("connected markets", () => {
+    it("no extension pairing: no pair button, no paired browsers", async () => {
+      renderPage("/mtg/account/");
       const markets = await screen.findByRole("region", { name: "Connected markets" });
-      const extension = within(markets).getByRole("group", { name: "CardLedger extension" });
-      expect(within(extension).getByText("Not installed")).toHaveAttribute("data-tone", "off");
-      expect(extension).toHaveTextContent("Install the CardLedger extension for Chrome");
+      expect(within(markets).queryByRole("group", { name: "CardLedger extension" })).not.toBeInTheDocument();
+      expect(within(markets).queryByRole("button", { name: /pair|revoke/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("list", { name: "Paired browsers" })).not.toBeInTheDocument();
+      expect(markets).not.toHaveTextContent(/extension/i);
       expect(within(markets).queryByRole("button", { name: /^Sync/ })).not.toBeInTheDocument();
     });
 
     it("one row per market with its status and handle", async () => {
-      mockExtension({ available: true, paired: true, version: "1.0.0" });
       mockMe({
         ...me(),
         markets: [
           { code: "cm", name: "Cardmarket", connected: true, status: "error", last_sync: FIVE_MINUTES_AGO(), handle: "northgate_cards" },
           { code: "ct", name: "CardTrader", connected: true, status: "never", last_sync: null, handle: "NorthgateCards" },
         ],
-        extension: { paired: true, last_seen_at: FIVE_MINUTES_AGO() },
       });
       renderPage("/mtg/account/");
       const markets = await screen.findByRole("region", { name: "Connected markets" });
-      const extension = within(markets).getByRole("group", { name: "CardLedger extension" });
-      expect(within(extension).getByText("Paired")).toHaveAttribute("data-tone", "ok");
-      expect(extension).toHaveTextContent("Installed (version 1.0.0) and paired with your account. Last seen 5 minutes ago.");
       const rows = markets.querySelectorAll("div[data-market]");
       expect([...rows].map((r) => r.getAttribute("data-market"))).toEqual(["ct", "cm"]);
       const [ct, cm] = rows as unknown as HTMLElement[];
@@ -258,39 +202,6 @@ describe("ProfilePage", () => {
       expect(cm).toHaveTextContent("Cardmarketnorthgate_cards");
       expect(within(cm).getByText("Sync error")).toHaveAttribute("data-tone", "bad");
       expect(cm).toHaveTextContent("The last sync failed. Last sync 5 minutes ago.");
-      expect(within(markets).queryByRole("button", { name: /^Sync/ })).not.toBeInTheDocument();
-    });
-
-    it("Pair extension shows the one-time code and its expiry", async () => {
-      mockExtension({ available: true, paired: false });
-        vi.mocked(ext.pairExtension).mockResolvedValue({ code: "ABCD-1234", expires_at: "2026-11-23T10:10:00Z" });
-      renderPage("/mtg/account/");
-      const extension = await screen.findByRole("group", { name: "CardLedger extension" });
-      expect(within(extension).getByText("Not paired")).toHaveAttribute("data-tone", "warn");
-      await userEvent.click(within(extension).getByRole("button", { name: "Pair extension" }));
-      const code = await within(extension).findByRole("region", { name: "Pairing code" });
-      expect(code).toHaveTextContent("ABCD-1234");
-      expect(code).toHaveTextContent("It expires at 11:10.");
-      await userEvent.click(within(code).getByRole("button", { name: "Done" }));
-      expect(within(extension).queryByRole("region", { name: "Pairing code" })).not.toBeInTheDocument();
-    });
-
-    it("lists the paired browsers, revoked ones left out, and revokes one", async () => {
-        vi.mocked(ext.getExtensionTokens).mockResolvedValue([
-        { id: 1, name: "Chrome on Mac", created_at: "2026-11-09T10:00:00Z", last_used_at: null, revoked: false },
-        { id: 2, name: "Old laptop", created_at: "2026-10-01T10:00:00Z", last_used_at: null, revoked: true },
-      ]);
-      vi.mocked(ext.revokeExtensionToken).mockResolvedValue();
-      const confirm = vi.fn().mockReturnValue(true);
-      vi.stubGlobal("confirm", confirm);
-      renderPage("/mtg/account/");
-      const list = await screen.findByRole("list", { name: "Paired browsers" });
-      const items = within(list).getAllByRole("listitem");
-      expect(items).toHaveLength(1);
-      expect(items[0]).toHaveTextContent("Chrome on MacPaired 9 Nov 2026 · never used");
-      await userEvent.click(within(items[0]).getByRole("button", { name: "Revoke Chrome on Mac" }));
-      expect(confirm).toHaveBeenCalledWith("Unpair “Chrome on Mac”? That browser stops syncing your markets until it is paired again.");
-      expect(ext.revokeExtensionToken).toHaveBeenCalledWith(1);
     });
   });
 
@@ -300,7 +211,6 @@ describe("ProfilePage", () => {
     renderPage("/mtg/account#preferences");
     expect(await screen.findByRole("region", { name: "Preferences" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Account sections" })).not.toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Security" })).toBeInTheDocument();
     await vi.waitFor(() => expect(scroll.mock.contexts.at(-1)).toHaveAttribute("id", "preferences"));
   });
 

@@ -1,11 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useCommittedLocation, useNavigationCount } from "@/router/location";
 import { fieldErrors, useAction } from "../actions";
-import {
-  changePassword, getAccount, getActivity, getSettings, updateProfile, updateSettings, type MarketStatus, type Me, type SellerSettings,
-} from "../api/account";
-import { getExtensionTokens, pairExtension, revokeExtensionToken, type Pairing } from "../api/extension";
+import { getSettings, updateProfile, updateSettings, type MarketStatus, type Me, type SellerSettings } from "../api/account";
 import { getChoices } from "../api/collection";
 import Field, { ChoiceSelect, Errors } from "../components/Field";
 import MarketBadge, { marketName, type Market } from "../components/MarketBadge";
@@ -18,8 +15,7 @@ import { ALL } from "@/components/ui/select";
 import { FORM_GRID, HINT } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import PageState from "../components/PageState";
-import { TIME_ZONE, dateLong, dateTime, naturaltime, time } from "../format";
-import { refreshExtension, useExtension } from "../extension";
+import { TIME_ZONE, naturaltime } from "../format";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useMe } from "../hooks/useMe";
 import { THEMES, useTheme, type Theme } from "../theme";
@@ -37,8 +33,6 @@ const ROWS = "px-5 [&>*+*]:border-t [&>*+*]:border-line";
 const ROW_TEXT = "flex min-w-0 flex-[1_1_200px] flex-col gap-0.5";
 const ROW_LABEL = "text-sm font-medium";
 const ROW_SUB = "text-[12.5px] text-muted-foreground";
-const LINK_BUTTON =
-  "inline-flex min-h-9 cursor-pointer items-center border-0 bg-transparent p-0 font-sans text-[13px] font-medium text-brand no-underline hover:underline";
 
 /**
  * The frame of the account page, one page for everything (single user: no business details, team or billing): the
@@ -50,7 +44,7 @@ function AccountShell({ children }: { children: ReactNode }) {
       <header className="flex flex-col gap-1">
         <h1 className="m-0 text-[22px] font-semibold tracking-[-.01em]">Account</h1>
         <p className="m-0 text-[13px] text-muted-foreground">
-          Your profile, how CardLedger talks to your markets and the security of your account.
+          Your profile and how CardLedger talks to your markets.
         </p>
       </header>
       <div className="flex max-w-[920px] min-w-0 flex-col gap-4">{children}</div>
@@ -103,7 +97,7 @@ const memberSince = (user: Me["user"]) => `Member since ${monthYear.format(new D
 
 function Profile({ me }: { me: Me }) {
   const { user } = me;
-  const hash = useScrollToHash();
+  useScrollToHash();
 
   return (
     <AccountShell>
@@ -125,11 +119,10 @@ function Profile({ me }: { me: Me }) {
         <div className={BOX_HEAD}>
           <div className="flex flex-col gap-0.5">
             <h2 id="markets-title" className={BOX_TITLE}>Connected markets</h2>
-            <span className={BOX_SUB}>One shared stock. The CardLedger extension syncs each market when you press Sync in its popup.</span>
+            <span className={BOX_SUB}>One shared stock. Synced from the Sync page.</span>
           </div>
         </div>
         <div className={ROWS}>
-          <ExtensionPanel me={me} />
           {(["ct", "cm"] as const).map((code) => {
             const market = marketOf(me, code);
             return (
@@ -155,7 +148,6 @@ function Profile({ me }: { me: Me }) {
         <ListingDefaults />
       </section>
 
-      <Security openPassword={hash === "password"} />
     </AccountShell>
   );
 }
@@ -177,77 +169,7 @@ function MarketRow({ market }: { market: MarketStatus }) {
   );
 }
 
-/* ---------------------------------------------------------------- security */
-
-/**
- * Security, after the "AccountSecurity" board (2FA, passkeys and sessions are not there yet): the password, its form
- * opening from "Change" (or from `#password`), and the recent activity. The paired browsers are under Connected markets.
- */
-function Security({ openPassword }: { openPassword: boolean }) {
-  const account = useQuery({ queryKey: ["account"], queryFn: getAccount });
-  const activity = useQuery({ queryKey: ["activity"], queryFn: getActivity });
-  const [open, setOpen] = useState(openPassword);
-  useEffect(() => {
-    if (openPassword) setOpen(true);
-  }, [openPassword]);
-  const panel = useId();
-  const events = activity.data?.results;
-
-  return (
-    <section id="security" className={cn(BOX, "scroll-mt-6")} aria-labelledby="security-title">
-      <div className={BOX_HEAD}>
-        <div className="flex flex-col gap-0.5">
-          <h2 id="security-title" className={BOX_TITLE}>Security</h2>
-          <span className={BOX_SUB}>How you get into CardLedger, and what happened lately.</span>
-        </div>
-      </div>
-      <div className={ROWS}>
-        <div id="password" className={cn(ROW, "scroll-mt-6")}>
-          <div className={ROW_TEXT}>
-            <span className={ROW_LABEL}>Password</span>
-            <span className={ROW_SUB}>Change the password you sign in with.</span>
-          </div>
-          <button type="button" className={LINK_BUTTON} aria-expanded={open} aria-controls={panel}
-            aria-label={open ? "Cancel password change" : "Change password"} onClick={() => setOpen(!open)}>
-            {open ? "Cancel" : "Change"}
-          </button>
-        </div>
-        <div id={panel} hidden={!open} className="py-4">
-          {open && (account.data ? <PasswordForm help={account.data.password_help} /> : <PageState error={account.error} />)}
-        </div>
-        <div id="activity" className="scroll-mt-6 py-3.5" role="group" aria-labelledby="activity-title">
-          <div className={ROW_TEXT}>
-            <h3 id="activity-title" className={cn(ROW_LABEL, "m-0")}>Recent activity</h3>
-            <span className={ROW_SUB}>Sign-ins and sensitive changes to your account.</span>
-          </div>
-          {events?.length ? (
-            <ul className="m-0 mt-2 list-none p-0 [&>li+li]:border-t [&>li+li]:border-line">
-              {events.map((e, i) => (
-                <li key={`${e.at}-${i}`} className="flex flex-wrap items-center gap-x-4 gap-y-0.5 py-2.5" data-kind={e.kind}>
-                  <div className={ROW_TEXT}>
-                    <span className="text-[13px] font-medium">{e.text}</span>
-                    <span className={ROW_SUB}>
-                      {[e.device, e.ip && <span key="ip" className="font-mono">{e.ip}</span>]
-                        .filter(Boolean)
-                        .flatMap((part, n) => (n ? [" · ", part] : [part]))}
-                    </span>
-                  </div>
-                  <time dateTime={e.at} className="text-[12.5px] whitespace-nowrap text-muted-foreground">{dateTime(e.at)}</time>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className={cn(HINT, "m-0 mt-2")}>
-              {activity.error ? "The activity could not be loaded." : events ? "No recent activity." : "Loading…"}
-            </p>
-          )}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-/* ---------------------------------------------------------------- markets and the extension */
+/* ---------------------------------------------------------------- markets */
 
 /** A market of /api/me/, or a "not connected" one when the API does not list it. */
 function marketOf(me: Me, code: Market): MarketStatus {
@@ -277,94 +199,8 @@ function marketSyncText(market: MarketStatus) {
   return market.status === "error" ? `The last sync failed. ${last}` : last;
 }
 
-/** Both markets connect the same way: the extension uses the user's session in a logged-in tab of the market. */
 const marketSub = (market: MarketStatus) =>
-  market.status === "off"
-    ? `Synced by the extension with your ${market.name} session: open a logged-in ${market.name} tab in this browser, then sync.`
-    : marketSyncText(market);
-
-const useExtensionTokens = () => useQuery({ queryKey: ["extension-tokens"], queryFn: getExtensionTokens });
-const revokeExtensionQuestion = (name: string) =>
-  `Unpair “${name}”? That browser stops syncing your markets until it is paired again.`;
-
-/**
- * The CardLedger extension: whether this browser has it (an install hint otherwise), "Pair extension" showing a
- * one-time code to type in it, and the paired browsers with Revoke.
- */
-function ExtensionPanel({ me }: { me: Me }) {
-  const extension = useExtension();
-  const tokens = useExtensionTokens();
-  const [pairing, setPairing] = useState<Pairing | null>(null);
-  const pair = useAction(() => pairExtension(), { navigates: true });
-  const revoke = useAction((id: number) => revokeExtensionToken(id), { navigates: true });
-  const devices = (tokens.data ?? []).filter((t) => !t.revoked);
-
-  const [tone, pill]: [Tone, string] = extension.checking ? ["off", "Checking…"]
-    : !extension.available ? ["off", "Not installed"]
-    : extension.paired ? ["ok", "Paired"]
-    : ["warn", "Not paired"];
-  const version = extension.version ? ` (version ${extension.version})` : "";
-  const sub = extension.checking ? "Looking for the extension in this browser…"
-    : !extension.available ? "Not found in this browser. Install the CardLedger extension for Chrome, then pair it here."
-    : extension.paired ? `Installed${version} and paired with your account.`
-    : `Installed${version}. Pair it with your account to sync.`;
-  const seen = me.extension.paired && me.extension.last_seen_at ? ` Last seen ${naturaltime(me.extension.last_seen_at)}.` : "";
-
-  function done() {
-    setPairing(null);
-    void refreshExtension();
-  }
-
-  return (
-    <div id="extension" className="scroll-mt-6" role="group" aria-label="CardLedger extension">
-      <div className={ROW}>
-        <div className={ROW_TEXT}>
-          <span className="text-sm font-semibold">CardLedger extension</span>
-          <span className={ROW_SUB}>{sub}{seen}</span>
-        </div>
-        <StatusPill tone={tone} className="rounded-full px-2.5 text-xs">
-          <span className="size-[7px] rounded-full bg-current" aria-hidden="true" />
-          {pill}
-        </StatusPill>
-        <Button type="button" variant={extension.paired ? "raised" : "primary"} size="sm" disabled={pair.isPending}
-          onClick={() => pair.mutate(undefined, { onSuccess: setPairing })}>
-          Pair extension
-        </Button>
-      </div>
-
-      {pairing && (
-        <div role="region" aria-label="Pairing code"
-          className="mb-3.5 flex flex-wrap items-center gap-3 rounded-md border border-brand-line bg-brand-bg px-4 py-3">
-          <span className="font-mono text-xl font-semibold tracking-[.12em] tabular-nums">{pairing.code}</span>
-          <span className="flex-[1_1_220px] text-[12.5px] text-muted-foreground">
-            Type this code in the extension (Pair with CardLedger). It expires at {time(pairing.expires_at)}.
-          </span>
-          <Button type="button" variant="ghost" size="sm" onClick={done}>Done</Button>
-        </div>
-      )}
-
-      {devices.length > 0 && (
-        <ul aria-label="Paired browsers" className="m-0 mb-3.5 list-none rounded-md border border-line p-0 [&>li+li]:border-t [&>li+li]:border-line">
-          {devices.map((t) => (
-            <li key={t.id} className="flex flex-wrap items-center gap-3 px-3.5 py-2.5">
-              <span className="flex min-w-0 flex-[1_1_200px] flex-col gap-0.5">
-                <span className="text-[13px] font-medium">{t.name || "Unnamed browser"}</span>
-                <span className="text-xs text-muted-foreground">
-                  Paired {dateLong(t.created_at)} · {t.last_used_at ? `last used ${naturaltime(t.last_used_at)}` : "never used"}
-                </span>
-              </span>
-              <button type="button" className={cn(LINK_BUTTON, "text-danger")} disabled={revoke.isPending}
-                aria-label={`Revoke ${t.name || "Unnamed browser"}`}
-                onClick={() => window.confirm(revokeExtensionQuestion(t.name || "Unnamed browser")) && revoke.mutate(t.id)}>
-                Revoke
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
+  market.status === "off" ? `Synced from the Sync page.` : marketSyncText(market);
 
 /* ---------------------------------------------------------------- selling settings */
 
@@ -524,47 +360,6 @@ function DetailsForm({ user, className }: { user: Me["user"]; className?: string
       </div>
       <div className="flex justify-end">
         <Button type="submit" variant="primary" disabled={save.isPending}>Save details</Button>
-      </div>
-    </form>
-  );
-}
-
-const NO_PASSWORDS = { old_password: "", new_password1: "", new_password2: "" };
-
-function PasswordForm({ help }: { help: string[] }) {
-  const [fields, setFields] = useState(NO_PASSWORDS);
-  const save = useAction(changePassword);
-  const errors = (name: string) => fieldErrors(save.error, name);
-  const set = (name: keyof typeof fields) => (e: { target: { value: string } }) => setFields({ ...fields, [name]: e.target.value });
-
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    save.mutate(fields, { onSuccess: () => setFields(NO_PASSWORDS) });
-  }
-
-  const input = (name: keyof typeof fields, autoComplete: string) => (
-    <Input type="password" name={name} id={`id_password-${name}`} autoComplete={autoComplete} value={fields[name]}
-      onChange={set(name)} />
-  );
-
-  return (
-    <form method="post" aria-label="Change password" noValidate onSubmit={submit} className="m-0 flex max-w-[480px] flex-col gap-4">
-      <Errors errors={errors("non_field_errors")} />
-      <div className="grid grid-cols-1 gap-[18px]">
-        <Field label="Old password" id="id_password-old_password" errors={errors("old_password")}>
-          {input("old_password", "current-password")}
-        </Field>
-        <Field label="New password" id="id_password-new_password1" errors={errors("new_password1")}
-          help={<ul>{help.map((h) => <li key={h}>{h}</li>)}</ul>}>
-          {input("new_password1", "new-password")}
-        </Field>
-        <Field label="New password confirmation" id="id_password-new_password2" errors={errors("new_password2")}
-          help="Enter the same password as before, for verification.">
-          {input("new_password2", "new-password")}
-        </Field>
-      </div>
-      <div>
-        <Button type="submit" disabled={save.isPending}>Change password</Button>
       </div>
     </form>
   );

@@ -63,14 +63,6 @@ export type SellerSettings = {
   price_rounding: string;
 };
 
-/** One security event: sign-in (ok/failed), password change, extension paired/revoked. */
-export type ActivityEvent = { at: string; kind: string; text: string; ip: string; device: string };
-
-export type Account = {
-  /** The password rules, shown under "New password". */
-  password_help: string[];
-};
-
 /** Without a game the pending changes count every game. */
 export const getMe = (game?: string) => request<Me>("GET", `me/${game ? `?game=${encodeURIComponent(game)}` : ""}`);
 
@@ -80,12 +72,8 @@ export const confirmPasswordReset = (data: { uid: string; token: string; new_pas
   request<Done>("POST", "auth/password-reset/confirm/", data);
 export const logout = () => request<void>("POST", "auth/logout/");
 
-export const getAccount = () => request<Account>("GET", "account/");
 export const updateProfile = (data: { first_name: string; last_name: string; email: string; shop_name?: string }) =>
   request<Done>("PUT", "account/profile/", data);
-export const changePassword = (data: { old_password: string; new_password1: string; new_password2: string }) =>
-  request<Done>("POST", "account/password/", data);
 
 export const getSettings = () => request<SellerSettings>("GET", "account/settings/");
 export const updateSettings = (data: Partial<SellerSettings>) => request<Done>("PUT", "account/settings/", data);
-export const getActivity = () => request<{ results: ActivityEvent[] }>("GET", "account/activity/");
