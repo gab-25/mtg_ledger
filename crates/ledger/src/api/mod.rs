@@ -10,6 +10,7 @@ pub mod game;
 pub mod games;
 pub mod images;
 pub mod locations;
+pub mod saved_views;
 pub mod static_ui;
 
 use std::net::SocketAddr;
@@ -53,6 +54,14 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/locations/{id}/",
             patch(locations::update).delete(locations::delete),
+        )
+        .route(
+            "/collection/views/",
+            get(saved_views::list).post(saved_views::create),
+        )
+        .route(
+            "/collection/views/{id}/",
+            patch(saved_views::update).delete(saved_views::delete),
         )
         .route("/collection/", get(collection::list).post(collection::add))
         .route(

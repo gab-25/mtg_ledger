@@ -3,6 +3,7 @@
 pub mod items;
 pub mod locations;
 pub mod query;
+pub mod saved_views;
 
 use chrono::{SecondsFormat, Utc};
 
