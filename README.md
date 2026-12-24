@@ -4,19 +4,54 @@ A Linux desktop app (Tauri 2) for managing a Magic: The Gathering collection. It
 library (`crates/ledger`) with SQLite storage, catalog import from Scryfall and CardTrader and a local axum API, and
 a Tauri shell (`app/src-tauri`) that starts the server on `127.0.0.1` and opens the React UI (`ui/`) on it.
 
-Data lives in `$XDG_DATA_HOME/mtg-ledger/` (default `~/.local/share/mtg-ledger/`).
+## Local development
 
-## Prerequisites (Linux)
+Building needs the WebKitGTK development libraries, which an immutable host such as Bluefin does not ship. The build
+environment is a dev container (`.devcontainer/`): Fedora 45 like the host, with Rust, Node.js, the Tauri CLI and the
+Tauri system libraries. Running a built app needs only the runtime libraries, which the host already has: build in the
+container, run on the host. The development mode also runs in the container and shows its window on the host desktop.
 
-- Rust stable, Node.js and npm. Run `cd ui && npm run build` once, or the build creates an empty `ui/dist` placeholder (enough for `cargo build`, `cargo test` and clippy).
-- WebKitGTK and the usual Tauri system libraries (on Fedora: `webkit2gtk4.1-devel`, `gtk3-devel`,
-  `libappindicator-gtk3-devel`, `librsvg2-devel`, `openssl-devel`). On an immutable host, use a toolbox container.
-- The Tauri CLI: `cargo install tauri-cli --version "^2"`.
-- UI dependencies: `cd ui && npm install`.
+### First setup
 
-## Commands
+1. Install the VS Code extension "Dev Containers" (`ms-vscode-remote.remote-containers`). Docker must be running.
+2. Open the repository in VS Code and run **Dev Containers: Reopen in Container**. The first build of the image takes
+   a few minutes (it installs Rust and compiles the Tauri CLI); `npm ci` for the UI runs once the container is created.
 
-- Run the app in development (Vite on :5173, API on :8765): `cd app/src-tauri && cargo tauri dev`
-- Rust tests: `cargo test --workspace` (lint: `cargo clippy --workspace --all-targets -- -D warnings`)
-- UI tests: `cd ui && npm test`
-- Package: `cd app/src-tauri && cargo tauri build --bundles rpm`
+Without VS Code, the [devcontainer CLI](https://github.com/devcontainers/cli) does the same:
+
+```bash
+devcontainer up --workspace-folder .
+devcontainer exec --workspace-folder . bash        # a shell inside the container
+```
+
+### Everyday commands (inside the container)
+
+- Rust tests: `cargo test --workspace`
+- Lint: `cargo clippy --workspace --all-targets -- -D warnings`
+- UI tests and type check: `cd ui && npm test && npm run typecheck`
+- Release build of the app: `cd app/src-tauri && cargo tauri build --no-bundle` (also builds the UI into `ui/dist`)
+- Package: `cd app/src-tauri && cargo tauri build --bundles rpm` (in `target/release/bundle/rpm/`)
+
+`ui/dist` is git-ignored; when it is missing the build creates an empty placeholder, enough for `cargo build`,
+`cargo test` and clippy. A release build that shows the UI needs `cd ui && npm run build` first (the `cargo tauri build`
+commands above do it).
+
+### Running the app (on the host)
+
+The container shares the repository folder with the host, so the binary it builds is on the host too:
+
+```bash
+./target/release/mtg-ledger
+```
+
+It prints `mtg-ledger: server on http://127.0.0.1:<port>` and opens its window. The rpm can also be installed on the
+host (`rpm-ostree install target/release/bundle/rpm/*.rpm`, then reboot).
+
+### Development mode (hot reload)
+
+`cd app/src-tauri && cargo tauri dev` runs Vite on :5173 and the API on :8765 and recompiles on every change. Run it
+inside the dev container: the container shares the host's Wayland socket and GPU (see `.devcontainer/devcontainer.json`),
+so the window opens on the host desktop.
+
+Data lives in `$XDG_DATA_HOME/mtg-ledger/` (default `~/.local/share/mtg-ledger/`), the same for every way of running
+the app.

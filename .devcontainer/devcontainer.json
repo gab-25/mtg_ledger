@@ -1,0 +1,30 @@
+{
+  "name": "MTG Ledger",
+  "build": { "dockerfile": "Dockerfile" },
+  "remoteUser": "dev",
+  "containerUser": "dev",
+  "runArgs": [
+    // SELinux is enforcing on Fedora/Bluefin: without this the bind mounts are not readable in the container.
+    "--security-opt", "label=disable",
+    // GPU for the WebKitGTK window of `cargo tauri dev`.
+    "--device", "/dev/dri"
+  ],
+  "mounts": [
+    // Cargo and npm caches survive container rebuilds.
+    "source=mtg-ledger-cargo-registry,target=/home/dev/.cargo/registry,type=volume",
+    "source=mtg-ledger-npm-cache,target=/home/dev/.npm,type=volume",
+    // The host's Wayland socket, so `cargo tauri dev` can open its window on the host desktop.
+    "source=${localEnv:XDG_RUNTIME_DIR}/${localEnv:WAYLAND_DISPLAY},target=/tmp/runtime-dev/wayland-0,type=bind"
+  ],
+  "containerEnv": {
+    "XDG_RUNTIME_DIR": "/tmp/runtime-dev",
+    "WAYLAND_DISPLAY": "wayland-0",
+    "GDK_BACKEND": "wayland"
+  },
+  "postCreateCommand": "cd ui && npm ci",
+  "customizations": {
+    "vscode": {
+      "extensions": ["rust-lang.rust-analyzer", "tauri-apps.tauri-vscode", "dbaeumer.vscode-eslint"]
+    }
+  }
+}
