@@ -31,7 +31,7 @@ After changing `distrobox.ini`: `distrobox assemble create --replace --file dist
 
 The page agents that the backend injects into the Cardmarket and CardTrader windows are TypeScript, ported from the
 CardLedger extension, in `market-agents/`. Build them with `cd market-agents && npm ci && npm run build` (output in
-`market-agents/dist/`; tests with `npm test`). The Tauri build runs this too.
+`market-agents/dist/`; tests with `npm test`). The Tauri build runs this too (`beforeBuildCommand`).
 
 ### Everyday commands (inside the box)
 

@@ -1,0 +1,7 @@
+{
+  "identifier": "market",
+  "description": "Market windows (remote pages): the only command they may call hands an agent's answer back to the backend.",
+  "windows": ["market-*"],
+  "remote": { "urls": ["https://www.cardmarket.com/*", "https://www.cardtrader.com/*"] },
+  "permissions": ["allow-agent-result"]
+}

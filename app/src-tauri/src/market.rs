@@ -1,0 +1,421 @@
+//! The Tauri `MarketDriver`: one webview window per market tab, driven by the Rust backend. The windows load the real
+//! market site; the backend `eval`s the page agents (TypeScript, built into `market-agents/dist/`) into them and
+//! gets each answer back through the single IPC command a market window may call, `agent_result`.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use ledger::sync::driver::{MarketDriver, TabId, TabState};
+use ledger::sync::session::site;
+use ledger::sync::types::MarketCode;
+use ledger::{Error, Result};
+use serde_json::{json, Value};
+use tauri::webview::PageLoadEvent;
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tokio::sync::oneshot;
+use tokio::time::timeout;
+
+/// How long an agent call may take (a page of the market can be slow; the agents pace themselves).
+const CALL_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long a page gets to say whether it is a Cloudflare check: a page that can't be scripted never answers.
+const CHALLENGE_TIMEOUT: Duration = Duration::from_secs(5);
+
+const CARDMARKET_AGENT: &str = include_str!("../../../market-agents/dist/cardmarket-agent.js");
+const CARDTRADER_AGENT: &str = include_str!("../../../market-agents/dist/cardtrader-agent.js");
+
+// Same markers as the extension's `isChallenge` (background.ts).
+const CHALLENGE_MARKERS: &str = "#challenge-running, #challenge-form, #challenge-stage";
+const CHALLENGE_SCRIPT: &str = "_cf_chl_opt";
+
+fn short(market: MarketCode) -> &'static str {
+    match market {
+        MarketCode::Cm => "cm",
+        MarketCode::Ct => "ct",
+    }
+}
+
+/// The window label of the `n`-th tab: `market-cm-3`. Matches the `market-*` capability.
+pub fn window_label(market: MarketCode, n: u64) -> String {
+    format!("market-{}-{n}", short(market))
+}
+
+/// The webview profile of a market: shared by all its windows, separate between markets (cookies, storage).
+pub fn webview_data_dir(data_dir: &Path, market: MarketCode) -> PathBuf {
+    data_dir
+        .join("webview")
+        .join(format!("market-{}", short(market)))
+}
+
+fn did_not_answer(market: MarketCode) -> String {
+    format!(
+        "The {} tab did not answer (was it closed or reloaded?).",
+        site(market).name
+    )
+}
+
+fn not_loaded(market: MarketCode) -> String {
+    format!(
+        "The CardLedger agent is not loaded in the {} tab.",
+        site(market).name
+    )
+}
+
+fn agent_global(market: MarketCode) -> &'static str {
+    match market {
+        MarketCode::Cm => "__cardledgerAgent",
+        MarketCode::Ct => "__cardledgerCtAgent",
+    }
+}
+
+/// An agent's `{ok, value|error}` answer as a result.
+fn parse_response(response: &Value) -> Result<Value> {
+    if response.get("ok").and_then(Value::as_bool) == Some(true) {
+        return Ok(response.get("value").cloned().unwrap_or(Value::Null));
+    }
+    let error = response
+        .get("error")
+        .and_then(Value::as_str)
+        .unwrap_or("The agent returned an unreadable answer");
+    Err(Error::Source(error.to_string()))
+}
+
+struct Pending {
+    tab: TabId,
+    label: String,
+    tx: oneshot::Sender<Value>,
+}
+
+/// The calls waiting for their window's answer.
+#[derive(Default)]
+pub struct CallRegistry {
+    next: AtomicU64,
+    pending: Mutex<HashMap<u64, Pending>>,
+}
+
+impl CallRegistry {
+    fn register(&self, tab: TabId, label: &str) -> (u64, oneshot::Receiver<Value>) {
+        let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
+        let (tx, rx) = oneshot::channel();
+        self.pending.lock().unwrap().insert(
+            id,
+            Pending {
+                tab,
+                label: label.to_string(),
+                tx,
+            },
+        );
+        (id, rx)
+    }
+
+    /// Delivers a window's answer; an unknown id, or one of another window, is ignored.
+    pub fn resolve(&self, call_id: u64, label: &str, response: Value) -> bool {
+        let mut pending = self.pending.lock().unwrap();
+        match pending.get(&call_id) {
+            Some(p) if p.label == label => {
+                let p = pending.remove(&call_id).expect("checked above");
+                p.tx.send(response).is_ok()
+            }
+            _ => false,
+        }
+    }
+
+    /// The window is gone: its waiting calls end without an answer.
+    fn fail_tab(&self, tab: TabId) {
+        self.pending.lock().unwrap().retain(|_, p| p.tab != tab);
+    }
+
+    fn forget(&self, call_id: u64) {
+        self.pending.lock().unwrap().remove(&call_id);
+    }
+
+    /// Waits for the answer to a registered call: no answer in time, or a window closed meanwhile, is `None`.
+    async fn wait(
+        &self,
+        call_id: u64,
+        rx: oneshot::Receiver<Value>,
+        limit: Duration,
+    ) -> Option<Value> {
+        let answer = timeout(limit, rx).await;
+        self.forget(call_id);
+        answer.ok().and_then(|r| r.ok())
+    }
+}
+
+/// The only IPC command a market window may call.
+#[tauri::command]
+pub fn agent_result(
+    window: WebviewWindow,
+    call_id: u64,
+    response: Value,
+    registry: tauri::State<'_, Arc<CallRegistry>>,
+) {
+    registry.resolve(call_id, window.label(), response);
+}
+
+struct Tab {
+    market: MarketCode,
+    label: String,
+    loading: Arc<AtomicBool>,
+}
+
+pub struct TauriDriver {
+    app: AppHandle,
+    data_dir: PathBuf,
+    registry: Arc<CallRegistry>,
+    /// Every tab ever opened (a closed one stays: its market names the error of a call on it).
+    tabs: Arc<Mutex<HashMap<TabId, Tab>>>,
+    next_tab: AtomicU64,
+}
+
+impl TauriDriver {
+    pub fn new(app: AppHandle, data_dir: PathBuf, registry: Arc<CallRegistry>) -> Self {
+        Self {
+            app,
+            data_dir,
+            registry,
+            tabs: Arc::default(),
+            next_tab: AtomicU64::new(1),
+        }
+    }
+
+    fn tab(&self, tab: TabId) -> Option<(MarketCode, String, Arc<AtomicBool>)> {
+        let tabs = self.tabs.lock().unwrap();
+        tabs.get(&tab)
+            .map(|t| (t.market, t.label.clone(), t.loading.clone()))
+    }
+
+    /// The tab's window, if it is still open.
+    fn window(&self, tab: TabId) -> Option<(MarketCode, WebviewWindow)> {
+        let (market, label, _) = self.tab(tab)?;
+        self.app.get_webview_window(&label).map(|w| (market, w))
+    }
+
+    /// Runs `expr` (an expression giving an agent-style `{ok, value|error}`, possibly a promise) in the page and
+    /// waits for the page to send it back. `None`: no window, or no answer.
+    async fn run(&self, tab: TabId, expr: &str, limit: Duration) -> Option<Value> {
+        let (_, window) = self.window(tab)?;
+        let (call_id, rx) = self.registry.register(tab, window.label());
+        let script = format!(
+            "(async () => {{ let response; try {{ response = await ({expr}); }} \
+             catch (e) {{ response = {{ ok: false, error: String((e && e.message) || e) }}; }} \
+             try {{ await window.__TAURI_INTERNALS__.invoke('agent_result', {{ callId: {call_id}, response }}); }} \
+             catch (e) {{}} }})();"
+        );
+        if window.eval(script).is_err() {
+            self.registry.forget(call_id);
+            return None;
+        }
+        self.registry.wait(call_id, rx, limit).await
+    }
+}
+
+fn tauri_err(e: tauri::Error) -> Error {
+    Error::Source(e.to_string())
+}
+
+#[async_trait]
+impl MarketDriver for TauriDriver {
+    async fn create(&self, market: MarketCode, url: &str) -> Result<TabId> {
+        let n = self.next_tab.fetch_add(1, Ordering::Relaxed);
+        let tab = TabId(n);
+        let label = window_label(market, n);
+        let dir = webview_data_dir(&self.data_dir, market);
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| Error::Source(format!("failed to create {}: {e}", dir.display())))?;
+        let url = url
+            .parse()
+            .map_err(|e| Error::Source(format!("invalid market url {url}: {e}")))?;
+        let loading = Arc::new(AtomicBool::new(true));
+        let on_load = loading.clone();
+        let window = WebviewWindowBuilder::new(&self.app, &label, WebviewUrl::External(url))
+            .title(format!("{} - MTG Ledger", site(market).name))
+            .inner_size(1100.0, 800.0)
+            .visible(false)
+            .data_directory(dir)
+            .on_page_load(move |_, payload| {
+                on_load.store(
+                    matches!(payload.event(), PageLoadEvent::Started),
+                    Ordering::SeqCst,
+                );
+            })
+            .build()
+            .map_err(tauri_err)?;
+        self.tabs.lock().unwrap().insert(
+            tab,
+            Tab {
+                market,
+                label,
+                loading,
+            },
+        );
+        let registry = self.registry.clone();
+        window.on_window_event(move |event| {
+            if matches!(event, WindowEvent::Destroyed) {
+                registry.fail_tab(tab);
+            }
+        });
+        Ok(tab)
+    }
+
+    async fn navigate(&self, tab: TabId, url: &str) -> Result<()> {
+        let Some((_, window)) = self.window(tab) else {
+            return Ok(());
+        };
+        let url = url
+            .parse()
+            .map_err(|e| Error::Source(format!("invalid market url {url}: {e}")))?;
+        if let Some((_, _, loading)) = self.tab(tab) {
+            loading.store(true, Ordering::SeqCst);
+        }
+        window.navigate(url).map_err(tauri_err)
+    }
+
+    async fn get(&self, tab: TabId) -> Result<Option<TabState>> {
+        let Some((_, _, loading)) = self.tab(tab) else {
+            return Ok(None);
+        };
+        Ok(self.window(tab).map(|_| TabState {
+            loading: loading.load(Ordering::SeqCst),
+        }))
+    }
+
+    async fn focus(&self, tab: TabId) -> Result<()> {
+        let Some((_, window)) = self.window(tab) else {
+            return Ok(());
+        };
+        window.show().map_err(tauri_err)?;
+        window.unminimize().map_err(tauri_err)?;
+        window.set_focus().map_err(tauri_err)
+    }
+
+    async fn remove(&self, tab: TabId) -> Result<()> {
+        if let Some((_, window)) = self.window(tab) {
+            window.destroy().map_err(tauri_err)?;
+        }
+        self.registry.fail_tab(tab);
+        Ok(())
+    }
+
+    async fn is_challenge(&self, tab: TabId) -> Result<Option<bool>> {
+        let expr = format!(
+            "({{ ok: true, value: !!document.querySelector({}) || \
+             Array.from(document.scripts).some(s => s.textContent.includes({})) }})",
+            json!(CHALLENGE_MARKERS),
+            json!(CHALLENGE_SCRIPT)
+        );
+        Ok(self
+            .run(tab, &expr, CHALLENGE_TIMEOUT)
+            .await
+            .and_then(|r| parse_response(&r).ok())
+            .and_then(|v| v.as_bool()))
+    }
+
+    async fn inject(&self, tab: TabId, market: MarketCode) -> Result<()> {
+        let Some((_, window)) = self.window(tab) else {
+            return Ok(());
+        };
+        let bundle = match market {
+            MarketCode::Cm => CARDMARKET_AGENT,
+            MarketCode::Ct => CARDTRADER_AGENT,
+        };
+        window.eval(bundle).map_err(tauri_err)
+    }
+
+    async fn call(&self, tab: TabId, req: Value) -> Result<Value> {
+        let market = self.tab(tab).map(|t| t.0).ok_or_else(|| {
+            Error::Source("The market tab did not answer (was it closed or reloaded?).".into())
+        })?;
+        let expr = format!(
+            "(window.{g} ? window.{g}.handle({req}) : {{ ok: false, error: {missing} }})",
+            g = agent_global(market),
+            missing = json!(not_loaded(market)),
+        );
+        match self.run(tab, &expr, CALL_TIMEOUT).await {
+            Some(response) => parse_response(&response),
+            None => Err(Error::Source(did_not_answer(market))),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TAB: TabId = TabId(1);
+
+    #[tokio::test]
+    async fn pending_calls_fail_when_window_closes() {
+        let registry = Arc::new(CallRegistry::default());
+        let (id, rx) = registry.register(TAB, "market-cm-1");
+        let (other_id, other_rx) = registry.register(TabId(2), "market-ct-2");
+        registry.fail_tab(TAB);
+        assert_eq!(registry.wait(id, rx, Duration::from_secs(5)).await, None);
+        // The other window's call is still waiting for its answer.
+        assert!(registry.resolve(other_id, "market-ct-2", json!({"ok": true})));
+        assert_eq!(
+            registry
+                .wait(other_id, other_rx, Duration::from_secs(5))
+                .await,
+            Some(json!({"ok": true}))
+        );
+    }
+
+    #[tokio::test]
+    async fn call_times_out() {
+        let registry = CallRegistry::default();
+        let (id, rx) = registry.register(TAB, "market-cm-1");
+        assert_eq!(registry.wait(id, rx, Duration::from_millis(20)).await, None);
+        // The timed out call is forgotten: a late answer is ignored.
+        assert!(!registry.resolve(id, "market-cm-1", json!({"ok": true})));
+        assert_eq!(
+            did_not_answer(MarketCode::Cm),
+            "The Cardmarket tab did not answer (was it closed or reloaded?)."
+        );
+    }
+
+    #[test]
+    fn unknown_call_id_is_ignored() {
+        let registry = CallRegistry::default();
+        assert!(!registry.resolve(42, "market-cm-1", json!({"ok": true})));
+        let (id, _rx) = registry.register(TAB, "market-cm-1");
+        // An answer from another window does not resolve the call.
+        assert!(!registry.resolve(id, "market-ct-1", json!({"ok": true})));
+        assert!(registry.resolve(id, "market-cm-1", json!({"ok": true})));
+    }
+
+    #[test]
+    fn market_windows_use_separate_data_dirs() {
+        let base = Path::new("/data/mtg-ledger");
+        let cm = webview_data_dir(base, MarketCode::Cm);
+        let ct = webview_data_dir(base, MarketCode::Ct);
+        assert_eq!(cm, Path::new("/data/mtg-ledger/webview/market-cm"));
+        assert_eq!(ct, Path::new("/data/mtg-ledger/webview/market-ct"));
+        assert_ne!(cm, ct);
+        assert_eq!(window_label(MarketCode::Ct, 7), "market-ct-7");
+    }
+
+    #[test]
+    fn responses_become_values_or_the_agents_error_text() {
+        assert_eq!(
+            parse_response(&json!({"ok": true, "value": [1]})).unwrap(),
+            json!([1])
+        );
+        let err = parse_response(&json!({"ok": false, "error": "Cardmarket: not logged in"}))
+            .unwrap_err();
+        assert_eq!(err.to_string(), "Cardmarket: not logged in");
+    }
+
+    #[test]
+    fn agent_globals_match_the_agents() {
+        assert_eq!(agent_global(MarketCode::Cm), "__cardledgerAgent");
+        assert_eq!(agent_global(MarketCode::Ct), "__cardledgerCtAgent");
+        assert_eq!(
+            not_loaded(MarketCode::Ct),
+            "The CardLedger agent is not loaded in the CardTrader tab."
+        );
+    }
+}

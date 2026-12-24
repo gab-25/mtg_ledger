@@ -1,4 +1,4 @@
-// Builds the page agents into dist/ as self-contained IIFEs that install window.cardmarket_agent / window.cardtrader_agent.
+// Builds the page agents into dist/ as self-contained IIFEs that install window.__cardledgerAgent (Cardmarket) / window.__cardledgerCtAgent (CardTrader).
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
 

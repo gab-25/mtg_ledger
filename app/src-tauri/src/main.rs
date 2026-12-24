@@ -7,9 +7,11 @@ use ledger::api::{auth::LaunchTicket, serve, AppState};
 use ledger::catalog::job::CatalogJob;
 use ledger::catalog::{http, Sources};
 use ledger::images::ImageCache;
-use ledger::sync::driver::UnavailableDriver;
 use ledger::sync::job::SyncJobs;
 use ledger::Db;
+mod market;
+
+use market::{CallRegistry, TauriDriver};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 const DEV_API_PORT: u16 = 8765;
@@ -34,6 +36,7 @@ fn data_dir() -> Result<PathBuf, Box<dyn Error>> {
 
 fn main() {
     tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![market::agent_result])
         .setup(|app| {
             let data_dir = data_dir()?;
             std::fs::create_dir_all(&data_dir)
@@ -47,6 +50,9 @@ fn main() {
                 Sources::default(),
                 data_dir.join("cache"),
             );
+            let registry = Arc::new(CallRegistry::default());
+            app.manage(registry.clone());
+            let driver = TauriDriver::new(app.handle().clone(), data_dir.clone(), registry);
             let (launch, ticket) = LaunchTicket::new();
             let dev = cfg!(debug_assertions);
             let ui_dir = if dev {
@@ -55,7 +61,7 @@ fn main() {
                 Some(app.path().resource_dir()?.join("ui/dist"))
             };
             let state = AppState {
-                sync_jobs: SyncJobs::new(db.clone(), Arc::new(UnavailableDriver)),
+                sync_jobs: SyncJobs::new(db.clone(), Arc::new(driver)),
                 db,
                 catalog_job: job,
                 launch,
