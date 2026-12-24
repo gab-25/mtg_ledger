@@ -34,7 +34,7 @@ const OLD_TABS: [(&str, &str); 3] = [
 ];
 const STAGES: [&str; 5] = ["to_pack", "picking", "packed", "shipped", "issue"];
 
-fn codes(states: &[OrderState]) -> String {
+pub(crate) fn codes(states: &[OrderState]) -> String {
     let list: Vec<String> = states.iter().map(|s| format!("'{}'", s.code())).collect();
     format!("({})", list.join(","))
 }
@@ -296,20 +296,10 @@ pub fn to_pack_count(conn: &Connection) -> Result<i64> {
     )?)
 }
 
-/// Late shipments and untracked ones past their expected date (the sidebar's `shipment_problems`): not returned,
-/// not delivered (by date or on the market) and past `expected_by`.
+/// Late shipments and untracked ones past their expected date (the sidebar's `shipment_problems`): the same
+/// predicate as the Shipments page's `problems` tab.
 pub fn problem_count(conn: &Connection) -> Result<i64> {
-    let today = today().format("%Y-%m-%d").to_string();
-    Ok(conn.query_row(
-        &format!(
-            "SELECT COUNT(*) FROM shipment s JOIN \"order\" o ON o.id = s.order_id \
-             WHERE s.returned_at IS NULL AND s.delivered_at IS NULL AND o.state NOT IN {} \
-             AND s.expected_by < ?1",
-            codes(OrderState::DELIVERED_STATES)
-        ),
-        [today],
-        |r| r.get(0),
-    )?)
+    super::shipments::problem_count(conn, today())
 }
 
 // ---- the list ----

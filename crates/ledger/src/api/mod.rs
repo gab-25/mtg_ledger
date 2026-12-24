@@ -14,6 +14,7 @@ pub mod orders;
 pub mod repricing;
 pub mod sale;
 pub mod saved_views;
+pub mod shipments;
 pub mod static_ui;
 pub mod sync;
 pub mod sync_run;
@@ -104,6 +105,8 @@ pub fn router(state: AppState) -> Router {
         .route("/orders/{id}/pack/", post(orders::pack))
         .route("/orders/{id}/unpack/", post(orders::unpack))
         .route("/orders/{id}/issue/", post(orders::issue))
+        .route("/shipments/", get(shipments::list))
+        .route("/shipments/{id}/", patch(shipments::update))
         .route("/sync/", get(sync::page))
         .route("/sync/run/", get(sync_run::status).post(sync_run::start))
         .route("/sync/conflicts/{id}/resolve/", post(sync::resolve))
