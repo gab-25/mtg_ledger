@@ -16,6 +16,7 @@ use super::{log, Level};
 use crate::collection::timestamp;
 use crate::domain::Market;
 use crate::money;
+use crate::repricing::engine::{market_minimum, round_price, Ratio};
 use crate::{Error, Result};
 
 /// Older than this, a market price is stale.
@@ -232,24 +233,6 @@ fn log_price_issues(
     log(conn, Level::Warn, &message)
 }
 
-/// The smallest price a market takes, in cents.
-fn market_minimum(market: Market) -> i64 {
-    match market {
-        Market::Cardmarket => 2,
-        Market::CardTrader => 1,
-    }
-}
-
-/// `price` (cents) rounded to the nearest `step` (half up); up instead when that falls under `minimum`.
-fn round_price(price: i64, step: i64, minimum: i64) -> i64 {
-    let rounded = (2 * price + step) / (2 * step) * step;
-    if rounded < minimum {
-        (minimum + step - 1) / step * step
-    } else {
-        rounded
-    }
-}
-
 /// The repricing run of a sync with no rules (they arrive with plan 5): what the engine does without any rule on
 /// the active listings of `market`. A listing without a price gets its market price (when read), rounded to the
 /// seller's step; one with a price keeps it, unless the market's minimum (or, with "hold below cost", the item's
@@ -298,7 +281,11 @@ fn reprice(conn: &Connection, market: Market) -> Result<i64> {
         if !touched && !constrained {
             continue;
         }
-        let new = round_price(raised, step, if constrained { raised } else { minimum });
+        let new = round_price(
+            Ratio::cents(raised),
+            step,
+            Some(Ratio::cents(if constrained { raised } else { minimum })),
+        );
         if current.is_some_and(|c| (new - c).abs() < 1) {
             continue;
         }

@@ -7,6 +7,7 @@ pub mod error;
 pub mod images;
 pub mod money;
 pub mod orders;
+pub mod repricing;
 pub mod sale;
 pub mod search;
 pub mod sync;
