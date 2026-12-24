@@ -7,7 +7,10 @@ use rusqlite_migration::{Migrations, M};
 use crate::error::{Error, Result};
 
 fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(include_str!("migrations/0001_catalog.sql"))])
+    Migrations::new(vec![
+        M::up(include_str!("migrations/0001_catalog.sql")),
+        M::up(include_str!("migrations/0002_collection.sql")),
+    ])
 }
 
 #[derive(Clone)]
