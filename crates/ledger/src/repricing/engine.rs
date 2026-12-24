@@ -236,8 +236,9 @@ impl Outcome {
 }
 
 /// `price` (a [`Ratio`] of cents) rounded to the nearest `step` (cents, half up); up to the step instead when
-/// that falls under `minimum`. Returns cents.
+/// that falls under `minimum`. Returns cents. For non-negative prices; a `step` of 0 or less means 1 cent.
 pub fn round_price(price: Ratio, step: i64, minimum: Option<Ratio>) -> i64 {
+    debug_assert!(price.num >= 0, "round_price takes non-negative prices");
     let step = step.max(1) as i128;
     let den = price.den * step;
     let mut rounded = (2 * price.num + den).div_euclid(2 * den) * step;
@@ -271,9 +272,16 @@ fn decimal(value: &Value) -> Option<Decimal> {
         .or_else(|| Decimal::from_scientific(&text).ok())
 }
 
-/// `value` x `unit` as an exact fraction.
+/// Most decimal places a condition value may have.
+const MAX_VALUE_SCALE: u32 = 6;
+
+/// `value` x `unit` as an exact fraction; `None` when it is not a number or has too many decimal places.
 fn scaled(value: &Value, unit: i128) -> Option<Ratio> {
     let d = decimal(value)?;
+    // a huge scale would overflow the comparison: such a value does not match
+    if d.scale() > MAX_VALUE_SCALE {
+        return None;
+    }
     Some(Ratio::new(
         d.mantissa() * unit,
         10i128.checked_pow(d.scale())?,

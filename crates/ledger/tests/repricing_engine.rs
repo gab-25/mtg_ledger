@@ -43,7 +43,12 @@ fn refs(market: Option<i64>, cost: Option<i64>, other: Option<i64>, current: Opt
 }
 
 fn rule(name: &str) -> Rule {
-    Rule::new(name.len() as i64, name, RuleKind::Price)
+    static NEXT_ID: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(1);
+    Rule::new(
+        NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        name,
+        RuleKind::Price,
+    )
 }
 
 fn pct(name: &str, hundredths: i64) -> Rule {
@@ -514,24 +519,33 @@ fn pct_adjustment_is_exact_like_decimal() {
 }
 
 #[test]
-fn floor_is_compared_as_an_exact_rational_and_rounds_up() {
-    // floor 0.07 x 1.5 = 0.105 over a price 0.10: raised to 0.105, then up to the step 0.01 -> 0.11
-    let f = with_refs(refs(Some(7), None, None, Some(10)));
-    let fl = floor("f", 5000);
-    let fl = Rule {
-        reference: RuleReference::Market,
-        round_to: Some(1),
-        ..fl
-    };
+fn floor_rounds_up_to_the_step_not_to_the_nearest() {
+    // price 10.00, floor 10.20 binding, step 1.00: nearest would be 10.00, the floor makes it 11.00
+    let f = with_refs(refs(Some(1020), None, None, Some(1000)));
     let p = Rule {
-        round_to: Some(1),
-        adjust_pct_hundredths: 0,
         reference: RuleReference::Current,
+        round_to: Some(100),
         ..rule("p")
     };
-    let out = evaluate(&f, &[p, fl], 1, false, None, None);
+    let fl = Rule {
+        kind: RuleKind::Floor,
+        ..rule("f")
+    }; // reference market: 10.20
+    let out = evaluate(&f, &[p, fl], 5, false, None, None);
     assert!(out.blocked_by_floor);
-    assert_eq!(out.price, Some(11));
+    assert_eq!(out.price, Some(1100));
+}
+
+#[test]
+fn a_huge_scale_condition_value_does_not_overflow() {
+    let f = with_refs(refs(Some(9_999_999_999), None, None, Some(1000)));
+    let tiny = "0.0000000000000000000000000001";
+    assert!(!condition_matches(&cond("market", "gte", json!(tiny)), &f));
+    assert!(!condition_matches(&cond("market", "lte", json!(tiny)), &f));
+    assert!(!condition_matches(
+        &cond("market", "between", json!([tiny, "1"])),
+        &f
+    ));
 }
 
 #[test]
