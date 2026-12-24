@@ -101,8 +101,8 @@ pub async fn launch(
     let Some(session) = session else {
         return ApiError::NotAuthenticated.into_response();
     };
-    // TODO(plan 2): land on the overview once its endpoint exists.
-    let mut res = (StatusCode::FOUND, [(LOCATION, "/mtg/catalog")]).into_response();
+    // TODO(plan 5): back to the Overview.
+    let mut res = (StatusCode::FOUND, [(LOCATION, "/mtg/inventory")]).into_response();
     let h = res.headers_mut();
     h.append(
         SET_COOKIE,

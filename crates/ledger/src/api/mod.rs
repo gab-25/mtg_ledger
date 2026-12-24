@@ -18,7 +18,7 @@ use std::path::PathBuf;
 
 use axum::extract::DefaultBodyLimit;
 use axum::middleware::from_fn_with_state;
-use axum::routing::{get, patch, post};
+use axum::routing::{get, patch, post, put};
 use axum::Router;
 use tokio::task::JoinHandle;
 
@@ -47,6 +47,11 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/csrf/", get(account::csrf))
         .route("/games/", get(games::list))
         .route("/me/", get(account::me))
+        .route("/account/profile/", put(account::profile))
+        .route(
+            "/account/settings/",
+            get(account::settings).put(account::update_settings),
+        )
         .route("/images/{id}/{size}", get(images::image))
         .route("/choices/", get(collection::choices))
         .route("/collection/bulk/", post(collection::bulk))

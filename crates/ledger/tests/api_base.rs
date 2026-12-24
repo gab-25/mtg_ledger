@@ -151,7 +151,7 @@ async fn launch_ticket_sets_cookies_once() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::FOUND);
-    assert_eq!(res.headers()[header::LOCATION], "/mtg/catalog");
+    assert_eq!(res.headers()[header::LOCATION], "/mtg/inventory");
     let cookies = set_cookies(&res);
     assert_eq!(cookies.len(), 2);
     let session = cookies

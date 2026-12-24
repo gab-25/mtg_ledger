@@ -39,7 +39,7 @@ impl From<crate::Error> for ItemError {
 }
 
 /// The value of a parsed field, or None with its message recorded.
-pub(super) fn keep<T>(errors: &mut FieldErrors, key: &str, r: Result<T, String>) -> Option<T> {
+pub(crate) fn keep<T>(errors: &mut FieldErrors, key: &str, r: Result<T, String>) -> Option<T> {
     match r {
         Ok(v) => Some(v),
         Err(m) => {
@@ -49,15 +49,15 @@ pub(super) fn keep<T>(errors: &mut FieldErrors, key: &str, r: Result<T, String>)
     }
 }
 
-pub(super) fn fail(errors: &mut FieldErrors, field: &str, message: impl Into<String>) {
+pub(crate) fn fail(errors: &mut FieldErrors, field: &str, message: impl Into<String>) {
     errors.entry(field.into()).or_default().push(message.into());
 }
 
 // ---- field parsing, with Django's messages ----
 
-pub(super) const REQUIRED: &str = "This field is required.";
+pub(crate) const REQUIRED: &str = "This field is required.";
 
-pub(super) fn field<'a>(body: &'a Value, key: &str) -> Option<&'a Value> {
+pub(crate) fn field<'a>(body: &'a Value, key: &str) -> Option<&'a Value> {
     body.get(key).filter(|v| !v.is_null())
 }
 
@@ -71,7 +71,7 @@ fn stringify(v: &Value) -> String {
 }
 
 /// A text field: stripped, null/absent is blank.
-pub(super) fn text(body: &Value, key: &str, max: usize) -> Result<String, String> {
+pub(crate) fn text(body: &Value, key: &str, max: usize) -> Result<String, String> {
     let s = field(body, key).map(stringify).unwrap_or_default();
     let s = s.trim().to_owned();
     let n = s.chars().count();
@@ -131,7 +131,7 @@ fn choice<T>(
 }
 
 /// A checkbox: false when absent, "false"/"0" text and zero are false.
-fn checkbox(body: &Value, key: &str) -> bool {
+pub(crate) fn checkbox(body: &Value, key: &str) -> bool {
     match body.get(key) {
         None | Some(Value::Null) => false,
         Some(Value::Bool(b)) => *b,

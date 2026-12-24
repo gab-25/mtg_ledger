@@ -52,3 +52,9 @@ impl From<crate::Error> for ApiError {
         ApiError::Internal(e.to_string())
     }
 }
+
+impl From<rusqlite::Error> for ApiError {
+    fn from(e: rusqlite::Error) -> Self {
+        ApiError::Internal(e.to_string())
+    }
+}
