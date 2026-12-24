@@ -424,3 +424,84 @@ async fn owned_filter_returns_only_owned() {
         "Ragavan, Nimble Pilferer"
     );
 }
+
+/// An order of `state` paid `days_ago` days ago, selling `qty` copies of a fresh listing of `printing`'s item.
+fn sell(h: &Harness, n: i64, printing: &str, state: &str, days_ago: i64, qty: i64) {
+    let at = (chrono::Utc::now() - chrono::Duration::days(days_ago)).to_rfc3339();
+    h.db.with(|c| {
+        c.execute(
+            "INSERT INTO collection_item(printing_id, quantity, created_at, updated_at) VALUES (?1, 5, 't', 't')",
+            [printing],
+        )?;
+        let item = c.last_insert_rowid();
+        c.execute(
+            "INSERT INTO listing(item_id, market, quantity, status, updated_at) VALUES (?1, 'ct', 5, 'published', 't')",
+            [item],
+        )?;
+        let listing = c.last_insert_rowid();
+        c.execute(
+            "INSERT INTO \"order\"(market, market_order_id, code, state, paid_at, updated_at) VALUES ('ct', ?1, ?1, ?2, ?3, 't')",
+            rusqlite::params![n.to_string(), state, at],
+        )?;
+        let order = c.last_insert_rowid();
+        c.execute(
+            "INSERT INTO order_item(order_id, market_item_id, listing_id, name, quantity) VALUES (?1, ?1, ?2, 'x', ?3)",
+            rusqlite::params![order, listing, qty],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[tokio::test]
+async fn sold_30d_counts_recent_paid_orders() {
+    let h = harness().await;
+    sell(&h, 1, "mtg:dmu:107", "paid", 2, 2);
+    sell(&h, 2, "mtg:dmu:107", "sent", 10, 1);
+    sell(&h, 3, "mtg:dmu:107", "paid", 40, 4); // too old
+    let body = h.catalog("q=sheoldred").await;
+    assert_eq!(body["results"][0]["sold_30d"], 3);
+    assert_eq!(
+        h.catalog("q=counterspell").await["results"][0]["sold_30d"],
+        0
+    );
+}
+
+#[tokio::test]
+async fn canceled_orders_are_not_sold() {
+    let h = harness().await;
+    sell(&h, 1, "mtg:dmu:107", "canceled", 1, 3);
+    sell(&h, 2, "mtg:dmu:107", "closed", 1, 2);
+    sell(&h, 3, "mtg:dmu:107", "paid", 1, 1);
+    assert_eq!(h.catalog("q=sheoldred").await["results"][0]["sold_30d"], 1);
+}
+
+#[tokio::test]
+async fn sold_filter_and_ordering() {
+    let h = harness().await;
+    sell(&h, 1, "mtg:dmu:107", "paid", 1, 3);
+    sell(&h, 2, "mtg:mh2:138", "paid", 1, 1);
+    assert_eq!(
+        names(&h.catalog("sold_min=1&ordering=-sold").await),
+        ["Sheoldred, the Apocalypse", "Ragavan, Nimble Pilferer"]
+    );
+    assert_eq!(
+        names(&h.catalog("sold_min=1&ordering=sold").await),
+        ["Ragavan, Nimble Pilferer", "Sheoldred, the Apocalypse"]
+    );
+    assert_eq!(h.catalog("sold_min=2").await["count"], 1);
+    assert_eq!(h.catalog("sold_min=1&sold_max=2").await["count"], 1);
+    let all = h.catalog("").await["count"].as_i64().unwrap();
+    assert_eq!(
+        h.catalog("sold_max=0").await["count"].as_i64().unwrap(),
+        all - 2
+    );
+    assert_eq!(
+        h.catalog("sold_min=0").await["count"].as_i64().unwrap(),
+        all
+    );
+    assert_eq!(
+        names(&h.catalog("ordering=-sold").await)[0],
+        "Sheoldred, the Apocalypse"
+    );
+}

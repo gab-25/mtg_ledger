@@ -75,6 +75,7 @@ pub fn printing_rows(conn: &Connection, ids: &[String]) -> Result<Vec<Value>> {
         by_id.insert(id, row);
     }
     add_owned(conn, ids, &mut by_id)?;
+    add_sold(conn, ids, &mut by_id)?;
     Ok(ids.iter().filter_map(|id| by_id.remove(id)).collect())
 }
 
@@ -105,6 +106,33 @@ fn add_owned(conn: &Connection, ids: &[String], rows: &mut HashMap<String, Value
         let (id, location) = row?;
         if let Some(Value::Array(list)) = rows.get_mut(&id).map(|r| &mut r["owned_locations"]) {
             list.push(json!(location));
+        }
+    }
+    Ok(())
+}
+
+/// Fills `sold_30d`: the copies sold in the last `SOLD_DAYS` days (the page's printings only).
+fn add_sold(conn: &Connection, ids: &[String], rows: &mut HashMap<String, Value>) -> Result<()> {
+    let marks = vec!["?"; ids.len()].join(",");
+    let since = (chrono::Utc::now() - chrono::Duration::days(crate::search::SOLD_DAYS))
+        .format("%Y-%m-%d %H:%M:%S")
+        .to_string();
+    let mut stmt = conn.prepare(&format!(
+        "SELECT ci.printing_id, SUM(oi.quantity) FROM collection_item ci \
+           JOIN listing l ON l.item_id = ci.id JOIN order_item oi ON oi.listing_id = l.id \
+           JOIN \"order\" o ON o.id = oi.order_id \
+          WHERE ci.printing_id IN ({marks}) AND o.state NOT IN ('canceled', 'closed') \
+            AND datetime(COALESCE(o.paid_at, o.created_at)) >= ? \
+          GROUP BY ci.printing_id"
+    ))?;
+    let params = ids.iter().cloned().chain(std::iter::once(since));
+    let sold = stmt.query_map(rusqlite::params_from_iter(params), |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+    })?;
+    for row in sold {
+        let (id, qty) = row?;
+        if let Some(row) = rows.get_mut(&id) {
+            row["sold_30d"] = json!(qty);
         }
     }
     Ok(())

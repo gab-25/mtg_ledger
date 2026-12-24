@@ -319,7 +319,25 @@ fn in_list(column: &str, values: &[String]) -> (String, Vec<Value>) {
 const OWNED_QTY: &str =
     "(SELECT SUM(ci.quantity) FROM collection_item ci WHERE ci.printing_id = p.id HAVING SUM(ci.quantity) > 0)";
 
-/// Filters of `CatalogFilter` (nothing has been sold yet: plan 4 fills `sold` in).
+/// Days the `sold` column looks back.
+pub const SOLD_DAYS: i64 = 30;
+
+/// The copies of the printing `p` sold in the last `SOLD_DAYS` days (order item, listing, item, printing; canceled
+/// and closed orders left out, the payment date or else the creation date counts), 0 when none. Only embedded
+/// where `sold` is filtered or ordered on; the page's values come from `api::catalog`.
+pub fn sold_30d_sql() -> String {
+    let since =
+        (chrono::Utc::now() - chrono::Duration::days(SOLD_DAYS)).format("%Y-%m-%d %H:%M:%S");
+    format!(
+        "(SELECT COALESCE(SUM(oi.quantity), 0) FROM collection_item ci \
+           JOIN listing l ON l.item_id = ci.id JOIN order_item oi ON oi.listing_id = l.id \
+           JOIN \"order\" o ON o.id = oi.order_id \
+          WHERE ci.printing_id = p.id AND o.state NOT IN ('canceled', 'closed') \
+            AND datetime(COALESCE(o.paid_at, o.created_at)) >= '{since}')"
+    )
+}
+
+/// Filters of `CatalogFilter`.
 fn filter_clauses(filter: &CatalogFilter) -> Where {
     let mut w = Where::default();
     let year = "CAST(substr(e.released_at, 1, 4) AS INTEGER)";
@@ -360,9 +378,11 @@ fn filter_clauses(filter: &CatalogFilter) -> Where {
     if let Some(high) = filter.year.1 {
         w.add(format!("{year} <= ?"), [Value::Integer(high.into())]);
     }
-    // sold_30d is 0 for every printing
-    if filter.sold.0.is_some_and(|low| low > 0) || filter.sold.1.is_some_and(|high| high < 0) {
-        w.add("0", []);
+    if let Some(low) = filter.sold.0 {
+        w.add(format!("{} >= ?", sold_30d_sql()), [Value::Integer(low)]);
+    }
+    if let Some(high) = filter.sold.1 {
+        w.add(format!("{} <= ?", sold_30d_sql()), [Value::Integer(high)]);
     }
     w
 }
@@ -386,7 +406,11 @@ fn ordering_sql(ordering: &str) -> String {
             "{OWNED_QTY} {} NULLS LAST, p.id",
             if descending { "DESC" } else { "ASC" }
         ),
-        _ => "p.id".to_owned(), // sold is 0 for every printing: a tie
+        _ => format!(
+            "{} {}, p.id",
+            sold_30d_sql(),
+            if descending { "DESC" } else { "ASC" }
+        ),
     }
 }
 

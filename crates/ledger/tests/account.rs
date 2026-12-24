@@ -328,3 +328,43 @@ async fn me_markets_reflect_connections() {
             .unwrap()
     );
 }
+
+fn order(h: &Harness, n: i64, state: &str, extra: &str) -> i64 {
+    h.db.with(|c| {
+        c.execute(
+            "INSERT INTO \"order\"(market, market_order_id, code, state, paid_at, updated_at) \
+             VALUES ('ct', ?1, ?2, ?3, '2026-12-20T10:00:00+00:00', 't')",
+            rusqlite::params![n.to_string(), format!("o{n}"), state],
+        )?;
+        let id = c.last_insert_rowid();
+        if !extra.is_empty() {
+            c.execute(&format!("UPDATE \"order\" SET {extra} WHERE id = ?1"), [id])?;
+        }
+        c.execute(
+            "INSERT INTO order_item(order_id, market_item_id, name) VALUES (?1, 'x', 'Bolt')",
+            [id],
+        )?;
+        Ok(id)
+    })
+    .unwrap()
+}
+
+#[tokio::test]
+async fn me_counts_orders_and_shipments() {
+    let h = harness().await;
+    order(&h, 1, "paid", ""); // to pack, to ship
+    order(&h, 2, "paid", "packed_at = 't'"); // packed: still to ship
+    order(&h, 3, "canceled", ""); // neither
+    let late = order(
+        &h,
+        4,
+        "sent",
+        "sent_at = '2020-01-01T00:00:00+00:00', tracking_code = 'T'",
+    );
+    h.db.with(|c| ledger::orders::shipments::record_shipment(c, late))
+        .unwrap();
+    let counts = me(&h).await["counts"].clone();
+    assert_eq!(counts["orders_to_ship"], 2);
+    assert_eq!(counts["orders_to_pack"], 1);
+    assert_eq!(counts["shipment_problems"], 1);
+}
