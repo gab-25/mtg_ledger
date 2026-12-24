@@ -207,3 +207,18 @@ async fn agent_sends_requests_and_returns_values() {
     assert_eq!(v, json!({"cmd": "x"}));
     assert_eq!(d.requests(), [json!({"cmd": "x"})]);
 }
+
+fn assert_send<T: Send>(_: T) {}
+
+/// The job runs the session inside `tokio::spawn`: its futures must be `Send` (block_on tests would not notice).
+#[tokio::test(start_paused = true)]
+async fn session_futures_are_send() {
+    let (_d, a) = fake(FakeOptions::default());
+    assert_send(open_session(a.clone(), MarketCode::Cm));
+    let s = open_session(a, MarketCode::Cm).await.unwrap();
+    assert_send(s.refresh());
+    assert_send(s.agent());
+    let mut agent = s.with_recovery().await.unwrap();
+    assert_send(agent.call(json!({})));
+    assert_send(s.release(None));
+}

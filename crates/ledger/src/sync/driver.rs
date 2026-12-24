@@ -30,8 +30,10 @@ pub trait MarketDriver: Send + Sync {
     /// Opens a window of the market on the URL without taking the user's focus.
     async fn create(&self, market: MarketCode, url: &str) -> Result<TabId>;
     /// Loads the URL in the window (a real page load: Cloudflare's check runs and, unless it needs a human, passes).
+    /// Navigating a window that is gone must be `Ok(())`: the session then finds it missing and reports
+    /// `closed_message`.
     async fn navigate(&self, tab: TabId, url: &str) -> Result<()>;
-    /// The window now, or `None` when it is gone.
+    /// The window now; `Ok(None)` when it is gone or unreachable (like `is_challenge`), never an error for that.
     async fn get(&self, tab: TabId) -> Result<Option<TabState>>;
     /// Brings the window to the front.
     async fn focus(&self, tab: TabId) -> Result<()>;

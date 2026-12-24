@@ -5,7 +5,6 @@
 //!
 //! Port of `markets/session.ts`, `markets/cloudflare.ts` and the agent connection of `markets/tab.ts`.
 
-use std::cell::Cell;
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
@@ -80,19 +79,20 @@ fn needs_user(error: &str) -> bool {
     e.contains("not logged in") || e.contains("confirm you're human")
 }
 
-/// Polls until `done()` or the timeout; returns whether it got done.
-async fn wait_for<F, Fut>(timeout_ms: u64, mut done: F) -> Result<bool>
+/// Polls until `done()` says so or the timeout; returns whether it got done and the last probe it saw.
+async fn wait_for<T, F, Fut>(timeout_ms: u64, mut done: F) -> Result<(bool, T)>
 where
     F: FnMut() -> Fut,
-    Fut: Future<Output = Result<bool>>,
+    Fut: Future<Output = Result<(bool, T)>>,
 {
     let mut waited = 0;
     loop {
-        if done().await? {
-            return Ok(true);
+        let (finished, probe) = done().await?;
+        if finished {
+            return Ok((true, probe));
         }
         if waited >= timeout_ms {
-            return Ok(false);
+            return Ok((false, probe));
         }
         sleep(Duration::from_millis(POLL_MS)).await;
         waited += POLL_MS;
@@ -106,27 +106,25 @@ async fn ready(driver: &dyn MarketDriver, site: &MarketSite, tab: TabId) -> Resu
         let _ = driver.focus(tab).await;
         Err(Error::Source(message))
     }
-    let gone = Cell::new(false);
-    let loaded = wait_for(LOAD_TIMEOUT_MS, || async {
+    let (loaded, gone) = wait_for(LOAD_TIMEOUT_MS, || async {
         let now = driver.get(tab).await?;
-        gone.set(now.is_none());
-        Ok(gone.get() || now.is_some_and(|s| !s.loading))
+        let gone = now.is_none();
+        Ok((gone || now.is_some_and(|s| !s.loading), gone))
     })
     .await?;
-    if gone.get() {
+    if gone {
         return Err(Error::Source(closed_message(site)));
     }
     if !loaded {
         return stop(driver, tab, not_loaded_message(site)).await;
     }
-    let probe = Cell::new(None);
-    let passed = wait_for(CHALLENGE_TIMEOUT_MS, || async {
-        probe.set(driver.is_challenge(tab).await?);
-        Ok(probe.get() == Some(false))
+    let (passed, probe) = wait_for(CHALLENGE_TIMEOUT_MS, || async {
+        let probe = driver.is_challenge(tab).await?;
+        Ok((probe == Some(false), probe))
     })
     .await?;
     if !passed {
-        let message = if probe.get().is_none() {
+        let message = if probe.is_none() {
             not_loaded_message(site)
         } else {
             challenge_message(site)
