@@ -4,9 +4,10 @@
 use std::collections::HashMap;
 use std::io::Write;
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 
-use super::items::{put_copies, Copies, ItemError, MAX_QUANTITY};
+use super::items::MAX_QUANTITY;
+use super::timestamp;
 use crate::domain::{Condition, Language};
 use crate::money;
 use crate::text::number_key;
@@ -42,7 +43,7 @@ impl From<rusqlite::Error> for CsvError {
 pub struct ImportResult {
     /// Rows that started a new stack.
     pub imported: i64,
-    /// Rows added to a stack the collection (or an earlier row) already had.
+    /// Rows that replaced a stack the collection (or an earlier row) already had.
     pub merged: i64,
     /// "Line 3: MH2 #999" / "Line 4: DMU Mystery Box"
     pub unmatched: Vec<String>,
@@ -185,7 +186,60 @@ fn find_printing(
     Ok(found.map(|m| (m.0.clone(), m.1.clone())))
 }
 
-/// Adds the rows of the CSV to the collection, as `POST /api/collection/` would row by row. All or nothing: a
+/// Writes one row as `import_csv` of CardLedger does: a new stack, or (the oldest) identical stack REPLACED:
+/// its quantity is the row's, and its cost and location too when the row has them (blank keeps them), so
+/// importing an exported file again changes nothing. Returns whether a stack was created.
+#[allow(clippy::too_many_arguments)]
+fn put_row(
+    tx: &Connection,
+    printing_id: &str,
+    condition: Condition,
+    language: Language,
+    foil: bool,
+    quantity: i64,
+    cost: Option<i64>,
+    location: &str,
+) -> rusqlite::Result<bool> {
+    let stack: Option<i64> = tx
+        .query_row(
+            "SELECT id FROM collection_item WHERE printing_id = ?1 AND condition = ?2 AND language = ?3 \
+             AND foil = ?4 ORDER BY id LIMIT 1",
+            params![printing_id, condition.code(), language.code(), foil],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let now = timestamp();
+    match stack {
+        None => {
+            tx.execute(
+                "INSERT INTO collection_item(printing_id, condition, language, foil, quantity, cost_cents, \
+                 location, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
+                params![
+                    printing_id,
+                    condition.code(),
+                    language.code(),
+                    foil,
+                    quantity,
+                    cost,
+                    location,
+                    now
+                ],
+            )?;
+            Ok(true)
+        }
+        Some(id) => {
+            tx.execute(
+                "UPDATE collection_item SET quantity = ?2, updated_at = ?3, \
+                 location = CASE WHEN ?4 != '' THEN ?4 ELSE location END, \
+                 cost_cents = COALESCE(?5, cost_cents) WHERE id = ?1",
+                params![id, quantity, now, location, cost],
+            )?;
+            Ok(false)
+        }
+    }
+}
+
+/// Puts the rows of the CSV in the collection (a row that matches a stack replaces it). All or nothing: a
 /// row that cannot be read (quantity, cost, condition, language, location) fails the file and writes nothing;
 /// a row with no catalog printing is only reported.
 pub fn import(conn: &mut Connection, bytes: &[u8]) -> Result<ImportResult, CsvError> {
@@ -273,27 +327,19 @@ pub fn import(conn: &mut Connection, bytes: &[u8]) -> Result<ImportResult, CsvEr
         if kind == "sealed" {
             (condition, foil) = (Condition::NearMint, false);
         }
-        let put = put_copies(
+        if put_row(
             &tx,
-            &Copies {
-                printing_id: &printing_id,
-                condition,
-                language,
-                foil,
-                quantity,
-                cost,
-                location,
-                lot: None,
-            },
-        );
-        match put {
-            Ok((_, false)) => result.imported += 1,
-            Ok((_, true)) => result.merged += 1,
-            Err(ItemError::Invalid(_)) => {
-                return Err(invalid(format!("Line {line}: quantity is too large")))
-            }
-            Err(ItemError::NotFound) => unreachable!("put_copies never looks an item up by id"),
-            Err(ItemError::Db(e)) => return Err(CsvError::Db(e)),
+            &printing_id,
+            condition,
+            language,
+            foil,
+            quantity,
+            cost,
+            location,
+        )? {
+            result.imported += 1;
+        } else {
+            result.merged += 1;
         }
     }
     tx.commit()?;

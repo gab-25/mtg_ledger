@@ -420,17 +420,17 @@ async fn too_long_location_is_a_row_error() {
 }
 
 #[tokio::test]
-async fn rows_merge_into_the_stack_like_add_does() {
+async fn rows_replace_the_matching_stack_as_django_does() {
     let h = harness().await;
     h.add(
         RAGAVAN,
         json!({"quantity": 2, "cost": "3.00", "location": "A"}),
     )
     .await;
-    // a second row for the same stack in the same file merges too; blank cost and location keep the stack's
+    // blank cost and location keep the stack's; the quantity is the row's; a later row replaces an earlier one
     let (_, body) = upload(
         &h,
-        "name,set,number,quantity\nRagavan,MH2,138,3\nRagavan,MH2,138,1\n",
+        "name,set,number,quantity\nRagavan,MH2,138,3\nRagavan,MH2,138,5\n",
     )
     .await;
     assert_eq!(first_message(&body), "Imported: 0 new, 2 updated.");
@@ -438,25 +438,42 @@ async fn rows_merge_into_the_stack_like_add_does() {
     assert_eq!(rows.len(), 1);
     assert_eq!(
         (rows[0].4, rows[0].5, rows[0].6.as_str()),
-        (6, Some(300), "A")
+        (5, Some(300), "A")
     );
-    // a given cost and location replace the stack's
     upload(&h, "name,set,number,cost,location\nRagavan,MH2,138,4.5,B\n").await;
     let rows = owned(&h);
     assert_eq!(
         (rows[0].4, rows[0].5, rows[0].6.as_str()),
-        (7, Some(450), "B")
+        (1, Some(450), "B")
     );
 }
 
 #[tokio::test]
-async fn merging_past_the_largest_quantity_is_a_row_error() {
+async fn export_then_import_is_idempotent() {
     let h = harness().await;
-    h.add(RAGAVAN, json!({"quantity": 2_147_483_647_i64})).await;
-    let (status, body) = upload(&h, "name,set,number,quantity\nRagavan,MH2,138,1\n").await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert!(body["file"][0].as_str().unwrap().starts_with("Line 2: "));
-    assert_eq!(owned(&h)[0].4, 2_147_483_647);
+    h.add(RAGAVAN, json!({"quantity": 2})).await;
+    h.add(
+        "mtg:2xm:107",
+        json!({"foil": true, "quantity": 4, "cost": "1.50", "location": "Box 1"}),
+    )
+    .await;
+    let res = h
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/collection/export/")
+                .header(header::COOKIE, &h.cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    let before = owned(&h);
+    let (status, body) = upload_to(&h, "/api/collection/import/", Some(&bytes)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(first_message(&body), "Imported: 0 new, 2 updated.");
+    assert_eq!(owned(&h), before);
 }
 
 #[tokio::test]
