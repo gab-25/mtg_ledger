@@ -7,15 +7,26 @@ use axum::Json;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
+use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
+
 use super::game::GameParam;
 use super::{ApiError, AppState};
 use crate::search::{self, CatalogFilter};
 use crate::Result;
 
+/// Everything but unreserved characters (and `:`, which ids use) is escaped in a path segment.
+const PATH_SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'.')
+    .remove(b'_')
+    .remove(b'~')
+    .remove(b':');
+
 fn image(id: &str, stored: &str, size: &str) -> String {
     if stored.is_empty() {
         String::new()
     } else {
+        let id = utf8_percent_encode(id, PATH_SEGMENT);
         format!("/api/images/{id}/{size}")
     }
 }
@@ -132,4 +143,17 @@ pub async fn categories(
     .await
     .map_err(|e| ApiError::Internal(e.to_string()))??;
     Ok(Json(rows))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::image;
+
+    #[test]
+    fn image_url_escapes_the_id_segment() {
+        assert_eq!(
+            image("mtg:star:12#★/?%", "x", "normal"),
+            "/api/images/mtg:star:12%23%E2%98%85%2F%3F%25/normal"
+        );
+    }
 }

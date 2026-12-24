@@ -11,7 +11,7 @@ vi.mock("../api/account");
 vi.mock("../api/catalog");
 vi.mock("../api/catalogUpdate", async (orig) => ({ ...(await orig<typeof update>()), getCatalogUpdate: vi.fn(), startCatalogUpdate: vi.fn() }));
 
-const MB = 1024 * 1024;
+const MB = 1_000_000;
 const job = (over: Partial<JobStatus> = {}): JobStatus => ({
   state: "idle", phase: null, done: 0, total: null, started_at: null, finished_at: null, report: [], error: null, last_updated_at: null, ...over,
 });

@@ -16,14 +16,19 @@ pub async fn image(
         "large" => "image_large_url",
         _ => return Err(ApiError::NotFound),
     };
-    let url: Option<String> = state.db.with(|c| {
-        Ok(c.query_row(
-            &format!("SELECT {column} FROM printing WHERE id = ?1"),
-            [&id],
-            |r| r.get(0),
-        )
-        .optional()?)
-    })?;
+    let db = state.db.clone();
+    let url: Option<String> = tokio::task::spawn_blocking(move || {
+        db.with(|c| {
+            Ok(c.query_row(
+                &format!("SELECT {column} FROM printing WHERE id = ?1"),
+                [&id],
+                |r| r.get(0),
+            )
+            .optional()?)
+        })
+    })
+    .await
+    .map_err(|e| ApiError::Internal(e.to_string()))??;
     let url = url.filter(|u| !u.is_empty()).ok_or(ApiError::NotFound)?;
     let (bytes, content_type) = state.images.get(&url).await?.ok_or(ApiError::NotFound)?;
     Ok((

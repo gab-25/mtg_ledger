@@ -17,10 +17,13 @@ pub struct StatusBody {
     last_updated_at: Option<String>,
 }
 
-fn status_body(state: &AppState) -> Result<StatusBody, ApiError> {
-    let last_updated_at = state
-        .db
-        .with(|c| Ok(c.query_row("SELECT imported_at FROM catalog_state", [], |r| r.get(0))?))?;
+async fn status_body(state: &AppState) -> Result<StatusBody, ApiError> {
+    let db = state.db.clone();
+    let last_updated_at = tokio::task::spawn_blocking(move || {
+        db.with(|c| Ok(c.query_row("SELECT imported_at FROM catalog_state", [], |r| r.get(0))?))
+    })
+    .await
+    .map_err(|e| ApiError::Internal(e.to_string()))??;
     Ok(StatusBody {
         job: state.catalog_job.status(),
         last_updated_at,
@@ -28,13 +31,13 @@ fn status_body(state: &AppState) -> Result<StatusBody, ApiError> {
 }
 
 pub async fn status(State(state): State<AppState>) -> Result<Json<StatusBody>, ApiError> {
-    Ok(Json(status_body(&state)?))
+    Ok(Json(status_body(&state).await?))
 }
 
 /// 202 with the job status, or 409 `busy` carrying the running job's status so the UI can join it.
 pub async fn start(State(state): State<AppState>) -> Result<Response, ApiError> {
     let started = state.catalog_job.start();
-    let body = status_body(&state)?;
+    let body = status_body(&state).await?;
     Ok(match started {
         Ok(()) => (StatusCode::ACCEPTED, Json(body)).into_response(),
         Err(_) => (

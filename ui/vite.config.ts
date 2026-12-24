@@ -4,10 +4,11 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
 import { defineConfig, loadEnv } from "vite";
+import { PROXY_PATTERN } from "./proxy";
 import pkg from "./package.json" with { type: "json" };
 
 // The build is served by the app's own server (same origin as /api/). In development Vite serves every page and
-// forwards /api/ and /launch/ to the app's local server.
+// forwards /api and /launch to the app's local server.
 export default defineConfig(({ mode }) => {
   const env = { ...loadEnv(mode, process.cwd(), ""), ...process.env };
   return {
@@ -20,7 +21,7 @@ export default defineConfig(({ mode }) => {
       port: Number(env.VITE_PORT || 5173),
       strictPort: true,
       // The app's local server; every other URL is a page of this app.
-      proxy: { "^/(api|launch)(/|$)": { target: "http://127.0.0.1:8765" } },
+      proxy: { [PROXY_PATTERN]: { target: "http://127.0.0.1:8765" } },
     },
     test: {
       environment: "jsdom",

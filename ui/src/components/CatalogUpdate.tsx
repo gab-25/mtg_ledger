@@ -5,7 +5,7 @@ import { getCatalogUpdate, startCatalogUpdate, type JobStatus } from "../api/cat
 import { dateLong } from "../format";
 import { useNotify, type Msg } from "../notifications";
 
-const MB = 1024 * 1024;
+const MB = 1_000_000;
 const mb = (bytes: number) => Math.round(bytes / MB);
 
 /** What the button says while the job runs. */

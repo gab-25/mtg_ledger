@@ -23,9 +23,12 @@ pub async fn csrf(headers: HeaderMap) -> Response {
 
 /// `GET /api/me/`: the single local user; later plans fill the counters.
 pub async fn me(_: GameParam, State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
-    let imported_at: Option<String> = state
-        .db
-        .with(|c| Ok(c.query_row("SELECT imported_at FROM catalog_state", [], |r| r.get(0))?))?;
+    let db = state.db.clone();
+    let imported_at: Option<String> = tokio::task::spawn_blocking(move || {
+        db.with(|c| Ok(c.query_row("SELECT imported_at FROM catalog_state", [], |r| r.get(0))?))
+    })
+    .await
+    .map_err(|e| ApiError::Internal(e.to_string()))??;
     let joined = imported_at.unwrap_or_else(|| Utc::now().to_rfc3339());
     let market = |code: &str, name: &str| json!({"code": code, "name": name, "connected": true, "status": "never", "last_sync": null, "handle": ""});
     Ok(Json(json!({

@@ -1868,6 +1868,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "http-body-util",
+ "percent-encoding",
  "rand 0.9.5",
  "reqwest",
  "rusqlite",

@@ -221,6 +221,29 @@ async fn ids_with_non_ascii_characters_are_decoded() {
 }
 
 #[tokio::test]
+async fn ids_with_hash_and_star_round_trip_through_the_url_the_api_builds() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_bytes(JPEG)
+                .insert_header("content-type", "image/jpeg"),
+        )
+        .mount(&server)
+        .await;
+    let h = harness().await;
+    h.db.with(|c| {
+        common::expansion(c, "star", "Star Set", None);
+        common::printing(c, "star", "12#★", "Starred", "card", "");
+        Ok(())
+    })
+    .unwrap();
+    h.set_url("mtg:star:12#★", &format!("{}/s.jpg", server.uri()));
+    let (status, _, body) = h.get("/api/images/mtg:star:12%23%E2%98%85/normal").await;
+    assert_eq!((status, body.as_slice()), (StatusCode::OK, JPEG));
+}
+
+#[tokio::test]
 async fn images_need_the_session() {
     let h = harness().await;
     let res = h
