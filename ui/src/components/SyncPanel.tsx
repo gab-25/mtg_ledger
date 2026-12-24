@@ -39,8 +39,8 @@ export function readLines(run: RunSummary): string[] {
   ].filter((l): l is string => l !== null);
 }
 
-function Summary({ run }: { run: RunSummary }) {
-  const problems = [run.error, run.reportError ? `Report not delivered: ${run.reportError}` : null].filter((l): l is string => Boolean(l));
+function Summary({ run, hideError = false }: { run: RunSummary; hideError?: boolean }) {
+  const problems = [hideError ? null : run.error, run.reportError ? `Report not delivered: ${run.reportError}` : null].filter((l): l is string => Boolean(l));
   return (
     <div className="flex flex-col gap-2" data-slot="sync-summary">
       <div className="flex flex-wrap items-center gap-2 text-[13px]">
@@ -78,8 +78,13 @@ function Body({ status }: { status: SyncStatus }) {
     );
   }
   if (status.state === "failed") {
-    const text = status.error ?? `The ${marketName(status.market)} sync failed.`;
-    return <Alert variant="error">{status.needs_user ? `${text} ${needsUserText(status.market)}` : text}</Alert>;
+    const text = status.error ?? status.summary?.error ?? `The ${marketName(status.market)} sync failed.`;
+    return (
+      <div className="flex flex-col gap-3">
+        <Alert variant="error">{status.needs_user ? `${text} ${needsUserText(status.market)}` : text}</Alert>
+        {status.summary && <Summary run={status.summary} hideError />}
+      </div>
+    );
   }
   if (status.summary) return <Summary run={status.summary} />;
   return <p className="m-0 text-[13px] text-muted-foreground">No sync yet since the app started.</p>;

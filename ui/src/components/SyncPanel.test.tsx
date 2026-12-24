@@ -53,9 +53,32 @@ describe("SyncPanel", () => {
     const real = await vi.importActual<typeof api>("../api/syncRun");
     const client = await import("../api/client");
     const spy = vi.spyOn(client, "request");
-    spy.mockRejectedValueOnce(new ApiError("busy", 409, "busy")).mockResolvedValueOnce(runs({ state: "running" }));
-    await expect(real.startSyncRun("cm")).resolves.toMatchObject({ cm: { state: "running" } });
-    spy.mockRestore();
+    try {
+      spy.mockRejectedValueOnce(new ApiError("busy", 409, "busy")).mockResolvedValueOnce(runs({ state: "running" }));
+      await expect(real.startSyncRun("cm")).resolves.toMatchObject({ cm: { state: "running" } });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("a failed run shows its error and its summary", async () => {
+    vi.mocked(api.getSyncRuns).mockResolvedValue(runs({}, {
+      state: "failed", error: "CardTrader rejected the upload.",
+      summary: summary({ ok: false, error: "CardTrader rejected the upload." }),
+    }));
+    renderWithRouter(<SyncPanel market="ct" />);
+    expect(await screen.findByText("Last sync failed")).toBeInTheDocument();
+    expect(screen.getAllByText("CardTrader rejected the upload.")).toHaveLength(1);
+    expect(screen.getByText("Listing 77: Price too low")).toBeInTheDocument();
+    expect(screen.getByText("Market prices: 30 read, 28 saved, 6 repriced, 2 not found (see Listings)")).toBeInTheDocument();
+  });
+
+  it("a report error alone is shown with its prefix", async () => {
+    vi.mocked(api.getSyncRuns).mockResolvedValue(runs({}, {
+      state: "failed", error: null, summary: summary({ ok: false, reportError: "Ledger unreachable", failures: [] }),
+    }));
+    renderWithRouter(<SyncPanel market="ct" />);
+    expect(await screen.findByText("Report not delivered: Ledger unreachable")).toBeInTheDocument();
   });
 
   it("asks to log in when the market window needs the user", async () => {
