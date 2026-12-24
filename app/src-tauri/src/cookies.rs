@@ -85,6 +85,32 @@ pub fn session_cookies(cookies: &[Cookie<'_>]) -> Vec<SavedCookie> {
     out
 }
 
+/// The host-only `www` copies to delete from the jar: a restored session cookie (see `to_cookie`) that the server has
+/// since replaced with a domain-wide cookie of the same name and path. Left in place both would be sent, the stale one
+/// possibly first, and the site would keep reading the old value.
+pub fn stale_host_copies(cookies: &[Cookie<'_>]) -> Vec<Cookie<'static>> {
+    let session: Vec<&Cookie<'_>> = cookies
+        .iter()
+        .filter(|c| {
+            matches!(c.expires(), None | Some(Expiration::Session)) && c.max_age().is_none()
+        })
+        .collect();
+    let apex = |c: &Cookie<'_>| {
+        c.domain()
+            .is_some_and(|d| d.trim_start_matches('.') == "cardmarket.com")
+    };
+    session
+        .iter()
+        .filter(|c| c.domain() == Some("www.cardmarket.com"))
+        .filter(|c| {
+            session
+                .iter()
+                .any(|o| apex(o) && o.name() == c.name() && o.path() == c.path())
+        })
+        .map(|c| (*c).clone().into_owned())
+        .collect()
+}
+
 /// Whether the saved cookies should be put into the webview: not when it already holds a Cardmarket session (a
 /// login made in this jar is newer than the file, which stays stale until the next save).
 pub fn should_restore(jar_session: &[SavedCookie]) -> bool {
@@ -183,6 +209,45 @@ mod tests {
                 .build()
         }];
         assert_eq!(session_cookies(&jar).len(), 2);
+    }
+
+    #[test]
+    fn stale_host_copies_are_the_www_ones_shadowed_by_a_domain_wide_cookie() {
+        let mk = |name: &str, domain: &str, path: &str| {
+            Cookie::build((name.to_string(), "v"))
+                .domain(domain.to_string())
+                .path(path.to_string())
+                .build()
+        };
+        let names = |jar: &[Cookie<'_>]| -> Vec<String> {
+            stale_host_copies(jar)
+                .iter()
+                .map(|c| format!("{}@{}", c.name(), c.path().unwrap()))
+                .collect()
+        };
+        // Domain-wide and host-only with the same name and path: delete the host-only one.
+        let jar = [
+            mk("PHPSESSID", "www.cardmarket.com", "/"),
+            mk("PHPSESSID", ".cardmarket.com", "/"),
+        ];
+        assert_eq!(names(&jar), ["PHPSESSID@/"]);
+        assert_eq!(
+            stale_host_copies(&jar)[0].domain(),
+            Some("www.cardmarket.com")
+        );
+        // Different path or name: keep.
+        let jar = [
+            mk("PHPSESSID", "www.cardmarket.com", "/x"),
+            mk("PHPSESSID", ".cardmarket.com", "/"),
+        ];
+        assert!(names(&jar).is_empty());
+        let jar = [
+            mk("a", "www.cardmarket.com", "/"),
+            mk("b", ".cardmarket.com", "/"),
+        ];
+        assert!(names(&jar).is_empty());
+        // Only the host-only copy: keep.
+        assert!(names(&[mk("PHPSESSID", "www.cardmarket.com", "/")]).is_empty());
     }
 
     #[test]
