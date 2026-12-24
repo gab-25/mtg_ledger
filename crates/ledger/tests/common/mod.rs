@@ -2,6 +2,7 @@
 //! A small Magic catalog for the search tests: the CardLedger test catalog plus the cases of the review focus.
 
 pub mod http;
+pub mod sync_plan;
 
 use ledger::text::{number_key, search_text};
 use ledger::Db;

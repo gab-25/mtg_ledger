@@ -182,7 +182,7 @@ pub struct PricesResult {
     pub unresolved: i64,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ChangeResult {
     pub listing_id: i64,
     pub ok: bool,

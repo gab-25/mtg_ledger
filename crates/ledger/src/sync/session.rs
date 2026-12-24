@@ -9,6 +9,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
+use async_trait::async_trait;
 use serde_json::Value;
 use tokio::time::sleep;
 
@@ -229,5 +230,26 @@ impl RecoveringAgent {
             }
             other => other,
         }
+    }
+}
+
+/// What the adapters and the prices phase need of an agent: send a request, get its `value` (an agent's error is an
+/// `Err` with its exact text). `RecoveringAgent` is the production one; tests use `fake::FakeAgent`.
+#[async_trait]
+pub trait AgentCall: Send {
+    async fn call(&mut self, req: Value) -> Result<Value>;
+}
+
+#[async_trait]
+impl AgentCall for Agent {
+    async fn call(&mut self, req: Value) -> Result<Value> {
+        Agent::call(self, req).await
+    }
+}
+
+#[async_trait]
+impl AgentCall for RecoveringAgent {
+    async fn call(&mut self, req: Value) -> Result<Value> {
+        RecoveringAgent::call(self, req).await
     }
 }

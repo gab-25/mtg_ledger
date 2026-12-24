@@ -2,13 +2,16 @@
 //!
 //! Rules of `services.connection`, `mark_synced`, `market_states` and `_log` of CardLedger.
 
+pub mod cardtrader;
 pub mod conflicts;
 pub mod driver;
 #[cfg(any(test, feature = "fake-driver"))]
 pub mod fake;
 pub mod links;
+pub mod matching;
 pub mod plan;
 pub mod prices;
+pub mod prices_phase;
 pub mod report;
 pub mod session;
 pub mod types;
