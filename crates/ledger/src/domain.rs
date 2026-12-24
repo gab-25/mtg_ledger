@@ -93,6 +93,14 @@ impl OrderState {
     pub const SHIPPED_STATES: &'static [OrderState] =
         &[OrderState::Sent, OrderState::Arrived, OrderState::Done];
     pub const DELIVERED_STATES: &'static [OrderState] = &[OrderState::Arrived, OrderState::Done];
+    /// Nothing left to do in the shop: shipped, merged into a CT Zero order, or canceled (the stage `shipped`).
+    pub const DONE_STATES: &'static [OrderState] = &[
+        OrderState::Sent,
+        OrderState::Arrived,
+        OrderState::Done,
+        OrderState::Closed,
+        OrderState::Canceled,
+    ];
     /// Orders still to be shipped: the only ones with a deadline or that can be packed.
     pub const OPEN_STATES: &'static [OrderState] = &[OrderState::Paid, OrderState::HubPending];
 
@@ -152,6 +160,7 @@ mod tests {
         assert_eq!(OrderState::Closed.label(), "Merged (CT Zero)");
         assert!(OrderState::Done.is_shipped() && OrderState::Done.is_delivered());
         assert!(OrderState::Sent.is_shipped() && !OrderState::Sent.is_delivered());
+        assert_eq!(OrderState::DONE_STATES.len(), 5);
         assert!(OrderState::HubPending.is_open() && !OrderState::Sent.is_open());
         assert_eq!(OrderState::ALL.len(), 9);
     }

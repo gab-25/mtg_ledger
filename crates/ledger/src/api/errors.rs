@@ -14,6 +14,8 @@ pub enum ApiError {
     OnSale,
     /// 409; the body carries the detail string (handlers that also report the job status build their own body).
     Busy(String),
+    /// 409 `blocked`: the action is not possible right now.
+    Blocked(String),
     /// 400 with one list of messages per field.
     Invalid(HashMap<String, Vec<String>>),
     NotAuthenticated,
@@ -31,6 +33,7 @@ impl IntoResponse for ApiError {
                 "on_sale",
             ),
             ApiError::Busy(msg) => detail(StatusCode::CONFLICT, &msg, "busy"),
+            ApiError::Blocked(msg) => detail(StatusCode::CONFLICT, &msg, "blocked"),
             ApiError::Invalid(fields) => (StatusCode::BAD_REQUEST, Json(fields)).into_response(),
             ApiError::NotAuthenticated => detail(
                 StatusCode::FORBIDDEN,

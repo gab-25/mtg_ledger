@@ -10,6 +10,7 @@ pub mod game;
 pub mod games;
 pub mod images;
 pub mod locations;
+pub mod orders;
 pub mod repricing;
 pub mod sale;
 pub mod saved_views;
@@ -95,6 +96,14 @@ pub fn router(state: AppState) -> Router {
             "/listings/{item_id}/",
             get(sale::item).put(sale::save).delete(sale::delete),
         )
+        .route("/orders/", get(orders::list))
+        .route("/orders/pick-list/", get(orders::pick_list))
+        .route("/orders/slips/", get(orders::slips))
+        .route("/orders/{id}/", get(orders::order))
+        .route("/orders/{id}/items/{item_id}/", patch(orders::order_item))
+        .route("/orders/{id}/pack/", post(orders::pack))
+        .route("/orders/{id}/unpack/", post(orders::unpack))
+        .route("/orders/{id}/issue/", post(orders::issue))
         .route("/sync/", get(sync::page))
         .route("/sync/run/", get(sync_run::status).post(sync_run::start))
         .route("/sync/conflicts/{id}/resolve/", post(sync::resolve))

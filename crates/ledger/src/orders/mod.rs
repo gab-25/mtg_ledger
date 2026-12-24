@@ -1,6 +1,7 @@
 //! Sale orders read from the markets: saving them with their lines, the commissions, the stock they take out of the
 //! collection and the shipments they create (`services.save_order`, `extension._save_order`/`_save_fees`/`fees_wanted`).
 
+pub mod query;
 pub mod shipments;
 pub mod stock;
 
