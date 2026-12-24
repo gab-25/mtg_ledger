@@ -179,6 +179,19 @@ describe("PurchasesPage", () => {
     confirm.mockRestore();
   });
 
+  it("uploads a file and links the attachment to its /media/purchases URL", async () => {
+    const url = "/media/purchases/3f9a1c2e7b.pdf";
+    vi.mocked(api.getPurchase).mockResolvedValue({
+      ...detail(), attachments: [{ id: 6, name: "receipt.pdf", url, uploaded_at: "2026-11-14T10:00:00Z" }],
+    });
+    renderPage("/mtg/purchases?lot=12");
+    const aside = await screen.findByRole("complementary", { name: "Lot detail" });
+    const file = new File(["%PDF"], "receipt.pdf", { type: "application/pdf" });
+    await userEvent.upload(await within(aside).findByLabelText("Attachment file"), file);
+    await waitFor(() => expect(api.uploadAttachment).toHaveBeenCalledWith(12, file));
+    expect(within(aside).getByRole("link", { name: "receipt.pdf" })).toHaveAttribute("href", url);
+  });
+
   it("uploads and removes attachments", async () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     renderPage("/mtg/purchases?lot=12");

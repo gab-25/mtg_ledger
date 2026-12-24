@@ -74,7 +74,7 @@ export const deletePurchase = (id: number) => request<Done>("DELETE", `purchases
 export function uploadAttachment(id: number, file: File) {
   const form = new FormData();
   form.append("file", file);
-  return request<Done & Partial<Attachment>>("POST", `purchases/${id}/attachments/`, form);
+  return request<Done & { attachment?: Attachment }>("POST", `purchases/${id}/attachments/`, form);
 }
 export const deleteAttachment = (id: number, attachmentId: number) =>
   request<Done>("DELETE", `purchases/${id}/attachments/${attachmentId}/`);

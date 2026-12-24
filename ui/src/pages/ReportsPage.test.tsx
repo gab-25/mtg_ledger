@@ -161,6 +161,13 @@ describe("ReportsPage", () => {
     );
   });
 
+  it("downloads the sets CSV from the backend's plain link, with the period and market", async () => {
+    show("/mtg/reports?range=quarter&market=cm");
+    const link = await screen.findByRole("link", { name: "Download CSV" });
+    expect(link).toHaveAttribute("download");
+    expect(link).toHaveAttribute("href", "/api/reports/sets.csv?from=2026-10-01&to=2026-11-23&game=mtg&market=cm");
+  });
+
   it("sorts the sets by profit, beside the page's range and market", async () => {
     const user = userEvent.setup();
     show("/pokemon/reports?range=quarter&market=ct");
