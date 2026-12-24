@@ -10,6 +10,7 @@ fn migrations() -> Migrations<'static> {
     Migrations::new(vec![
         M::up(include_str!("migrations/0001_catalog.sql")),
         M::up(include_str!("migrations/0002_collection.sql")),
+        M::up(include_str!("migrations/0003_sync.sql")),
     ])
 }
 
