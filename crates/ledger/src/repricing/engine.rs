@@ -427,13 +427,13 @@ pub fn evaluate(
     rules: &[Rule],
     default_step_cents: i64,
     hold_below_cost: bool,
-    candidate: Option<i64>,
+    candidate: Option<Ratio>,
     fallback: Option<i64>,
 ) -> Outcome {
     let rules: Vec<&Rule> = rules.iter().filter(|r| r.active).collect();
     let current = facts.current();
     let (mut winner, mut stepped, mut touched) = (None::<&Rule>, false, false);
-    let mut price = candidate.map(Ratio::cents);
+    let mut price = candidate;
     if price.is_some() {
         touched = true;
     } else {

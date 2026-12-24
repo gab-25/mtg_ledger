@@ -13,8 +13,7 @@ use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
 use super::engine::{
-    evaluate, insert_rule, round_price, rule_matches, Facts, Outcome, Ratio, Refs, Rule,
-    DEFAULT_STEP_CENTS,
+    evaluate, insert_rule, rule_matches, Facts, Outcome, Ratio, Refs, Rule, DEFAULT_STEP_CENTS,
 };
 use crate::collection::timestamp;
 use crate::domain::{Market, RuleKind, RuleMarkets, RuleReference, RunTrigger};
@@ -49,7 +48,15 @@ fn atomic<T>(conn: &Connection, f: impl FnOnce() -> Result<T>) -> Result<T> {
 
 // ---- rules and settings ----
 
-fn engine_rule(row: &rusqlite::Row) -> rusqlite::Result<(Rule, String)> {
+fn bad_value(column: &str, value: &str) -> rusqlite::Error {
+    rusqlite::Error::FromSqlConversionFailure(
+        0,
+        rusqlite::types::Type::Text,
+        format!("invalid {column} {value:?}").into(),
+    )
+}
+
+fn engine_rule(row: &rusqlite::Row) -> rusqlite::Result<Rule> {
     let kind: String = row.get("kind")?;
     let markets: String = row.get("markets")?;
     let reference: String = row.get("reference")?;
@@ -57,27 +64,27 @@ fn engine_rule(row: &rusqlite::Row) -> rusqlite::Result<(Rule, String)> {
     let round_to: String = row.get("round_to")?;
     let enabled: bool = row.get("enabled")?;
     let draft: bool = row.get("draft")?;
-    let rule = Rule {
+    Ok(Rule {
         id: row.get("id")?,
         name: row.get("name")?,
-        kind: RuleKind::from_code(&kind).unwrap_or(RuleKind::Price),
-        markets: RuleMarkets::from_code(&markets).unwrap_or(RuleMarkets::All),
+        kind: RuleKind::from_code(&kind).ok_or_else(|| bad_value("kind", &kind))?,
+        markets: RuleMarkets::from_code(&markets).ok_or_else(|| bad_value("markets", &markets))?,
         conditions: match serde_json::from_str(&conditions) {
             Ok(Value::Array(a)) => a,
-            _ => Vec::new(),
+            _ => return Err(bad_value("conditions", &conditions)),
         },
-        reference: RuleReference::from_code(&reference).unwrap_or(RuleReference::Market),
+        reference: RuleReference::from_code(&reference)
+            .ok_or_else(|| bad_value("reference", &reference))?,
         adjust_pct_hundredths: row.get("adjust_pct_hundredths")?,
         adjust_abs_cents: row.get("adjust_abs_cents")?,
         round_to: if round_to.is_empty() {
             None
         } else {
-            money::parse(&round_to).ok()
+            Some(money::parse(&round_to).map_err(|_| bad_value("round_to", &round_to))?)
         },
         interval_days: row.get("interval_days")?,
         active: enabled && !draft,
-    };
-    Ok((rule, round_to))
+    })
 }
 
 /// All the rules as engine rules, by position (inactive ones included: `evaluate` skips them).
@@ -88,7 +95,6 @@ pub fn engine_rules(conn: &Connection) -> Result<Vec<Rule>> {
     )?;
     let rows = stmt
         .query_map([], engine_rule)?
-        .map(|r| r.map(|(rule, _)| rule))
         .collect::<std::result::Result<Vec<_>, _>>()?;
     Ok(rows)
 }
@@ -120,7 +126,7 @@ fn run_engine(
     facts: &Facts,
     rules: &[Rule],
     settings: &Settings,
-    candidate: Option<i64>,
+    candidate: Option<Ratio>,
     fallback: Option<i64>,
 ) -> Outcome {
     evaluate(
@@ -213,7 +219,7 @@ fn listing_state(r: &rusqlite::Row, at: usize) -> rusqlite::Result<ListingState>
     let market: String = r.get(at + 1)?;
     Ok(ListingState {
         id: r.get(at)?,
-        market: Market::from_code(&market).unwrap_or(Market::CardTrader),
+        market: Market::from_code(&market).ok_or_else(|| bad_value("market", &market))?,
         price: r.get(at + 2)?,
         market_price: r.get(at + 3)?,
         quantity: r.get(at + 4)?,
@@ -405,7 +411,30 @@ struct Change {
     old: Option<i64>,
     new: i64,
     outcome: Option<Outcome>,
-    item: ItemInfo,
+    item: ChangeItem,
+}
+
+/// The item fields a change keeps (a run stays readable after the item is gone).
+struct ChangeItem {
+    id: i64,
+    name: String,
+    set_code: String,
+    condition: String,
+    language: String,
+    foil: bool,
+}
+
+impl From<&ItemInfo> for ChangeItem {
+    fn from(i: &ItemInfo) -> Self {
+        ChangeItem {
+            id: i.id,
+            name: i.name.clone(),
+            set_code: i.set_code.clone(),
+            condition: i.condition.clone(),
+            language: i.language.clone(),
+            foil: i.foil,
+        }
+    }
 }
 
 fn clamp(delta: i128) -> i64 {
@@ -533,7 +562,14 @@ pub fn run(conn: &Connection, trigger: RunTrigger, market: Option<Market>) -> Re
                 old: p.old,
                 new,
                 outcome: Some(p.outcome.clone()),
-                item: item_of(conn, p.item_id)?,
+                item: ChangeItem {
+                    id: p.item_id,
+                    name: p.name.clone(),
+                    set_code: p.set_code.clone(),
+                    condition: p.condition.clone(),
+                    language: p.language.clone(),
+                    foil: p.foil,
+                },
             });
         }
         if trigger == RunTrigger::Sync && changes.is_empty() {
@@ -884,16 +920,17 @@ pub struct AdhocLine {
     pub outcomes: Vec<(Market, Outcome)>,
 }
 
-/// The candidate price of one market's listing, or the note why there is none.
+/// The candidate price (exact, unrounded: the engine rounds once, at the step) of one market's listing, or the
+/// note why there is none.
 fn adhoc_base(
     mode: AdhocMode,
     value: i64,
     unit: AdhocUnit,
     basis: AdhocBasis,
     facts: &Facts,
-) -> std::result::Result<i64, String> {
+) -> std::result::Result<Ratio, String> {
     if mode == AdhocMode::Set {
-        return Ok(value.max(0));
+        return Ok(Ratio::cents(value.max(0)));
     }
     let base = match basis {
         AdhocBasis::Market => facts.refs.market,
@@ -908,10 +945,14 @@ fn adhoc_base(
         });
     };
     if mode == AdhocMode::MarketPct || unit == AdhocUnit::Pct {
-        let ratio = Ratio::new(base as i128 * (10_000 + value as i128).max(0), 10_000);
-        return Ok(round_price(ratio, 1, None));
+        return Ok(Ratio::new(
+            base as i128 * (10_000 + value as i128).max(0),
+            10_000,
+        ));
     }
-    Ok((base as i128 + value as i128).clamp(0, i64::MAX as i128) as i64)
+    Ok(Ratio::cents(
+        (base as i128 + value as i128).clamp(0, i64::MAX as i128) as i64,
+    ))
 }
 
 /// The prices an ad-hoc reprice gives `item_ids` on `markets`, floors, the cost and the market minimum applied.
@@ -987,7 +1028,6 @@ pub fn adhoc(
             }
             outcomes.push((market, outcome));
         }
-        notes.dedup();
         let mut seen = Vec::new();
         notes.retain(|n| {
             let fresh = !seen.contains(n);
@@ -1055,7 +1095,7 @@ pub fn apply_adhoc(conn: &Connection, lines: &[AdhocLine]) -> Result<i64> {
                     old,
                     new: price,
                     outcome: Some(outcome.clone()),
-                    item: item.clone(),
+                    item: (&item).into(),
                 });
                 changed = true;
             }

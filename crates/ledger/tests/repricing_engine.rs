@@ -440,11 +440,11 @@ fn round_price_function() {
 fn candidate_skips_price_rules() {
     let rules = [pct("r", 5000), floor("f", -2000)];
     assert_eq!(
-        evaluate(&facts(), &rules, 5, false, Some(1200), None).price,
+        evaluate(&facts(), &rules, 5, false, Some(Ratio::cents(1200)), None).price,
         Some(1200)
     );
     assert_eq!(
-        evaluate(&facts(), &rules, 5, false, Some(500), None).price,
+        evaluate(&facts(), &rules, 5, false, Some(Ratio::cents(500)), None).price,
         Some(800)
     ); // floor
 }

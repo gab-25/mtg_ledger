@@ -32,7 +32,7 @@ fn cost(value: &str) -> Result<Option<i64>, ApiError> {
     match n {
         Ok(n) if !n.is_sign_negative() || n.is_zero() => Ok(Some(
             (n * Decimal::from(100))
-                .round_dp_with_strategy(0, rust_decimal::RoundingStrategy::MidpointAwayFromZero)
+                .round_dp_with_strategy(0, rust_decimal::RoundingStrategy::MidpointNearestEven)
                 .to_i64()
                 .unwrap_or(i64::MAX),
         )),
