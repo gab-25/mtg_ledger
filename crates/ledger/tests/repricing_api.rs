@@ -586,6 +586,15 @@ async fn rule_preview_counts() {
 }
 
 #[tokio::test]
+async fn rule_preview_treats_a_non_object_body_as_an_empty_one() {
+    let h = harness().await;
+    for body in [json!([1, 2]), json!(5), json!("x")] {
+        let (status, out) = post(&h, "/api/repricing/rules/preview/", body).await;
+        assert_eq!(status, StatusCode::OK, "{out}"); // like {}: no panic
+    }
+}
+
+#[tokio::test]
 async fn rule_preview_at_its_position() {
     let h = harness().await;
     let it = item(&h, SHEOLDRED, 1, None);

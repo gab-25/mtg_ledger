@@ -158,15 +158,19 @@ fn display_name(raw: &str) -> String {
     }
 }
 
-/// The lowercased extension of `name` (with its dot), at most 10 characters, safe for a file name.
-fn extension_of(name: &str) -> String {
-    let stripped = name.trim_start_matches('.');
-    let ext = stripped.rfind('.').map_or("", |i| &stripped[i..]);
-    ext.to_lowercase()
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '.')
-        .take(10)
-        .collect()
+/// The extension (with its dot) that goes with the file signature; `has_known_signature` has accepted `head`.
+fn extension_for(head: &[u8]) -> &'static str {
+    if head.starts_with(b"%PDF") {
+        ".pdf"
+    } else if head.starts_with(b"\x89PNG") {
+        ".png"
+    } else if head.starts_with(b"\xff\xd8\xff") {
+        ".jpg"
+    } else if head.starts_with(b"GIF8") {
+        ".gif"
+    } else {
+        ".webp"
+    }
 }
 
 /// A random version 4 UUID as 32 hexadecimal digits.
@@ -242,7 +246,7 @@ pub async fn upload(
         ));
     }
     let name = display_name(&raw_name);
-    let file = format!("{}{}", uuid4_hex(), extension_of(&name));
+    let file = format!("{}{}", uuid4_hex(), extension_for(&bytes));
     write_atomically(&state.media_dir.join("purchases"), &file, &bytes)
         .await
         .map_err(|e| ApiError::Internal(format!("cannot store the attachment: {e}")))?;

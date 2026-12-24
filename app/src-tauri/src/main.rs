@@ -1,6 +1,6 @@
 use std::error::Error;
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -16,11 +16,27 @@ mod cookies;
 mod market;
 
 use market::{CallRegistry, TauriDriver};
+use percent_encoding::percent_decode_str;
+use tauri::webview::NewWindowResponse;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 const DEV_API_PORT: u16 = 8765;
 const DEV_UI_URL: &str = "http://localhost:5173";
+
+/// The file an attachment link points at: a URL on the app's own `origin` whose path is `/media/<file>`, resolved
+/// inside `media_dir` like the `/media` route does. None for any other URL or an unsafe or missing path.
+fn attachment_path(origin: &str, media_dir: &Path, url: &str) -> Option<PathBuf> {
+    let url = tauri::Url::parse(url).ok()?;
+    let own = tauri::Url::parse(origin).ok()?;
+    if url.origin() != own.origin() {
+        return None;
+    }
+    let rel = url.path().strip_prefix("/media/")?;
+    let rel = percent_decode_str(rel).decode_utf8().ok()?;
+    let path = ledger::api::media::resolve(media_dir, &rel)?;
+    path.is_file().then_some(path)
+}
 
 /// `$XDG_DATA_HOME/mtg-ledger`, falling back to `$HOME/.local/share/mtg-ledger`.
 fn data_dir_from(xdg: Option<&str>, home: Option<&str>) -> Option<PathBuf> {
@@ -96,9 +112,20 @@ fn main() {
                 format!("http://{bound}")
             };
             let url = format!("{origin}/launch?ticket={ticket}").parse()?;
+            let media_dir = data_dir.join("media");
+            let own_origin = origin.clone();
             let main = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 .title("MTG Ledger")
                 .inner_size(1400.0, 900.0)
+                // An attachment link (target=_blank) opens in the system viewer; no other new window is allowed.
+                .on_new_window(move |url, _features| {
+                    if let Some(path) = attachment_path(&own_origin, &media_dir, url.as_str()) {
+                        if let Err(e) = std::process::Command::new("xdg-open").arg(&path).spawn() {
+                            eprintln!("mtg-ledger: cannot open {}: {e}", path.display());
+                        }
+                    }
+                    NewWindowResponse::Deny
+                })
                 .build()?;
             // Closing the app interrupts a running sync: market windows (even hidden ones) must not keep it alive.
             let handle = app.handle().clone();
@@ -154,6 +181,32 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn attachment_links_open_only_own_media_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let media = dir.path().join("media");
+        std::fs::create_dir_all(media.join("purchases")).unwrap();
+        std::fs::write(media.join("purchases/x y.pdf"), b"%PDF").unwrap();
+        std::fs::write(dir.path().join("x"), b"secret").unwrap();
+        let origin = "http://127.0.0.1:4000";
+        let at = |url: &str| attachment_path(origin, &media, url);
+        assert_eq!(
+            at("http://127.0.0.1:4000/media/purchases/x%20y.pdf"),
+            Some(media.join("purchases/x y.pdf"))
+        );
+        assert_eq!(at("http://127.0.0.1:4001/media/purchases/x%20y.pdf"), None);
+        assert_eq!(at("http://evil.example/media/purchases/x%20y.pdf"), None);
+        assert_eq!(at("http://127.0.0.1:4000/media/../x"), None);
+        assert_eq!(at("http://127.0.0.1:4000/media/%2e%2e/x"), None);
+        assert_eq!(
+            at("http://127.0.0.1:4000/media/purchases/missing.pdf"),
+            None
+        );
+        assert_eq!(at("http://127.0.0.1:4000/media/purchases"), None);
+        assert_eq!(at("http://127.0.0.1:4000/api/purchases/1/"), None);
+        assert_eq!(at("not a url"), None);
+    }
 
     #[test]
     fn closing_asks_only_while_a_sync_or_a_shipment_runs() {

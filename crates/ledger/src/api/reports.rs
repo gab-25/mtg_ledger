@@ -115,7 +115,7 @@ pub async fn sets_csv(
             (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
             (
                 header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"cardledger-sets-{start}-{to}.csv\""),
+                format!("attachment; filename=\"mtg-ledger-sets-{start}-{to}.csv\""),
             ),
         ],
         body,

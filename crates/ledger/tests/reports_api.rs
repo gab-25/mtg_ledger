@@ -464,7 +464,7 @@ async fn sets_csv() {
     assert_eq!(
         headers["content-disposition"],
         format!(
-            "attachment; filename=\"cardledger-sets-{}-{}.csv\"",
+            "attachment; filename=\"mtg-ledger-sets-{}-{}.csv\"",
             t - Duration::days(29),
             t
         )

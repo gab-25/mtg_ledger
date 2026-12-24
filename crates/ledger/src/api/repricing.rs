@@ -238,6 +238,9 @@ pub async fn rule_preview(
     bytes: Bytes,
 ) -> Result<Json<Value>, ApiError> {
     let mut body = body_of(&bytes);
+    if !body.is_object() {
+        body = json!({});
+    }
     let replace_id = match body.get("id").filter(|v| !v.is_null()) {
         None => None,
         Some(v) => Some(

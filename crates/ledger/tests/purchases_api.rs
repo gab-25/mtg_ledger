@@ -536,7 +536,28 @@ async fn stored_name_is_unguessable_with_a_short_extension() {
     let (stem, ext) = file.split_once('.').unwrap();
     assert_eq!(stem.len(), 32);
     assert!(stem.bytes().all(|b| b.is_ascii_hexdigit()));
-    assert_eq!(ext, "jpeg");
+    assert_eq!(ext, "jpg");
+}
+
+#[tokio::test]
+async fn extension_comes_from_the_signature_not_the_name() {
+    let h = harness().await;
+    let (id, _) = create(&h, json!({})).await;
+    let uri = format!("/api/purchases/{id}/attachments/");
+    let (status, body) = h.upload(&uri, "receipt", PDF).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["attachment"]["name"], "receipt");
+    let url = body["attachment"]["url"].as_str().unwrap();
+    assert!(url.ends_with(".pdf"), "{url}");
+    let (status, headers, _) = h.get_bytes(url, true).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["content-type"], "application/pdf");
+    // a misleading name does not decide it either
+    let (_, body) = h.upload(&uri, "x.exe", PDF).await;
+    assert!(body["attachment"]["url"]
+        .as_str()
+        .unwrap()
+        .ends_with(".pdf"));
 }
 
 #[tokio::test]
