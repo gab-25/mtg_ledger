@@ -18,7 +18,7 @@ use super::{log, mark_synced, Level};
 use crate::collection::timestamp;
 use crate::domain::Market;
 use crate::money;
-use crate::{Error, Result};
+use crate::Result;
 
 /// The listing a result applies to.
 struct Listing {
@@ -217,52 +217,60 @@ fn reconcile(
     Ok((conflicts, unmatched))
 }
 
-fn invalid(message: String) -> Error {
-    Error::Source(message)
-}
-
 /// A stock price in cents: a non-negative decimal with at most two places.
-fn stock_price(row: &StockRow) -> Result<Option<i64>> {
+fn stock_price(row: &StockRow) -> std::result::Result<Option<i64>, String> {
     row.price
         .as_deref()
-        .map(|p| {
-            money::parse(p).map_err(|e| {
-                invalid(format!(
-                    "Invalid price {p:?} for stock row {}: {e}",
-                    row.market_listing_id
-                ))
-            })
-        })
+        .map(|p| money::parse(p).map_err(|e| format!("invalid price {p:?}: {e}")))
         .transpose()
 }
 
+/// The stock rows that can be compared with ours, with their prices, and a warning for each one that cannot (an
+/// unparsable price, a negative quantity): a bad row never costs the results of the run.
+fn valid_stock(stock: &[StockRow]) -> (Vec<StockRow>, Vec<Option<i64>>, Vec<String>) {
+    let (mut rows, mut prices, mut skipped) = (Vec::new(), Vec::new(), Vec::new());
+    for row in stock {
+        let name = if row.name.is_empty() {
+            row.market_listing_id.as_str()
+        } else {
+            row.name.as_str()
+        };
+        let price = if row.quantity.is_some_and(|q| q < 0) {
+            Err("negative quantity".to_owned())
+        } else {
+            stock_price(row)
+        };
+        match price {
+            Ok(price) => {
+                rows.push(row.clone());
+                prices.push(price);
+            }
+            Err(reason) => skipped.push(format!("stock row {name} skipped ({reason})")),
+        }
+    }
+    (rows, prices, skipped)
+}
+
 /// Applies one run (a report): the results, the stock, the market ids learned, the connection state and the log.
-/// Returns `{applied, conflicts, orders_new, unmatched}`. An invalid report (a bad price, quantity or fee) is
-/// refused before anything is stored; the rest happens in one transaction.
+/// Returns `{applied, conflicts, orders_new, unmatched}`. The results are always applied: a malformed stock row or
+/// fee is skipped with a warning in the log; the rest happens in one transaction.
 pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
     let market: Market = report.market.into();
     let label = market.label();
-    let stock = report.stock.as_deref();
-    let stock_prices = stock
-        .unwrap_or(&[])
-        .iter()
-        .map(stock_price)
-        .collect::<Result<Vec<_>>>()?;
-    for row in stock.unwrap_or(&[]) {
-        if row.quantity.is_some_and(|q| q < 0) {
-            return Err(invalid(format!(
-                "Invalid quantity for stock row {}.",
-                row.market_listing_id
-            )));
+    let (stock, stock_prices, mut skipped) = match report.stock.as_deref() {
+        Some(stock) => {
+            let (rows, prices, skipped) = valid_stock(stock);
+            (Some(rows), prices, skipped)
         }
-    }
+        None => (None, Vec::new(), Vec::new()),
+    };
     for fee in report.fees.iter().flatten() {
-        money::parse(&fee.market_fee).map_err(|e| {
-            invalid(format!(
-                "Invalid fee {:?} for order {}: {e}",
-                fee.market_fee, fee.market_order_id
-            ))
-        })?;
+        if let Err(e) = money::parse(&fee.market_fee) {
+            skipped.push(format!(
+                "fee of order {} skipped (invalid fee {:?}: {e})",
+                fee.market_order_id, fee.market_fee
+            ));
+        }
     }
     let tx = conn.unchecked_transaction()?;
     let mut applied = 0;
@@ -304,7 +312,7 @@ pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
     // are accepted and dropped.
     let orders_new = 0;
 
-    let (conflicts, unmatched) = match stock {
+    let (conflicts, unmatched) = match &stock {
         Some(stock) => reconcile(&tx, market, stock, &stock_prices)?,
         None => (0, Vec::new()),
     };
@@ -322,6 +330,9 @@ pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
         handle.as_deref(),
     )?;
 
+    for note in &skipped {
+        log(&tx, Level::Warn, &format!("{label}: {note}"))?;
+    }
     for (name, reason) in &failed {
         log(
             &tx,
@@ -339,7 +350,7 @@ pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
             &tx,
             level,
             &format!(
-                "{label}: extension sync, {applied} changes applied, {orders_new} new orders, {conflicts} conflicts, {} unmatched listings",
+                "{label}: sync, {applied} changes applied, {orders_new} new orders, {conflicts} conflicts, {} unmatched listings",
                 unmatched.len()
             ),
         )?;
@@ -347,7 +358,7 @@ pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
         log(
             &tx,
             Level::Error,
-            &format!("{label}: extension sync failed ({error})"),
+            &format!("{label}: sync failed ({error})"),
         )?;
     }
     tx.commit()?;

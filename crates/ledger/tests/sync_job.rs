@@ -6,10 +6,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use axum::http::StatusCode;
+use ledger::error::Error;
 use ledger::sync::cardtrader::NOT_LOGGED_IN;
 use ledger::sync::driver::{MarketDriver, TabId};
 use ledger::sync::fake::{FakeDriver, FakeOptions};
 use ledger::sync::job::{SyncJobs, SyncPhase, SyncState};
+use ledger::sync::session::challenged_message;
 use ledger::sync::types::MarketCode;
 use ledger::Db;
 use serde_json::{json, Value};
@@ -196,6 +198,53 @@ async fn not_logged_in_fails_with_the_extension_message_and_needs_user() {
     assert_eq!(
         listing_row(&db, listing),
         ("published".into(), "777".into())
+    );
+}
+
+/// A Cardmarket run whose bulk listing was answered (the create is confirmed) and whose next request, the stock
+/// read afterwards, is challenged twice: the confirmed create is reported, the run fails for the user.
+#[tokio::test(start_paused = true)]
+async fn a_challenge_after_a_confirmed_create_keeps_the_listing_published() {
+    let (db, listing) = setup();
+    db.with(|c| {
+        c.execute("UPDATE listing SET market = 'cm' WHERE id = ?1", [listing])?;
+        c.execute(
+            "UPDATE market_link SET cm_product_id = 576041, ct_blueprint_id = NULL",
+            [],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    let (jobs, driver) = jobs(&db, FakeOptions::default());
+    let reads = Arc::new(AtomicUsize::new(0));
+    driver.on_call(move |_tab: TabId, req: Value| {
+        Ok(match req["cmd"].as_str().unwrap_or_default() {
+            "whoami" => json!({"username": "ledgershop"}),
+            "readStock" => {
+                // the first read (before) is fine; the one afterwards is challenged, and again after the reload
+                if reads.fetch_add(1, Ordering::SeqCst) > 0 {
+                    return Err(Error::Source(challenged_message("Cardmarket")));
+                }
+                json!([])
+            }
+            "bulkList" => {
+                let r = &req["rows"][0];
+                json!({"ok": true, "message": "on sale", "rows": [{
+                    "market_listing_id": "888", "cm_product_id": r["productId"], "name": "Ragavan",
+                    "quantity": r["quantity"], "price": "5.00", "condition": r["condition"],
+                    "language": r["language"], "foil": r["foil"],
+                }]})
+            }
+            _ => Value::Null,
+        })
+    });
+    jobs.start(MarketCode::Cm).unwrap();
+    let status = jobs.wait(MarketCode::Cm).await;
+    assert_eq!(status.state, SyncState::Failed, "{:?}", status.error);
+    assert!(status.needs_user, "{:?}", status.error);
+    assert_eq!(
+        listing_row(&db, listing),
+        ("published".into(), "888".into())
     );
 }
 

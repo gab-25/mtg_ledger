@@ -49,6 +49,7 @@ impl From<ItemError> for ApiError {
         match e {
             ItemError::Invalid(fields) => ApiError::Invalid(fields),
             ItemError::NotFound => ApiError::NotFound,
+            ItemError::OnSale => ApiError::OnSale,
             ItemError::Db(e) => e.into(),
         }
     }
@@ -189,6 +190,7 @@ pub async fn bulk(
         _ => None,
     };
     let is_list = matches!(form.action, items::BulkAction::List(_));
+    let is_delete = matches!(form.action, items::BulkAction::Delete);
     let done = blocking(&state, move |conn| Ok(items::bulk(conn, &form)?)).await?;
     let n = done.count;
     let mut messages = Vec::new();
@@ -220,15 +222,31 @@ pub async fn bulk(
                 ),
             }));
         }
+    } else if is_delete && done.on_sale == n {
+        // nothing was removed
     } else {
+        let removed = n - done.on_sale;
         let text = match &location {
             Some(loc) if !loc.is_empty() => format!("Moved {} to {loc}.", plural(n, "item")),
             Some(_) => format!("Cleared the location of {}.", plural(n, "item")),
-            None => format!("Removed {} from the collection.", plural(n, "item")),
+            None => format!("Removed {} from the collection.", plural(removed, "item")),
         };
         messages.push(json!({"level": "success", "text": text}));
     }
-    let count = if is_list { done.listed } else { n };
+    if done.on_sale > 0 {
+        messages.push(json!({
+            "level": "warning",
+            "text": format!(
+                "{} still on sale: remove them from sale and sync first.",
+                if done.on_sale == 1 { "1 item is".to_string() } else { format!("{} items are", done.on_sale) }
+            ),
+        }));
+    }
+    let count = if is_list {
+        done.listed
+    } else {
+        n - done.on_sale
+    };
     Ok((
         StatusCode::OK,
         Json(json!({"messages": messages, "count": count})),

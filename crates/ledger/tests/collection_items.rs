@@ -619,3 +619,57 @@ async fn unknown_item_is_404() {
         }
     }
 }
+
+#[tokio::test]
+async fn delete_is_refused_while_the_item_is_on_sale() {
+    let h = harness().await;
+    let (_, body) = h.add(THOUGHTSEIZE, json!({})).await;
+    let id = body["id"].as_i64().unwrap();
+    let url = format!("/api/collection/{id}/");
+    let add = |market: &str, status: &str, market_id: &str, pending: i64| {
+        h.db.with(|c| {
+            c.execute(
+                "INSERT INTO listing(item_id, market, status, market_listing_id, pending_delete, updated_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, '2026-01-01T00:00:00+00:00')",
+                rusqlite::params![id, market, status, market_id, pending],
+            )?;
+            Ok(())
+        })
+        .unwrap()
+    };
+    add("cm", "published", "555", 0);
+    let (status, body) = h.send("DELETE", &url, None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        body,
+        json!({"detail": "Remove this card from sale and sync before deleting it.", "code": "on_sale"})
+    );
+    assert!(h.get_raw(&url, true).await.0.is_success());
+    // unpublished, sold and waiting-for-removal listings do not block the delete
+    h.db.with(|c| Ok(c.execute("DELETE FROM listing", [])?))
+        .unwrap();
+    add("cm", "to_publish", "", 0);
+    add("ct", "sold", "7", 0);
+    let (status, _) = h.send("DELETE", &url, None).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn delete_is_allowed_once_the_listing_waits_for_removal() {
+    let h = harness().await;
+    let (_, body) = h.add(THOUGHTSEIZE, json!({})).await;
+    let id = body["id"].as_i64().unwrap();
+    h.db.with(|c| {
+        c.execute(
+            "INSERT INTO listing(item_id, market, status, market_listing_id, pending_delete, updated_at) \
+             VALUES (?1, 'cm', 'published', '5', 1, '2026-01-01T00:00:00+00:00')",
+            [id],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    let (status, _) = h
+        .send("DELETE", &format!("/api/collection/{id}/"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+}

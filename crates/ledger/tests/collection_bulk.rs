@@ -248,3 +248,71 @@ async fn validation() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert!(exists(&h, a));
 }
+
+fn add_listing(
+    h: &Harness,
+    item: i64,
+    market: &str,
+    status: &str,
+    market_id: &str,
+    pending_delete: i64,
+) {
+    h.db.with(|c| {
+        c.execute(
+            "INSERT INTO listing(item_id, market, status, market_listing_id, pending_delete, updated_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, '2026-01-01T00:00:00+00:00')",
+            rusqlite::params![item, market, status, market_id, pending_delete],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[tokio::test]
+async fn bulk_delete_keeps_items_still_on_sale() {
+    let h = harness().await;
+    let live = id(&h, SHEOLDRED, json!({})).await;
+    let draft = id(&h, THOUGHTSEIZE, json!({})).await;
+    let sold = id(&h, PLAYMAT, json!({})).await;
+    add_listing(&h, live, "cm", "published", "555", 0);
+    add_listing(&h, draft, "cm", "to_publish", "", 0);
+    add_listing(&h, sold, "cm", "sold", "777", 0);
+    let (status, body) = bulk(&h, json!([live, draft, sold]), "delete", json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["count"], 2);
+    assert_eq!(
+        body["messages"][0]["text"],
+        "Removed 2 items from the collection."
+    );
+    assert_eq!(
+        body["messages"][1]["text"],
+        "1 item is still on sale: remove them from sale and sync first."
+    );
+    assert!(exists(&h, live));
+    assert!(!exists(&h, draft));
+    assert!(!exists(&h, sold));
+    // the live listing is still there for the next sync to remove
+    assert_eq!(listings(&h).len(), 1);
+}
+
+#[tokio::test]
+async fn bulk_delete_of_only_items_on_sale_removes_nothing() {
+    let h = harness().await;
+    let live = id(&h, SHEOLDRED, json!({})).await;
+    add_listing(&h, live, "ct", "paused", "9", 0);
+    let (status, body) = bulk(&h, json!([live]), "delete", json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["count"], 0);
+    assert_eq!(body["messages"].as_array().unwrap().len(), 1);
+    assert!(exists(&h, live));
+}
+
+#[tokio::test]
+async fn bulk_delete_allows_a_listing_waiting_for_removal() {
+    let h = harness().await;
+    let a = id(&h, SHEOLDRED, json!({})).await;
+    add_listing(&h, a, "cm", "published", "555", 1);
+    let (_, body) = bulk(&h, json!([a]), "delete", json!({})).await;
+    assert_eq!(body["count"], 1);
+    assert!(!exists(&h, a));
+}

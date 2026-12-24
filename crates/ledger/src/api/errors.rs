@@ -10,6 +10,8 @@ use serde_json::json;
 #[derive(Debug)]
 pub enum ApiError {
     NotFound,
+    /// 400 `on_sale`: the item still has a live market listing.
+    OnSale,
     /// 409; the body carries the detail string (handlers that also report the job status build their own body).
     Busy(String),
     /// 400 with one list of messages per field.
@@ -23,6 +25,11 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         match self {
             ApiError::NotFound => detail(StatusCode::NOT_FOUND, "Not found.", "not_found"),
+            ApiError::OnSale => detail(
+                StatusCode::BAD_REQUEST,
+                "Remove this card from sale and sync before deleting it.",
+                "on_sale",
+            ),
             ApiError::Busy(msg) => detail(StatusCode::CONFLICT, &msg, "busy"),
             ApiError::Invalid(fields) => (StatusCode::BAD_REQUEST, Json(fields)).into_response(),
             ApiError::NotAuthenticated => detail(

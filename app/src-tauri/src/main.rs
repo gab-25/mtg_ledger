@@ -7,13 +7,15 @@ use ledger::api::{auth::LaunchTicket, serve, AppState};
 use ledger::catalog::job::CatalogJob;
 use ledger::catalog::{http, Sources};
 use ledger::images::ImageCache;
-use ledger::sync::job::SyncJobs;
+use ledger::sync::job::{SyncJobs, SyncState};
+use ledger::sync::types::MarketCode;
 use ledger::Db;
 mod cookies;
 mod market;
 
 use market::{CallRegistry, TauriDriver};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 const DEV_API_PORT: u16 = 8765;
 const DEV_UI_URL: &str = "http://localhost:5173";
@@ -35,8 +37,16 @@ fn data_dir() -> Result<PathBuf, Box<dyn Error>> {
     .ok_or_else(|| "cannot locate the data directory: neither XDG_DATA_HOME nor HOME is set".into())
 }
 
+const CLOSE_WARNING: &str = "A sync is running. Closing now can leave listings on the market that the app doesn't know about. Close anyway?";
+
+/// Closing the app while a market sync runs loses what the run confirmed but has not reported yet: the user is asked.
+fn close_needs_confirmation(cm: SyncState, ct: SyncState) -> bool {
+    cm == SyncState::Running || ct == SyncState::Running
+}
+
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![market::agent_result])
         .setup(|app| {
             let data_dir = data_dir()?;
@@ -61,8 +71,9 @@ fn main() {
             } else {
                 Some(app.path().resource_dir()?.join("ui/dist"))
             };
+            let sync_jobs = SyncJobs::new(db.clone(), Arc::new(driver));
             let state = AppState {
-                sync_jobs: SyncJobs::new(db.clone(), Arc::new(driver)),
+                sync_jobs: sync_jobs.clone(),
                 db,
                 catalog_job: job,
                 launch,
@@ -87,10 +98,36 @@ fn main() {
                 .build()?;
             // Closing the app interrupts a running sync: market windows (even hidden ones) must not keep it alive.
             let handle = app.handle().clone();
+            let window = main.clone();
             main.on_window_event(move |event| match event {
-                // Too late to read the webview cookies once the window is destroyed: save the Cardmarket session now.
-                WindowEvent::CloseRequested { .. } => {
-                    market::save_open_cardmarket_session(&handle, &data_dir);
+                WindowEvent::CloseRequested { api, .. } => {
+                    let running = close_needs_confirmation(
+                        sync_jobs.status(MarketCode::Cm).state,
+                        sync_jobs.status(MarketCode::Ct).state,
+                    );
+                    if !running {
+                        // Too late to read the webview cookies once the window is destroyed: save the session now.
+                        market::save_open_cardmarket_session(&handle, &data_dir);
+                        return;
+                    }
+                    api.prevent_close();
+                    let (handle, window, data_dir) =
+                        (handle.clone(), window.clone(), data_dir.clone());
+                    handle
+                        .dialog()
+                        .message(CLOSE_WARNING)
+                        .title("Sync running")
+                        .kind(MessageDialogKind::Warning)
+                        .buttons(MessageDialogButtons::OkCancelCustom(
+                            "Close anyway".into(),
+                            "Wait".into(),
+                        ))
+                        .show(move |close| {
+                            if close {
+                                market::save_open_cardmarket_session(&handle, &data_dir);
+                                let _ = window.destroy();
+                            }
+                        });
                 }
                 WindowEvent::Destroyed => handle.exit(0),
                 _ => {}
@@ -104,6 +141,16 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closing_asks_only_while_a_sync_runs() {
+        use SyncState::*;
+        assert!(close_needs_confirmation(Running, Idle));
+        assert!(close_needs_confirmation(Done, Running));
+        assert!(close_needs_confirmation(Running, Running));
+        assert!(!close_needs_confirmation(Idle, Idle));
+        assert!(!close_needs_confirmation(Done, Failed));
+    }
 
     #[test]
     fn data_dir_prefers_xdg_data_home() {

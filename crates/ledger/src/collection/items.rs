@@ -24,6 +24,8 @@ pub(super) const MAX_QUANTITY: i64 = 2_147_483_647;
 pub enum ItemError {
     Invalid(FieldErrors),
     NotFound,
+    /// The item still has a listing on a market the app would no longer be able to remove.
+    OnSale,
     Db(crate::Error),
 }
 
@@ -531,9 +533,23 @@ pub fn update(conn: &mut Connection, id: i64, form: ItemForm) -> Result<String, 
     Ok(name)
 }
 
+/// SQL condition (on `listing`) of a listing that is, or may be, live on a market and not yet marked for removal:
+/// deleting its item would drop it before a sync could take it off the market.
+const LIVE_LISTING: &str =
+    "status != 'sold' AND pending_delete = 0 AND (market_listing_id != '' OR status = 'published')";
+
 /// Removes an item (its listings go with it); the name of its printing, None when there is no such item.
-pub fn delete(conn: &mut Connection, id: i64) -> crate::Result<Option<String>> {
+/// Refused with `OnSale` while a listing may still be live on a market.
+pub fn delete(conn: &mut Connection, id: i64) -> std::result::Result<Option<String>, ItemError> {
     let tx = conn.transaction()?;
+    let on_sale: bool = tx.query_row(
+        &format!("SELECT EXISTS(SELECT 1 FROM listing WHERE item_id = ?1 AND {LIVE_LISTING})"),
+        [id],
+        |r| r.get(0),
+    )?;
+    if on_sale {
+        return Err(ItemError::OnSale);
+    }
     let name: Option<String> = tx
         .query_row(
             "SELECT p.name FROM collection_item ci JOIN printing p ON p.id = ci.printing_id WHERE ci.id = ?1",
@@ -618,12 +634,14 @@ impl BulkForm {
 #[derive(Debug, Default)]
 pub struct BulkOutcome {
     pub count: i64,
+    /// Items a bulk delete kept because they are still on sale.
+    pub on_sale: i64,
     pub listed: i64,
     pub waiting: i64,
 }
 
 /// Applies a bulk action to the existing items among `ids` (the others are ignored).
-/// Deleting an item deletes its listings too.
+/// Deleting an item deletes its listings too, except that items with a live listing are kept.
 pub fn bulk(conn: &mut Connection, form: &BulkForm) -> crate::Result<BulkOutcome> {
     let tx = conn.transaction()?;
     tx.execute_batch(
@@ -649,10 +667,22 @@ pub fn bulk(conn: &mut Connection, form: &BulkForm) -> crate::Result<BulkOutcome
             "UPDATE collection_item SET location = ?1, updated_at = ?2 WHERE id IN (SELECT id FROM bulk_ids)",
             params![location, timestamp()],
         )?,
-        BulkAction::Delete => tx.execute(
-            "DELETE FROM collection_item WHERE id IN (SELECT id FROM bulk_ids)",
-            [],
-        )?,
+        BulkAction::Delete => {
+            let live = format!(
+                "SELECT item_id FROM listing WHERE {LIVE_LISTING}"
+            );
+            let found: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM collection_item WHERE id IN (SELECT id FROM bulk_ids)",
+                [],
+                |r| r.get(0),
+            )?;
+            let deleted = tx.execute(
+                &format!("DELETE FROM collection_item WHERE id IN (SELECT id FROM bulk_ids) AND id NOT IN ({live})"),
+                [],
+            )?;
+            outcome.on_sale = found - deleted as i64;
+            found as usize
+        }
     };
     tx.execute("DELETE FROM bulk_ids", [])?;
     tx.commit()?;

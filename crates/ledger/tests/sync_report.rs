@@ -677,18 +677,60 @@ fn a_matching_stock_leaves_no_conflict_and_a_quantity_difference_is_one() {
 }
 
 #[test]
-fn an_invalid_stock_price_refuses_the_report() {
+fn a_bad_stock_row_is_skipped_with_a_warning_and_the_results_are_kept() {
     let db = setup();
     db.with(|c| {
         let l = L::on(listing(), c, item(c, FABLE));
-        let bad = report(
+        let known = L { market: "ct", status: "published", market_id: "K1", price: Some(500), ..listing() }
+            .on(c, item(c, WRENN));
+        let r = run(
+            c,
             "ct",
             json!({"results": [{"listing_id": l, "ok": true, "market_listing_id": "1"}],
-            "stock": [{"market_listing_id": "1", "price": "1.234"}]}),
+            "stock": [
+                {"market_listing_id": "1", "name": "Fable of the Mirror-Breaker", "price": "1.234"},
+                {"market_listing_id": "2", "name": "Ragavan", "quantity": -1, "price": "1.00"},
+                {"market_listing_id": "K1", "name": "Wrenn and Six", "quantity": 1, "price": "7.00"},
+            ]}),
         );
-        assert!(apply(c, &bad).is_err());
-        assert_eq!(listing_row(c, l).0, "to_publish");
-        assert!(logs(c).is_empty());
+        assert_eq!(listing_row(c, l).0, "published");
+        assert_eq!(listing_row(c, l).1, "1");
+        assert_eq!(r.applied, 1);
+        // the valid row was compared: the price differs from ours
+        assert_eq!(r.conflicts, 2); // K1 differs in price; the skipped row left listing 1 "not on the market"
+        assert!(r.unmatched.is_empty());
+        let _ = known;
+        let w = warnings(c);
+        assert_eq!(w.len(), 3, "{w:?}");
+        assert!(w[0].contains("Fable of the Mirror-Breaker") && w[0].contains("invalid price"), "{w:?}");
+        assert!(w[1].contains("Ragavan") && w[1].contains("negative quantity"), "{w:?}");
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_report_with_an_error_still_applies_the_confirmed_results() {
+    let db = setup();
+    db.with(|c| {
+        let l = L::on(listing(), c, item(c, FABLE));
+        let other = L::on(listing(), c, item(c, WRENN));
+        let r = run(
+            c,
+            "ct",
+            json!({"error": "stopped: needs the user",
+            "results": [{"listing_id": l, "ok": true, "market_listing_id": "R1"}]}),
+        );
+        assert_eq!(r.applied, 1);
+        assert_eq!(listing_row(c, l).0, "published");
+        assert_eq!(listing_row(c, l).1, "R1");
+        assert_eq!(listing_row(c, other).0, "to_publish");
+        let st: String = c.query_row(
+            "SELECT status FROM market_connection WHERE market = 'ct'",
+            [],
+            |r| r.get(0),
+        )?;
+        assert_eq!(st, "error");
         Ok(())
     })
     .unwrap();
@@ -1044,7 +1086,7 @@ fn report_with_error_marks_connection_error_and_publishes_nothing() {
             logs(c),
             [(
                 "error".to_owned(),
-                "Cardmarket: extension sync failed (Cardmarket asks to log in)".to_owned()
+                "Cardmarket: sync failed (Cardmarket asks to log in)".to_owned()
             )]
         );
         // the other market is untouched
@@ -1074,7 +1116,7 @@ fn the_summary_is_logged_with_its_level() {
         run(c, "ct", json!({}));
         assert_eq!(
             logs(c),
-            [("ok".to_owned(), "CardTrader: extension sync, 0 changes applied, 0 new orders, 0 conflicts, 0 unmatched listings".to_owned())]
+            [("ok".to_owned(), "CardTrader: sync, 0 changes applied, 0 new orders, 0 conflicts, 0 unmatched listings".to_owned())]
         );
         let fable = L::on(listing(), c, item(c, FABLE));
         run(c, "ct", json!({"results": [{"listing_id": fable, "ok": false, "error": "nope"}]}));
@@ -1117,15 +1159,24 @@ fn orders_are_not_saved_until_plan_4() {
 }
 
 #[test]
-fn a_negative_fee_is_refused() {
+fn a_negative_fee_is_skipped_with_a_warning() {
     let db = setup();
     db.with(|c| {
-        let bad = report(
+        let l = L {
+            market: "cm",
+            ..listing()
+        }
+        .on(c, item(c, FABLE));
+        run(
+            c,
             "cm",
-            json!({"fees": [{"market_order_id": "1", "market_fee": "-0.01"}]}),
+            json!({"results": [{"listing_id": l, "ok": true, "market_listing_id": "9"}],
+            "fees": [{"market_order_id": "1", "market_fee": "-0.01"}]}),
         );
-        assert!(apply(c, &bad).is_err());
-        assert!(logs(c).is_empty());
+        assert_eq!(listing_row(c, l).0, "published");
+        let w = warnings(c);
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(w[0].contains("order 1"), "{w:?}");
         Ok(())
     })
     .unwrap();

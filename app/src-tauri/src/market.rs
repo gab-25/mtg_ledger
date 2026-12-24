@@ -316,15 +316,16 @@ impl MarketDriver for TauriDriver {
                     return;
                 }
                 let started = matches!(payload.event(), PageLoadEvent::Started);
-                if market == MarketCode::Cm && !started {
-                    if let Ok(all) = webview.cookies() {
-                        delete_stale_copies(&all, |c| webview.delete_cookie(c));
-                    }
-                }
+                // Record the state first: the cookie cleanup below spins the GTK loop and can run a nested `Started`.
                 on_load.store(started, Ordering::SeqCst);
                 if started {
                     // A reload or navigation drops the page a call was waiting on: fail it now, not after 120 s.
                     on_load_registry.fail_tab(tab);
+                }
+                if market == MarketCode::Cm && !started {
+                    if let Ok(all) = webview.cookies() {
+                        delete_stale_copies(&all, |c| webview.delete_cookie(c));
+                    }
                 }
             })
             .build()
