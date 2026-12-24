@@ -1,0 +1,73 @@
+//! The local HTTP API the UI talks to: same-origin, Django-style session/CSRF and DRF-style errors.
+
+pub mod account;
+pub mod auth;
+pub mod catalog_update;
+pub mod errors;
+pub mod games;
+pub mod static_ui;
+
+use std::net::SocketAddr;
+use std::path::PathBuf;
+
+use axum::middleware::from_fn_with_state;
+use axum::routing::get;
+use axum::Router;
+use tokio::task::JoinHandle;
+
+pub use auth::LaunchTicket;
+pub use errors::ApiError;
+
+use crate::catalog::job::CatalogJob;
+use crate::{Db, Error, Result};
+
+#[derive(Clone)]
+pub struct AppState {
+    pub db: Db,
+    pub catalog_job: CatalogJob,
+    pub launch: LaunchTicket,
+    pub ui_dir: Option<PathBuf>,
+}
+
+async fn api_not_found() -> ApiError {
+    ApiError::NotFound
+}
+
+pub fn router(state: AppState) -> Router {
+    let api = Router::new()
+        .route("/auth/csrf/", get(account::csrf))
+        .route("/games/", get(games::list))
+        .route("/me/", get(account::me))
+        .route(
+            "/catalog/update/",
+            get(catalog_update::status).post(catalog_update::start),
+        )
+        .fallback(api_not_found)
+        .layer(from_fn_with_state(state.clone(), auth::guard));
+
+    let mut app = Router::new()
+        .route("/launch", get(auth::launch))
+        .nest("/api", api);
+    app = match &state.ui_dir {
+        Some(dir) => static_ui::mount(app, dir),
+        None => app.fallback(api_not_found),
+    };
+    app.with_state(state)
+}
+
+/// Binds `addr` (port 0 picks a free one) and serves in the background; returns the bound address.
+pub async fn serve(state: AppState, addr: SocketAddr) -> Result<(SocketAddr, JoinHandle<()>)> {
+    let listener = tokio::net::TcpListener::bind(addr)
+        .await
+        .map_err(|e| Error::Source(format!("cannot bind {addr}: {e}")))?;
+    let bound = listener
+        .local_addr()
+        .map_err(|e| Error::Source(e.to_string()))?;
+    let app = router(state);
+    let handle = tokio::spawn(async move {
+        if let Err(e) = axum::serve(listener, app).await {
+            eprintln!("server stopped: {e}");
+        }
+    });
+    Ok((bound, handle))
+}

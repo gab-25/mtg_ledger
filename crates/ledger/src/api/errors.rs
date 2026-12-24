@@ -1,0 +1,54 @@
+//! API errors in the format of the Django REST framework the UI already understands.
+
+use std::collections::HashMap;
+
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde_json::json;
+
+#[derive(Debug)]
+pub enum ApiError {
+    NotFound,
+    /// 409; the body carries the detail string (handlers that also report the job status build their own body).
+    Busy(String),
+    /// 400 with one list of messages per field.
+    Invalid(HashMap<String, Vec<String>>),
+    NotAuthenticated,
+    CsrfFailed,
+    Internal(String),
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        match self {
+            ApiError::NotFound => detail(StatusCode::NOT_FOUND, "Not found.", "not_found"),
+            ApiError::Busy(msg) => detail(StatusCode::CONFLICT, &msg, "busy"),
+            ApiError::Invalid(fields) => (StatusCode::BAD_REQUEST, Json(fields)).into_response(),
+            ApiError::NotAuthenticated => detail(
+                StatusCode::FORBIDDEN,
+                "Authentication credentials were not provided.",
+                "not_authenticated",
+            ),
+            ApiError::CsrfFailed => detail(StatusCode::FORBIDDEN, "CSRF Failed.", "csrf_failed"),
+            ApiError::Internal(msg) => {
+                eprintln!("internal error: {msg}");
+                detail(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Internal server error.",
+                    "server",
+                )
+            }
+        }
+    }
+}
+
+fn detail(status: StatusCode, detail: &str, code: &str) -> Response {
+    (status, Json(json!({"detail": detail, "code": code}))).into_response()
+}
+
+impl From<crate::Error> for ApiError {
+    fn from(e: crate::Error) -> Self {
+        ApiError::Internal(e.to_string())
+    }
+}
