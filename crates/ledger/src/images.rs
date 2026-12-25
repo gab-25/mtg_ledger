@@ -15,9 +15,37 @@ const MAX_CONCURRENT_DOWNLOADS: usize = 4;
 /// Makes the temporary file name of every download unique within the process.
 static DOWNLOADS: AtomicU64 = AtomicU64::new(0);
 
+/// The folder of the cached images and the naming of its files: `sha256(url)` in hex plus `.jpg` or `.png`
+/// (from the URL's path). Lets other code find a cached file without downloading.
+#[derive(Clone, Debug)]
+pub struct ImageCacheDir {
+    dir: PathBuf,
+}
+
+impl ImageCacheDir {
+    pub fn new(dir: PathBuf) -> Self {
+        Self { dir }
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// The file that holds (or will hold) the image at `url`.
+    pub fn path_of(&self, url: &str) -> PathBuf {
+        let ext = match url::Url::parse(url) {
+            Ok(parsed) => kind_of(&parsed).0,
+            Err(_) => "jpg",
+        };
+        let digest = Sha256::digest(url.as_bytes());
+        let name: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+        self.dir.join(format!("{name}.{ext}"))
+    }
+}
+
 #[derive(Clone)]
 pub struct ImageCache {
-    dir: PathBuf,
+    files: ImageCacheDir,
     client: reqwest::Client,
     slots: Arc<Semaphore>,
 }
@@ -41,7 +69,7 @@ fn io(e: std::io::Error) -> Error {
 impl ImageCache {
     pub fn new(dir: PathBuf, client: reqwest::Client) -> Self {
         Self {
-            dir,
+            files: ImageCacheDir::new(dir),
             client,
             slots: Arc::new(Semaphore::new(MAX_CONCURRENT_DOWNLOADS)),
         }
@@ -57,10 +85,8 @@ impl ImageCache {
         if !matches!(parsed.scheme(), "http" | "https") {
             return Ok(None);
         }
-        let (ext, content_type) = kind_of(&parsed);
-        let digest = Sha256::digest(url.as_bytes());
-        let name: String = digest.iter().map(|b| format!("{b:02x}")).collect();
-        let path = self.dir.join(format!("{name}.{ext}"));
+        let (_, content_type) = kind_of(&parsed);
+        let path = self.files.path_of(url);
 
         match tokio::fs::read(&path).await {
             Ok(bytes) => return Ok(Some((bytes.into(), content_type))),
@@ -91,9 +117,12 @@ impl ImageCache {
             return Ok(None);
         };
 
-        tokio::fs::create_dir_all(&self.dir).await.map_err(io)?;
-        let part = self.dir.join(format!(
-            "{name}.{ext}.{}-{}.part",
+        tokio::fs::create_dir_all(self.files.dir())
+            .await
+            .map_err(io)?;
+        let part = path.with_file_name(format!(
+            "{}.{}-{}.part",
+            path.file_name().unwrap_or_default().to_string_lossy(),
             std::process::id(),
             DOWNLOADS.fetch_add(1, Ordering::Relaxed)
         ));
