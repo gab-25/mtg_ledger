@@ -691,6 +691,19 @@ fn warnings_tell_a_missing_image_from_a_corrupt_one() {
 }
 
 #[test]
+fn a_corrupt_cached_image_is_deleted_so_the_next_update_downloads_it_again() {
+    let env = Env::new();
+    let bad = normal_url("bad.png");
+    env.add("mtg:aaa:1", "card", &bad, "");
+    env.cache(&bad, b"garbage");
+    let path = env.images.path_of(&bad);
+    assert!(path.exists());
+    let (_, warnings) = env.build();
+    assert!(warnings[0].contains("not decodable"));
+    assert!(!path.exists(), "the undecodable file is still in the cache");
+}
+
+#[test]
 fn load_current_caches_the_index_and_reloads_when_the_file_changes() {
     use ledger::vision::store::{index_path, load_current};
     let data = tempfile::tempdir().unwrap();

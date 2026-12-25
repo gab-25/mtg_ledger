@@ -53,17 +53,25 @@ export default function CatalogUpdate() {
 
   // The end of a job this page saw running (not one already finished when the page opened).
   const wasRunning = useRef(false);
+  // The catalog is complete once the import is over: images and index take hours, so it is refreshed then.
+  const importShown = useRef(false);
   const state = status.data?.state;
+  const phase = status.data?.phase;
   useEffect(() => {
     if (!status.data) return;
     if (state === "running") {
       wasRunning.current = true;
+      if ((phase === "images" || phase === "index") && !importShown.current) {
+        importShown.current = true;
+        void queryClient.invalidateQueries({ queryKey: ["catalog"] });
+      }
     } else if (wasRunning.current) {
       wasRunning.current = false;
+      importShown.current = false;
       void queryClient.invalidateQueries({ queryKey: ["catalog"] });
       notify(outcome(status.data));
     }
-  }, [state, status.data, queryClient, notify]);
+  }, [state, phase, status.data, queryClient, notify]);
 
   const running = state === "running";
   const finished = status.data?.last_updated_at ?? null;

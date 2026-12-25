@@ -414,7 +414,11 @@ const NO_RECOGNITION: &str = "Card recognition is not available until the catalo
 
 /// `GET /api/scan/setup/`.
 pub async fn setup(_: GameParam, State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    // reading the index may take a while after a rebuild: not while holding the database
     let data_dir = state.data_dir.clone();
+    let recognition = tokio::task::spawn_blocking(move || load_current(&data_dir).is_some())
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
     let body = blocking(&state, move |conn| {
         let mut stmt = conn.prepare("SELECT rowid, code, name FROM expansion ORDER BY name, code")?;
         let expansions: Vec<Value> = stmt
@@ -433,7 +437,7 @@ pub async fn setup(_: GameParam, State(state): State<AppState>) -> Result<Json<V
         };
         let missing = if catalog_is_empty(conn)? {
             vec![json!({"message": CATALOG_EMPTY, "url": ""})]
-        } else if load_current(&data_dir).is_none() {
+        } else if !recognition {
             vec![json!({"message": NO_RECOGNITION, "url": ""})]
         } else {
             vec![]

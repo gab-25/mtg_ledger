@@ -118,7 +118,11 @@ impl Hasher<'_> {
             return Ok(*h);
         }
         let bytes = std::fs::read(&path).map_err(|_| Why::Missing)?;
-        let image = decode(&bytes).ok_or(Why::Corrupt)?;
+        let Some(image) = decode(&bytes) else {
+            // the cache only checks that a file exists: drop it so the next update downloads it again
+            let _ = std::fs::remove_file(&path);
+            return Err(Why::Corrupt);
+        };
         let h = card_hash(&image);
         let mut pool = self.pool.lock().map_err(|_| Why::Missing)?;
         if !pool.contains_key(&name) {

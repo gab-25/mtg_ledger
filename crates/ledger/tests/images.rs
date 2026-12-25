@@ -454,3 +454,98 @@ async fn bulk_download_skips_what_is_on_disk_and_reports_missing() {
         .iter()
         .any(|p| p == "/n/0.jpg" || p == "/n/1.jpg" || p == "/l/1.jpg"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn throttled_download_waits_retry_after_and_tries_the_url_again() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(429).insert_header("retry-after", "1"))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    serve_images(&server).await;
+    let dir = tempfile::tempdir().unwrap();
+    let cache = ImageCache::new(dir.path().to_path_buf(), http::client());
+    let started = Instant::now();
+    let report = cache
+        .download_missing(targets(&server, 1), Duration::ZERO, |_, _| {})
+        .await
+        .unwrap();
+    assert!(
+        started.elapsed() >= Duration::from_millis(950),
+        "did not wait"
+    );
+    assert_eq!((report.downloaded, report.missing.len()), (1, 0));
+    assert_eq!(server.received_requests().await.unwrap().len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_503_pauses_every_worker_not_just_the_one_that_got_it() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(503).insert_header("retry-after", "1"))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    serve_images(&server).await;
+    let dir = tempfile::tempdir().unwrap();
+    let cache = ImageCache::new(dir.path().to_path_buf(), http::client());
+    let started = Instant::now();
+    let report = cache
+        .download_missing(targets(&server, 8), Duration::ZERO, |_, _| {})
+        .await
+        .unwrap();
+    assert!(started.elapsed() >= Duration::from_millis(950));
+    assert_eq!((report.downloaded, report.missing.len()), (8, 0));
+    // everything after the 503 was sent once the pause was over
+    let times = server.received_requests().await.unwrap().len();
+    assert_eq!(times, 9);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn too_many_consecutive_network_errors_abort_the_download() {
+    // Nothing listens there: every request fails without a response.
+    let dead: Vec<ImageTarget> = (0..200)
+        .map(|i| ImageTarget {
+            url: format!("http://127.0.0.1:1/n/{i}.jpg"),
+            fallback: None,
+        })
+        .collect();
+    let dir = tempfile::tempdir().unwrap();
+    let cache = ImageCache::new(dir.path().to_path_buf(), http::client());
+    let ticks = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let seen = ticks.clone();
+    let report = cache
+        .download_missing(dead, Duration::ZERO, move |_, _| {
+            seen.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        })
+        .await
+        .unwrap();
+    assert!(report.aborted);
+    assert!(
+        report.missing.len() < 40,
+        "{} marked missing",
+        report.missing.len()
+    );
+    assert!(ticks.load(std::sync::atomic::Ordering::Relaxed) < 40);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn answers_of_any_kind_reset_the_network_error_count() {
+    // 404s are "missing", not network trouble: a long run of them never aborts.
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let cache = ImageCache::new(dir.path().to_path_buf(), http::client());
+    let report = cache
+        .download_missing(targets(&server, 60), Duration::ZERO, |_, _| {})
+        .await
+        .unwrap();
+    assert!(!report.aborted);
+    assert_eq!(report.missing.len(), 60);
+}

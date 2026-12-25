@@ -12,7 +12,7 @@ use tokio::sync::watch;
 use super::import::{import, ImportReport};
 use super::matcher::{match_rows, MatchResult};
 use super::{cardtrader, scryfall, Sources};
-use crate::images::{ImageCache, ImageCacheDir, ImageTarget, BULK_INTERVAL};
+use crate::images::{ImageCache, ImageCacheDir, ImageTarget, BULK_INTERVAL, MAX_NETWORK_ERRORS};
 use crate::vision::build::{build_from_rows, read_rows, BuildReport, Problem, STORE_BATCH};
 use crate::vision::index::encode;
 use crate::vision::store::{index_path, vision_dir};
@@ -30,6 +30,8 @@ pub struct VisionConfig {
     pub data_dir: PathBuf,
     /// Minimum time between two image requests; [`BULK_INTERVAL`] outside tests.
     pub request_interval: Duration,
+    /// Consecutive image requests without any answer after which the images phase gives up.
+    pub max_network_errors: u32,
 }
 
 impl VisionConfig {
@@ -37,6 +39,7 @@ impl VisionConfig {
         Self {
             data_dir,
             request_interval: BULK_INTERVAL,
+            max_network_errors: MAX_NETWORK_ERRORS,
         }
     }
 }
@@ -329,6 +332,11 @@ async fn run(inner: &Arc<Inner>) -> Result<()> {
     Ok(())
 }
 
+/// The error of a phase that follows the import: says that the catalog itself is already imported.
+fn after_import(what: &str, e: Error) -> Error {
+    Error::Source(format!("Catalog imported; {what} failed: {e}"))
+}
+
 fn store_report(inner: &Inner, lines: &[String], updated_at: Option<&str>) -> Result<()> {
     let stored = serde_json::to_string(lines).map_err(|e| Error::Source(e.to_string()))?;
     inner.db.with(|conn| {
@@ -347,10 +355,14 @@ fn store_report(inner: &Inner, lines: &[String], updated_at: Option<&str>) -> Re
 async fn images_and_index(inner: &Arc<Inner>, vision: &VisionConfig) -> Result<Vec<String>> {
     let mut lines = Vec::new();
     let images_dir = vision.data_dir.join("images");
-    let cache = ImageCache::new(images_dir.clone(), inner.client.clone());
+    let cache = ImageCache::new(images_dir.clone(), inner.client.clone())
+        .with_max_network_errors(vision.max_network_errors);
 
     inner.set_phase(Phase::Images);
-    let rows = inner.db.with(|conn| read_rows(conn))?;
+    let rows = inner
+        .db
+        .with(|conn| read_rows(conn))
+        .map_err(|e| after_import("card images", e))?;
     let mut seen = std::collections::HashSet::new();
     let targets: Vec<ImageTarget> = rows
         .iter()
@@ -380,7 +392,8 @@ async fn images_and_index(inner: &Arc<Inner>, vision: &VisionConfig) -> Result<V
                     s.total = Some(total);
                 });
             })
-            .await?
+            .await
+            .map_err(|e| after_import("card images", e))?
     };
     lines.push(format!(
         "Images: {} downloaded, {} already cached, {} missing",
@@ -388,6 +401,12 @@ async fn images_and_index(inner: &Arc<Inner>, vision: &VisionConfig) -> Result<V
         report.already_cached,
         report.missing.len()
     ));
+    if report.aborted {
+        lines.push(
+            "WARNING: the image download stopped because the network did not answer; run the update again to resume"
+                .to_owned(),
+        );
+    }
     if !report.missing.is_empty() {
         lines.push(format!(
             "WARNING: {} card images could not be downloaded (e.g. {})",
@@ -404,7 +423,9 @@ async fn images_and_index(inner: &Arc<Inner>, vision: &VisionConfig) -> Result<V
             build_and_write(&inner, rows, &ImageCacheDir::new(images_dir), &data_dir)
         })
         .await
-        .map_err(|e| Error::Source(format!("index: {e}")))??
+        .map_err(|e| Error::Source(format!("index: {e}")))
+        .and_then(|built| built)
+        .map_err(|e| after_import("scan index", e))?
     };
     lines.push(format!(
         "Index: {} entries, {} with hash, {} without hash",

@@ -492,3 +492,70 @@ async fn catalog_is_searchable_before_images_finish() {
     assert_eq!(job.wait().await.state, JobState::Done);
     assert!(ledger::vision::store::load_current(data.path()).is_some());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn images_failure_says_the_catalog_was_imported() {
+    let s = with_images(Duration::ZERO).await;
+    let db = Db::open_in_memory().unwrap();
+    let (cache, data) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    // A file where the image folder should be: storing an image fails (like a full disk would).
+    std::fs::write(data.path().join("images"), b"in the way").unwrap();
+    let job = vision_job(&db, &s, cache.path(), data.path());
+    job.start().unwrap();
+    let status = job.wait().await;
+    assert_eq!(status.state, JobState::Failed, "{status:?}");
+    let error = status.error.unwrap();
+    assert!(
+        error.starts_with("Catalog imported; card images failed: "),
+        "{error}"
+    );
+    assert!(catalog_cards(&db) > 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn index_failure_says_the_catalog_was_imported() {
+    let s = with_images(Duration::ZERO).await;
+    let db = Db::open_in_memory().unwrap();
+    let (cache, data) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    std::fs::write(data.path().join("vision"), b"in the way").unwrap();
+    let job = vision_job(&db, &s, cache.path(), data.path());
+    job.start().unwrap();
+    let status = job.wait().await;
+    assert_eq!(status.state, JobState::Failed, "{status:?}");
+    let error = status.error.unwrap();
+    assert!(
+        error.starts_with("Catalog imported; scan index failed: "),
+        "{error}"
+    );
+    assert!(catalog_cards(&db) > 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn network_down_during_images_warns_and_still_builds_the_index() {
+    let mut s = Setup::new();
+    // Image URLs on a port where nothing listens.
+    let cards = CARDS.replace("https://img/", "http://127.0.0.1:1/img/");
+    s.bulk = ResponseTemplate::new(200).set_body_bytes(gzip(&cards));
+    s.cards = cards;
+    mount(&s).await;
+    let db = Db::open_in_memory().unwrap();
+    let (cache, data) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let job = job(&db, &s, cache.path()).with_vision(VisionConfig {
+        request_interval: Duration::ZERO,
+        max_network_errors: 2,
+        ..VisionConfig::new(data.path().to_path_buf())
+    });
+    job.start().unwrap();
+    let status = job.wait().await;
+    assert_eq!(status.state, JobState::Done, "{status:?}");
+    assert!(
+        status
+            .report
+            .iter()
+            .any(|l| l.starts_with("WARNING:") && l.contains("network did not answer")),
+        "{:?}",
+        status.report
+    );
+    line(&status.report, "Index: ");
+    assert!(ledger::vision::store::load_current(data.path()).is_some());
+}

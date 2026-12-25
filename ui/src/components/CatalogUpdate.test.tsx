@@ -1,4 +1,5 @@
 import { screen } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import * as catalog from "../api/catalog";
 import * as update from "../api/catalogUpdate";
@@ -56,6 +57,18 @@ describe("CatalogUpdate", () => {
     expect(screen.getByText("3 CardTrader blueprints unmatched.")).toBeInTheDocument();
     expect(screen.getByText("Last updated 23 Dec 2026")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Update catalog" })).toBeEnabled();
+  }, 10000);
+
+  it("refreshes the catalog as soon as the import is over, not only at the end of the job", async () => {
+    const spy = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+    const catalogCalls = () => spy.mock.calls.filter(([f]) => JSON.stringify(f?.queryKey) === '["catalog"]').length;
+    vi.mocked(update.getCatalogUpdate)
+      .mockResolvedValueOnce(job({ state: "running", phase: "import" }))
+      .mockResolvedValue(job({ state: "running", phase: "images", done: 5, total: 100 }));
+    renderButton();
+    expect(await screen.findByRole("button", { name: "Downloading card images… 5 / 100" }, { timeout: 4000 })).toBeDisabled();
+    expect(catalogCalls()).toBe(1);
+    spy.mockRestore();
   }, 10000);
 
   it("idle shows the last update kept by the server", async () => {

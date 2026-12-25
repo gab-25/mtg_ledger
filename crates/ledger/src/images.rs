@@ -54,6 +54,7 @@ pub struct ImageCache {
     files: ImageCacheDir,
     client: reqwest::Client,
     slots: Arc<Semaphore>,
+    max_network_errors: u32,
 }
 
 /// `(file extension, content type)` taken from the path of the URL; `.jpg` when it says nothing usable.
@@ -78,33 +79,41 @@ impl ImageCache {
             files: ImageCacheDir::new(dir),
             client,
             slots: Arc::new(Semaphore::new(MAX_CONCURRENT_DOWNLOADS)),
+            max_network_errors: MAX_NETWORK_ERRORS,
         }
+    }
+
+    /// A bulk download gives up after `n` consecutive requests without any answer ([`MAX_NETWORK_ERRORS`] by
+    /// default).
+    pub fn with_max_network_errors(mut self, n: u32) -> Self {
+        self.max_network_errors = n;
+        self
     }
 
     /// The image at `url` with its content type: from disk when cached, otherwise downloaded and stored.
     /// `None` when the URL is not http(s), the source answers with an error or the network is unreachable;
     /// nothing is written in that case.
     pub async fn get(&self, url: &str) -> Result<Option<(Bytes, &'static str)>> {
-        self.fetch(url, None).await
+        Ok(match self.fetch(url, None).await? {
+            Fetched::Got(bytes, content_type) => Some((bytes, content_type)),
+            _ => None,
+        })
     }
 
-    /// [`get`](Self::get), waiting for `pacer` before every network request.
-    async fn fetch(
-        &self,
-        url: &str,
-        pacer: Option<&Pacer>,
-    ) -> Result<Option<(Bytes, &'static str)>> {
+    /// [`get`](Self::get), waiting for `pacer` before every network request. On 429/503 the pacer is paused
+    /// for the `Retry-After` of the answer and the URL is requested once more.
+    async fn fetch(&self, url: &str, pacer: Option<&Pacer>) -> Result<Fetched> {
         let Ok(parsed) = url::Url::parse(url) else {
-            return Ok(None);
+            return Ok(Fetched::Absent);
         };
         if !matches!(parsed.scheme(), "http" | "https") {
-            return Ok(None);
+            return Ok(Fetched::Absent);
         }
         let (_, content_type) = kind_of(&parsed);
         let path = self.files.path_of(url);
 
         match tokio::fs::read(&path).await {
-            Ok(bytes) => return Ok(Some((bytes.into(), content_type))),
+            Ok(bytes) => return Ok(Fetched::Got(bytes.into(), content_type)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(io(e)),
         }
@@ -114,14 +123,27 @@ impl ImageCache {
             .acquire()
             .await
             .map_err(|e| Error::Source(e.to_string()))?;
-        if let Some(pacer) = pacer {
-            pacer.wait().await;
-        }
-        let Ok(res) = self.client.get(parsed).send().await else {
-            return Ok(None);
+        let mut attempts = 0;
+        let res = loop {
+            if let Some(pacer) = pacer {
+                pacer.wait().await;
+            }
+            let Ok(res) = self.client.get(parsed.clone()).send().await else {
+                return Ok(Fetched::NoResponse);
+            };
+            let throttled = matches!(res.status().as_u16(), 429 | 503);
+            if !throttled || attempts > 0 {
+                break res;
+            }
+            attempts += 1;
+            let wait = retry_after(&res);
+            match pacer {
+                Some(pacer) => pacer.pause(wait),
+                None => tokio::time::sleep(wait).await,
+            }
         };
         if !res.status().is_success() {
-            return Ok(None);
+            return Ok(Fetched::Absent);
         }
         let is_image = res
             .headers()
@@ -129,10 +151,10 @@ impl ImageCache {
             .and_then(|v| v.to_str().ok())
             .is_some_and(|v| v.trim().to_ascii_lowercase().starts_with("image/"));
         if !is_image {
-            return Ok(None);
+            return Ok(Fetched::Absent);
         }
         let Ok(body) = res.bytes().await else {
-            return Ok(None);
+            return Ok(Fetched::NoResponse);
         };
 
         tokio::fs::create_dir_all(self.files.dir())
@@ -152,8 +174,34 @@ impl ImageCache {
             let _ = tokio::fs::remove_file(&part).await;
             return Err(io(e));
         }
-        Ok(Some((body, content_type)))
+        Ok(Fetched::Got(body, content_type))
     }
+}
+
+/// How a request for an image ended.
+enum Fetched {
+    Got(Bytes, &'static str),
+    /// Not usable: not http(s), an error status, not an image.
+    Absent,
+    /// The network failed or timed out: no answer at all.
+    NoResponse,
+}
+
+/// The longest pause a `Retry-After` can ask for.
+const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
+/// Pause when a throttled answer does not say how long.
+const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(5);
+/// Consecutive requests without any answer after which a bulk download gives up.
+pub const MAX_NETWORK_ERRORS: u32 = 20;
+
+/// The `Retry-After` of a throttled answer (seconds), capped.
+fn retry_after(res: &reqwest::Response) -> Duration {
+    res.headers()
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .map_or(DEFAULT_RETRY_AFTER, Duration::from_secs)
+        .min(MAX_RETRY_AFTER)
 }
 
 /// Hands out request slots at least `interval` apart, however many tasks wait on it.
@@ -180,6 +228,13 @@ impl Pacer {
         };
         tokio::time::sleep_until(slot).await;
     }
+
+    /// No slot comes before `by` from now (the source asked to slow down), for every waiting task.
+    pub fn pause(&self, by: Duration) {
+        let mut next = self.next.lock().unwrap_or_else(|e| e.into_inner());
+        let until = Instant::now() + by;
+        *next = Some(next.map_or(until, |n| n.max(until)));
+    }
 }
 
 /// One image to have in the cache: `url`, or `fallback` when `url` cannot be had.
@@ -196,6 +251,9 @@ pub struct DownloadReport {
     pub already_cached: usize,
     /// The URLs of the targets that could not be downloaded (404, network error, not an image).
     pub missing: Vec<String>,
+    /// The download stopped early: too many consecutive requests got no answer at all (the network is down).
+    /// The targets not tried are neither downloaded nor in `missing`.
+    pub aborted: bool,
 }
 
 impl ImageCache {
@@ -213,23 +271,28 @@ impl ImageCache {
         let next = Arc::new(AtomicU64::new(0));
         let done = Arc::new(AtomicU64::new(0));
         let pacer = Arc::new(Pacer::new(interval));
+        let net = Arc::new(NetErrors::new(self.max_network_errors));
         let progress = Arc::new(progress);
         let mut workers = tokio::task::JoinSet::new();
         for _ in 0..MAX_CONCURRENT_DOWNLOADS {
-            let (this, targets, next, done, pacer, progress) = (
+            let (this, targets, next, done, pacer, progress, net) = (
                 self.clone(),
                 targets.clone(),
                 next.clone(),
                 done.clone(),
                 pacer.clone(),
                 progress.clone(),
+                net.clone(),
             );
             workers.spawn(async move {
                 let mut report = DownloadReport::default();
                 loop {
+                    if net.aborted() {
+                        break;
+                    }
                     let i = next.fetch_add(1, Ordering::Relaxed) as usize;
                     let Some(target) = targets.get(i) else { break };
-                    match this.ensure(target, &pacer).await? {
+                    match this.ensure(target, &pacer, &net).await? {
                         Ensured::Cached => report.already_cached += 1,
                         Ensured::Downloaded => report.downloaded += 1,
                         Ensured::Missing => report.missing.push(target.url.clone()),
@@ -247,10 +310,16 @@ impl ImageCache {
             all.missing.extend(part.missing);
         }
         all.missing.sort();
+        all.aborted = net.aborted();
         Ok(all)
     }
 
-    async fn ensure(&self, target: &ImageTarget, pacer: &Pacer) -> Result<Ensured> {
+    async fn ensure(
+        &self,
+        target: &ImageTarget,
+        pacer: &Pacer,
+        net: &NetErrors,
+    ) -> Result<Ensured> {
         let urls: Vec<&str> = std::iter::once(target.url.as_str())
             .chain(target.fallback.as_deref())
             .filter(|u| !u.is_empty())
@@ -264,8 +333,16 @@ impl ImageCache {
             }
         }
         for url in urls {
-            if self.fetch(url, Some(pacer)).await?.is_some() {
-                return Ok(Ensured::Downloaded);
+            match self.fetch(url, Some(pacer)).await? {
+                Fetched::Got(..) => {
+                    net.answered();
+                    return Ok(Ensured::Downloaded);
+                }
+                Fetched::Absent => net.answered(),
+                Fetched::NoResponse => net.failed(),
+            }
+            if net.aborted() {
+                return Ok(Ensured::Missing);
             }
         }
         Ok(Ensured::Missing)
@@ -276,4 +353,36 @@ enum Ensured {
     Cached,
     Downloaded,
     Missing,
+}
+
+/// The run of consecutive requests that got no answer; shared by the workers of a bulk download.
+struct NetErrors {
+    run: std::sync::atomic::AtomicU32,
+    limit: u32,
+}
+
+impl NetErrors {
+    fn new(limit: u32) -> Self {
+        Self {
+            run: std::sync::atomic::AtomicU32::new(0),
+            limit,
+        }
+    }
+
+    fn failed(&self) {
+        self.run.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Any answer, even a 404, shows the network works.
+    fn answered(&self) {
+        let _ = self
+            .run
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                (n < self.limit).then_some(0)
+            });
+    }
+
+    fn aborted(&self) -> bool {
+        self.run.load(Ordering::Relaxed) >= self.limit
+    }
 }
