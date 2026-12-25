@@ -43,6 +43,7 @@ async fn harness() -> Harness {
             http::client_with(std::time::Duration::from_secs(2)),
         ),
         media_dir: dir.path().join("media"),
+        data_dir: dir.path().to_path_buf(),
         ui_dir: None,
     });
     let res = app

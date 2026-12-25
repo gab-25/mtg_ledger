@@ -18,7 +18,9 @@ pub type FieldErrors = HashMap<String, Vec<String>>;
 /// Sealed products are stored as Near Mint and non-foil.
 const PRODUCT_CONDITION: Condition = Condition::NearMint;
 /// The largest quantity of a stack (a 32-bit integer, as the old database held it).
-pub(super) const MAX_QUANTITY: i64 = 2_147_483_647;
+pub(super) const MAX_QUANTITY: i64 = MAX_QUANTITY_VALUE;
+/// The same limit, for the scan API's validation.
+pub const MAX_QUANTITY_VALUE: i64 = 2_147_483_647;
 
 #[derive(Debug)]
 pub enum ItemError {
@@ -304,6 +306,43 @@ pub(super) fn put_copies(tx: &Connection, c: &Copies) -> Result<(i64, bool), Ite
             Ok((id, true))
         }
     }
+}
+
+/// Puts copies saved from a scan into the collection: added to the oldest identical stack, or a new one, with the
+/// scan's lot (a blank lot leaves the stack's own). Sealed products are stored as Near Mint and non-foil.
+pub fn add_scanned(
+    conn: &Connection,
+    printing_id: &str,
+    condition: Condition,
+    language: Language,
+    foil: bool,
+    quantity: i64,
+    lot: Option<i64>,
+) -> Result<(), ItemError> {
+    let sealed: bool = conn.query_row(
+        "SELECT kind = 'sealed' FROM printing WHERE id = ?1",
+        [printing_id],
+        |r| r.get(0),
+    )?;
+    let (condition, foil) = if sealed {
+        (PRODUCT_CONDITION, false)
+    } else {
+        (condition, foil)
+    };
+    put_copies(
+        conn,
+        &Copies {
+            printing_id,
+            condition,
+            language,
+            foil,
+            quantity,
+            cost: None,
+            location: "",
+            lot,
+        },
+    )?;
+    Ok(())
 }
 
 /// What `add` did: the item, whether the copies were merged into an existing stack, the quantity added and, when

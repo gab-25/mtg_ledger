@@ -11,6 +11,7 @@ pub mod purchases;
 pub mod reports;
 pub mod repricing;
 pub mod sale;
+pub mod scan;
 pub mod search;
 pub mod sync;
 pub mod text;

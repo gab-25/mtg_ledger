@@ -16,6 +16,7 @@ pub struct Harness {
     pub cookie: String,
     pub db: Db,
     pub media: std::path::PathBuf,
+    pub data_dir: std::path::PathBuf,
     _dir: tempfile::TempDir,
 }
 
@@ -46,6 +47,7 @@ pub async fn harness_with(jobs: impl FnOnce(&Db) -> ledger::sync::job::SyncJobs)
         launch,
         images: ledger::images::ImageCache::new(dir.path().join("images"), http::client()),
         media_dir: dir.path().join("media"),
+        data_dir: dir.path().to_path_buf(),
         ui_dir: None,
     });
     let res = app
@@ -68,6 +70,7 @@ pub async fn harness_with(jobs: impl FnOnce(&Db) -> ledger::sync::job::SyncJobs)
         cookie: cookies.join("; "),
         db,
         media: dir.path().join("media"),
+        data_dir: dir.path().to_path_buf(),
         _dir: dir,
     }
 }

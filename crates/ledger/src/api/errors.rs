@@ -20,6 +20,14 @@ pub enum ApiError {
     Invalid(HashMap<String, Vec<String>>),
     NotAuthenticated,
     CsrfFailed,
+    /// 409 `closed`: the scan session was already saved.
+    Closed,
+    /// 503 `service_missing`: something the action needs is not there (yet).
+    ServiceMissing(String),
+    /// 415 `unsupported_media_type`: the request body is not of the kind the endpoint reads.
+    UnsupportedMediaType(String),
+    /// 400 `parse_error`: the JSON body does not parse.
+    ParseError,
     Internal(String),
 }
 
@@ -41,6 +49,24 @@ impl IntoResponse for ApiError {
                 "not_authenticated",
             ),
             ApiError::CsrfFailed => detail(StatusCode::FORBIDDEN, "CSRF Failed.", "csrf_failed"),
+            ApiError::Closed => detail(
+                StatusCode::CONFLICT,
+                "This scan session was already saved.",
+                "closed",
+            ),
+            ApiError::ServiceMissing(msg) => {
+                detail(StatusCode::SERVICE_UNAVAILABLE, &msg, "service_missing")
+            }
+            ApiError::UnsupportedMediaType(kind) => detail(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                &format!("Unsupported media type \"{kind}\" in request."),
+                "unsupported_media_type",
+            ),
+            ApiError::ParseError => detail(
+                StatusCode::BAD_REQUEST,
+                "JSON parse error - the request body is not valid JSON.",
+                "parse_error",
+            ),
             ApiError::Internal(msg) => {
                 eprintln!("internal error: {msg}");
                 detail(

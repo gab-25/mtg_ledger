@@ -22,7 +22,7 @@ const PATH_SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'~')
     .remove(b':');
 
-fn image(id: &str, stored: &str, size: &str) -> String {
+pub(super) fn image(id: &str, stored: &str, size: &str) -> String {
     if stored.is_empty() {
         String::new()
     } else {

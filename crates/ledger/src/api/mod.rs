@@ -18,6 +18,7 @@ pub mod reports;
 pub mod repricing;
 pub mod sale;
 pub mod saved_views;
+pub mod scan;
 pub mod ship;
 pub mod shipments;
 pub mod static_ui;
@@ -50,6 +51,8 @@ pub struct AppState {
     pub images: ImageCache,
     /// Where uploaded files (purchase attachments) live; `/media/` serves them.
     pub media_dir: PathBuf,
+    /// The app's data directory: the recognition index lives under `vision/`.
+    pub data_dir: PathBuf,
     pub ui_dir: Option<PathBuf>,
 }
 
@@ -154,6 +157,26 @@ pub fn router(state: AppState) -> Router {
             get(purchases::attachment).delete(purchases::delete_attachment),
         )
         .route("/purchases/{id}/list/", post(purchases::list_lot))
+        .route("/scan/setup/", get(scan::setup))
+        .route("/scan/sessions/", get(scan::sessions).post(scan::start))
+        .route(
+            "/scan/sessions/{uuid}/",
+            get(scan::session_detail)
+                .patch(scan::session_detail)
+                .delete(scan::session_detail),
+        )
+        .route(
+            "/scan/sessions/{uuid}/captures/",
+            post(scan::captures).layer(DefaultBodyLimit::max(scan::CAPTURE_LIMIT)),
+        )
+        .route("/scan/sessions/{uuid}/search/", get(scan::search))
+        .route("/scan/sessions/{uuid}/manual/", post(scan::manual))
+        .route("/scan/sessions/{uuid}/review/", get(scan::review))
+        .route("/scan/sessions/{uuid}/save/", post(scan::save))
+        .route("/scan/lines/{uuid}/", patch(scan::line_detail))
+        .route("/scan/lines/{uuid}/undo/", post(scan::line_undo))
+        .route("/scan/lines/{uuid}/confirm/", post(scan::line_confirm))
+        .route("/scan/lines/{uuid}/frame.jpg", get(scan::line_frame))
         .route("/catalog/", get(catalog::catalog))
         .route("/catalog/categories/", get(catalog::categories))
         .route(

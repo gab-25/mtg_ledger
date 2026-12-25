@@ -40,6 +40,7 @@ async fn harness() -> Harness {
         launch,
         images: ledger::images::ImageCache::new(dir.path().join("images"), http::client()),
         media_dir: dir.path().join("media"),
+        data_dir: dir.path().to_path_buf(),
         ui_dir: None,
     });
     let res = app
