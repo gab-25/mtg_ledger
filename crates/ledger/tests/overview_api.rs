@@ -12,7 +12,7 @@ const COUNTERSPELL: &str = "mtg:dmr:45";
 const SOLITUDE: &str = "mtg:mh2:32";
 const BOX: &str = "mtg:sealed:dmu-draft-booster-box";
 
-/// Noon UTC, `days_ago` days back (the same Rome day).
+/// Noon UTC, `days_ago` days back (the same Rome day). Use `days_ago >= 1`: noon today may still be in the future.
 fn at(days_ago: i64) -> String {
     (Utc::now() - Duration::days(days_ago))
         .format("%Y-%m-%dT12:00:00.000000+00:00")
@@ -177,7 +177,7 @@ async fn revenue() {
     let mut fx = Fx::new().await;
     let mtg = fx.item(SHEOLDRED, 5, None);
     for (id, days, total, state) in [
-        (1, 0, 2000, "paid"),
+        (1, 1, 2000, "paid"),
         (2, 3, 1000, "paid"),
         (3, 40, 750, "paid"),
         (4, 1, 9900, "canceled"),
