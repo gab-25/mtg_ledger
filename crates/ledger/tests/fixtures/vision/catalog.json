@@ -1,0 +1,166 @@
+{
+  "rows": [
+    {
+      "id": "mtg:aaa:001",
+      "image": "cards/1.png",
+      "image_large": "cards/1.png",
+      "kind": "card",
+      "name": "Card 01",
+      "number": "1",
+      "rarity": "common",
+      "set_code": "aaa"
+    },
+    {
+      "id": "mtg:aaa:002",
+      "image": "cards/2.png",
+      "image_large": "cards/2.png",
+      "kind": "card",
+      "name": "Card 02",
+      "number": "2",
+      "rarity": "common",
+      "set_code": "aaa"
+    },
+    {
+      "id": "mtg:aaa:003",
+      "image": "cards/3.png",
+      "image_large": "cards/3.png",
+      "kind": "card",
+      "name": "Card 03",
+      "number": "3",
+      "rarity": "common",
+      "set_code": "aaa"
+    },
+    {
+      "id": "mtg:aaa:004",
+      "image": "cards/4.png",
+      "image_large": "cards/4.png",
+      "kind": "card",
+      "name": "Card 04",
+      "number": "4",
+      "rarity": "common",
+      "set_code": "aaa"
+    },
+    {
+      "id": "mtg:aaa:005",
+      "image": "cards/5.png",
+      "image_large": "cards/5.png",
+      "kind": "card",
+      "name": "Card 05",
+      "number": "5",
+      "rarity": "common",
+      "set_code": "aaa"
+    },
+    {
+      "id": "mtg:aaa:006",
+      "image": "cards/6.png",
+      "image_large": "cards/6.png",
+      "kind": "card",
+      "name": "Card 06",
+      "number": "6",
+      "rarity": "common",
+      "set_code": "aaa"
+    },
+    {
+      "id": "mtg:bbb:007",
+      "image": "cards/7.png",
+      "image_large": "cards/7.png",
+      "kind": "card",
+      "name": "Card 07",
+      "number": "7",
+      "rarity": "common",
+      "set_code": "bbb"
+    },
+    {
+      "id": "mtg:bbb:008",
+      "image": "cards/8.png",
+      "image_large": "cards/8.png",
+      "kind": "card",
+      "name": "Card 08",
+      "number": "8",
+      "rarity": "common",
+      "set_code": "bbb"
+    },
+    {
+      "id": "mtg:bbb:009",
+      "image": "cards/9.png",
+      "image_large": "cards/9.png",
+      "kind": "card",
+      "name": "Card 09",
+      "number": "9",
+      "rarity": "common",
+      "set_code": "bbb"
+    },
+    {
+      "id": "mtg:bbb:010",
+      "image": "cards/10.png",
+      "image_large": null,
+      "kind": "card",
+      "name": "Card 10",
+      "number": "10",
+      "rarity": "common",
+      "set_code": "bbb"
+    },
+    {
+      "id": "mtg:bbb:011",
+      "image": "cards/11.png",
+      "image_large": "cards/11.png",
+      "kind": "card",
+      "name": "Card 11",
+      "number": "11",
+      "rarity": "common",
+      "set_code": "bbb"
+    },
+    {
+      "id": "mtg:bbb:012",
+      "image": "cards/12.png",
+      "image_large": "cards/12.png",
+      "kind": "card",
+      "name": "Card 12",
+      "number": "12",
+      "rarity": "common",
+      "set_code": "bbb"
+    },
+    {
+      "id": "mtg:aaa:107",
+      "image": "cards/7.png",
+      "image_large": "cards/7.png",
+      "kind": "card",
+      "name": "Card 07",
+      "number": "107",
+      "rarity": "common",
+      "set_code": "aaa"
+    },
+    {
+      "id": "mtg:bbb:200",
+      "image": null,
+      "image_large": null,
+      "kind": "card",
+      "name": "Card Without Image",
+      "number": "200",
+      "rarity": "common",
+      "set_code": "bbb"
+    },
+    {
+      "id": "mtg:aaa:sealed-1",
+      "image": "cards/1.png",
+      "image_large": "cards/1.png",
+      "kind": "sealed",
+      "name": "Box",
+      "number": "",
+      "rarity": null,
+      "set_code": "aaa"
+    }
+  ],
+  "sets": [
+    {
+      "code": "aaa",
+      "name": "Set A",
+      "released_at": "2020-01-01"
+    },
+    {
+      "code": "bbb",
+      "name": "Set B",
+      "released_at": "2021-01-01"
+    }
+  ]
+}

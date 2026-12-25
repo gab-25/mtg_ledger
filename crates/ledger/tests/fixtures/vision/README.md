@@ -1,0 +1,46 @@
+# Fixture golden della visione
+
+Prodotte una volta dal riferimento Python `reference/cardledger_vision` (v0.4.0) con `generate.py`. Sono la verità di
+confronto dei test del modulo `vision` in Rust (pHash, indice, rilevamento, `recognize`).
+
+Versioni usate: Python 3.15.2, OpenCV (opencv-python-headless) 5.1.0, numpy 2.5.5 (pinnate da
+`reference/cardledger_vision/uv.lock`; sono anche scritte in `expected.json`, chiave `versions`).
+
+## File
+
+- `cards/{1..12}.png`: carte sintetiche `card_image(seed)` (488x680) di `tests/conftest.py`.
+- `photos/*.png`, `photos/jpeg_q70.jpg`: foto di prova (altezza 1000 px, `photo_of` dimezzata con INTER_AREA): una
+  carta a vari angoli e sfondi (`cNN_aANGOLO_bgSEED`, `am` = angolo negativo; 180 = capovolta), una carta che sborda
+  dalla guida (`spill_*`), la sola carta come foto intera (`frame_card5`, `frame_margin_card6`), foto sfocata e
+  rumorosa, una carta non in catalogo (`unknown_card99`), tavolo vuoto, mano (forma liscia), tappetino affollato.
+- `catalog.json`: `{"sets": [...], "rows": [...]}` come lo legge `cardledger_vision`; percorsi immagine relativi a
+  questa cartella. 12 carte (set `aaa` = 1-6, `bbb` = 7-12), una ristampa della carta 7 (`mtg:aaa:107`, stessa
+  immagine, stesso nome, set `aaa`), una carta senza `image_large` (la 10), una senza immagine (`mtg:bbb:200`, entra
+  senza hash), un prodotto `kind: "sealed"` (ignorato).
+- `index.bin`: `build_index("mtg", ..., confirm_only=True)` (come l'app). `index_open.bin`: `confirm_only=False`.
+  Le due si differenziano per il flag e per l'ora di costruzione (`built_at`, secondi).
+- `expected.json`:
+  - `entries`: id/nome/set/numero/hash di ogni riga dell'indice (ordinata per id);
+  - `cards`: hash esadecimale di ogni carta, forma (h, w) e sha256 dell'`inner`;
+  - `card1_intermediates`: per la carta 1, forma dell'inner, array 64x64 dopo INTER_AREA (`gray64`, float64 in JSON
+    a round-trip esatto, e `gray64_hex` con `float.hex`), blocco DCT 16x16 (`dct16`, `dct16_hex`) e mediana;
+  - `photos.{nome}`: `size_wh`, `shows_card`, `set_lock` (set della carta mostrata), `work_size_wh` e `work_scale`
+    (la foto di lavoro di `detect`: altezza 1000, larghezza round(w*scala)), `quads_photo` (uscita di
+    `detect.quads`, coordinate della foto) e `quads_work` (le stesse per `work_scale`, cioe' nelle coordinate della
+    foto di lavoro, dove il piano chiede angoli entro 3 px), hash e distanze del primo quad, e `recognize` per
+    `confirm`/`open` x `nolock`/`lock` (`outcome`, `product_id`, `candidates`);
+  - `decide`: `recognize_hash` sull'hash di ogni carta (distanze a tutte le righe incluse), per i due indici, con e
+    senza lock.
+  Le distanze sono `null` per le righe senza hash.
+
+## Rigenerare
+
+Da `reference/cardledger_vision` (uv scarica Python e le ruote; le cartelle di cache restano in `.superpowers/`,
+ignorata da git):
+
+    cd reference/cardledger_vision
+    UV_CACHE_DIR=../../.superpowers/uv-cache UV_PYTHON_INSTALL_DIR=../../.superpowers/uv-python \
+      uv run python ../../crates/ledger/tests/fixtures/vision/generate.py
+
+Tutto e' con seed fissi: due esecuzioni producono file identici, tranne `built_at` negli header di `index.bin` e
+`index_open.bin`. Rigenerare solo se cambia il riferimento; i test Rust non devono richiederlo.
