@@ -68,6 +68,8 @@ pub struct Index {
     pub numbers: Vec<String>,
     pub has_hash: Vec<bool>,
     pub hashes: Vec<[u8; 32]>,
+    /// The recognition's normalized keys, built on first use (the rows are not expected to change after `load`).
+    pub(crate) match_keys: std::sync::OnceLock<crate::vision::recognize::MatchKeys>,
 }
 
 /// Python's `_json`: keys sorted (serde_json's map is a BTreeMap), compact, UTF-8 as is.
@@ -173,6 +175,7 @@ impl Index {
             numbers: strings_of(&strings, "numbers", n)?,
             has_hash,
             hashes,
+            match_keys: std::sync::OnceLock::new(),
         })
     }
 

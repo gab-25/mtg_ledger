@@ -4,12 +4,15 @@
 //!
 //! Synchronous and CPU-bound: callers on an async runtime run it on a blocking thread.
 
+use std::collections::HashMap;
+
 use image::RgbImage;
+use serde::Serialize;
 
 use super::detect::{portrait, quads, warp, Quad};
 use super::images::{decode_color, resize_area};
 use super::index::Index;
-use super::phash::{hamming, hash_card, CARD_SIZE};
+use super::phash::{hash_card, CARD_SIZE};
 
 pub const MAX_CANDIDATES: usize = 5;
 const REFINE_STEPS: [f64; 5] = [-0.03, -0.015, 0.015, 0.03, 0.05];
@@ -22,31 +25,52 @@ const REFINED_OUTLINES: usize = 4;
 const FRAME_GROWTH: [f64; 4] = [1.04, 1.08, 1.12, 1.16];
 const NO_OUTLINE_MAX: u32 = 56;
 
-/// The answer: `outcome` is `ok`, `ambiguous`, `not_found` or `no_card`; `product_id` is set only with `ok`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// What the recognition answers, serialised in lowercase as `cardledger_vision` names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutcomeKind {
+    Ok,
+    Ambiguous,
+    NotFound,
+    NoCard,
+}
+
+impl OutcomeKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            OutcomeKind::Ok => "ok",
+            OutcomeKind::Ambiguous => "ambiguous",
+            OutcomeKind::NotFound => "not_found",
+            OutcomeKind::NoCard => "no_card",
+        }
+    }
+}
+
+/// The answer: `product_id` is set only with `Ok`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Outcome {
-    pub outcome: String,
+    pub outcome: OutcomeKind,
     pub product_id: Option<String>,
     pub candidates: Vec<String>,
 }
 
 impl Outcome {
-    fn new(outcome: &str, product_id: Option<String>, candidates: Vec<String>) -> Outcome {
+    fn new(outcome: OutcomeKind, product_id: Option<String>, candidates: Vec<String>) -> Outcome {
         Outcome {
-            outcome: outcome.to_string(),
+            outcome,
             product_id,
             candidates,
         }
     }
 
     fn no_card() -> Outcome {
-        Outcome::new("no_card", None, Vec::new())
+        Outcome::new(OutcomeKind::NoCard, None, Vec::new())
     }
 }
 
 /// Python's `str.casefold` for the cases that occur in card names (lowercase, sharp s folded).
 fn casefold(s: &str) -> String {
-    s.to_lowercase().replace('ß', "ss")
+    s.to_lowercase().replace('\u{df}', "ss")
 }
 
 fn name_key(name: &str) -> String {
@@ -70,23 +94,54 @@ fn set_key(set_code: &str) -> String {
     casefold(set_code.trim())
 }
 
-/// The normalized keys of every entry.
-struct Keys {
-    names: Vec<String>,
-    numbers: Vec<String>,
-    sets: Vec<String>,
+/// An integer id per distinct value, and the value -> id map.
+fn codes(values: impl Iterator<Item = String>) -> (Vec<u32>, HashMap<String, u32>) {
+    let mut ids: HashMap<String, u32> = HashMap::new();
+    let out = values
+        .map(|v| {
+            let next = ids.len() as u32;
+            *ids.entry(v).or_insert(next)
+        })
+        .collect();
+    (out, ids)
+}
+
+/// The normalized keys of every entry, as integer codes; built once per loaded index (see `Index::match_keys`).
+#[derive(Clone, Debug)]
+pub struct MatchKeys {
+    names: Vec<u32>,
+    numbers: Vec<u32>,
+    sets: Vec<u32>,
+    set_ids: HashMap<String, u32>,
     hashed: usize,
 }
 
-impl Keys {
-    fn new(index: &Index) -> Keys {
-        Keys {
-            names: index.names.iter().map(|n| name_key(n)).collect(),
-            numbers: index.numbers.iter().map(|n| norm_number(n)).collect(),
-            sets: index.sets.iter().map(|s| set_key(s)).collect(),
+impl MatchKeys {
+    fn new(index: &Index) -> MatchKeys {
+        let (names, _) = codes(index.names.iter().map(|n| name_key(n)));
+        let (numbers, _) = codes(index.numbers.iter().map(|n| norm_number(n)));
+        let (sets, set_ids) = codes(index.sets.iter().map(|s| set_key(s)));
+        MatchKeys {
+            names,
+            numbers,
+            sets,
+            set_ids,
             hashed: index.has_hash.iter().filter(|&&h| h).count(),
         }
     }
+}
+
+fn keys(index: &Index) -> &MatchKeys {
+    index.match_keys.get_or_init(|| MatchKeys::new(index))
+}
+
+/// Hamming distance of two hashes, a 64-bit word at a time.
+#[inline]
+fn ham(a: &[u8; 32], b: &[u8; 32]) -> u32 {
+    let (a, b) = (a.as_chunks::<8>().0, b.as_chunks::<8>().0);
+    (0..4)
+        .map(|i| (u64::from_ne_bytes(a[i]) ^ u64::from_ne_bytes(b[i])).count_ones())
+        .sum()
 }
 
 /// The Hamming distance to every entry, `None` for the entries without a hash.
@@ -95,20 +150,34 @@ pub fn distances(h: &[u8; 32], index: &Index) -> Vec<Option<u32>> {
         .hashes
         .iter()
         .zip(&index.has_hash)
-        .map(|(e, &has)| has.then(|| hamming(h, e)))
+        .map(|(e, &has)| has.then(|| ham(h, e)))
         .collect()
+}
+
+/// The distance to the nearest entry with a hash, `None` when there is none; no allocation.
+pub fn min_distance(h: &[u8; 32], index: &Index) -> Option<u32> {
+    index
+        .hashes
+        .iter()
+        .zip(&index.has_hash)
+        .filter(|(_, &has)| has)
+        .map(|(e, _)| ham(h, e))
+        .min()
 }
 
 /// The distances as numpy holds them: infinite where there is no hash.
 fn dist_f(h: &[u8; 32], index: &Index) -> Vec<f64> {
-    distances(h, index)
-        .into_iter()
-        .map(|d| d.map_or(f64::INFINITY, f64::from))
+    index
+        .hashes
+        .iter()
+        .zip(&index.has_hash)
+        .map(|(e, &has)| if has { ham(h, e) as f64 } else { f64::INFINITY })
         .collect()
 }
 
-fn min_f(d: &[f64]) -> f64 {
-    d.iter().copied().fold(f64::INFINITY, f64::min)
+/// `min_distance` as numpy's `d.min()`: infinite when no entry has a hash.
+fn min_f(h: &[u8; 32], index: &Index) -> f64 {
+    min_distance(h, index).map_or(f64::INFINITY, f64::from)
 }
 
 /// `rows` by distance, ties by position.
@@ -117,12 +186,19 @@ fn sorted(mut rows: Vec<usize>, d: &[f64]) -> Vec<usize> {
     rows
 }
 
-/// Up to `k` finite rows of `d`, nearest first.
+/// Up to `k` finite rows of `d`, nearest first (ties by position).
 fn nearest(d: &[f64], k: usize) -> Vec<usize> {
-    let rows = (0..d.len()).filter(|&i| d[i].is_finite()).collect();
-    let mut out = sorted(rows, d);
-    out.truncate(k);
-    out
+    let mut rows: Vec<usize> = (0..d.len()).filter(|&i| d[i].is_finite()).collect();
+    let cmp = |a: &usize, b: &usize| d[*a].total_cmp(&d[*b]).then(a.cmp(b));
+    if k < rows.len() {
+        if k == 0 {
+            return Vec::new();
+        }
+        rows.select_nth_unstable_by(k - 1, cmp);
+        rows.truncate(k);
+    }
+    rows.sort_by(cmp);
+    rows
 }
 
 /// The ids of `rows`, each once, at most `MAX_CANDIDATES`.
@@ -141,19 +217,26 @@ fn ids(index: &Index, rows: &[usize]) -> Vec<String> {
 }
 
 /// The nearest row of each of the `count` nearest names in `d`.
-fn next_names(d: &[f64], names: &[String], count: usize) -> Vec<usize> {
-    let mut out = Vec::new();
-    let mut seen: Vec<&str> = Vec::new();
-    for i in nearest(d, d.len()) {
-        if !seen.contains(&names[i].as_str()) {
-            seen.push(&names[i]);
-            out.push(i);
-            if out.len() == count {
-                break;
+fn next_names(d: &[f64], names: &[u32], count: usize) -> Vec<usize> {
+    let mut k = 64;
+    loop {
+        let rows = nearest(d, k);
+        let mut out = Vec::new();
+        let mut seen: Vec<u32> = Vec::new();
+        for &i in &rows {
+            if !seen.contains(&names[i]) {
+                seen.push(names[i]);
+                out.push(i);
+                if out.len() == count {
+                    return out;
+                }
             }
         }
+        if rows.len() < k {
+            return out;
+        }
+        k *= 4;
     }
-    out
 }
 
 /// Recognize a card from its hash (see `hash_card`).
@@ -164,11 +247,11 @@ pub fn recognize_hash(h: &[u8; 32], index: &Index, lock: Option<&str>) -> Outcom
 /// The decision rules on the distances `d` to every entry of `index` (infinite where there is no hash).
 fn decide(d: &[f64], index: &Index, lock: Option<&str>) -> Outcome {
     let t = index.header.thresholds;
-    let keys = Keys::new(index);
+    let keys = keys(index);
 
     // Rule 1: nothing close enough.
     if keys.hashed == 0 {
-        return Outcome::new("not_found", None, Vec::new());
+        return Outcome::new(OutcomeKind::NotFound, None, Vec::new());
     }
     let mut best = 0;
     for i in 1..d.len() {
@@ -177,41 +260,43 @@ fn decide(d: &[f64], index: &Index, lock: Option<&str>) -> Outcome {
         }
     }
     if d[best] > t.identity_max as f64 {
-        return Outcome::new("not_found", None, ids(index, &nearest(d, MAX_CANDIDATES)));
+        return Outcome::new(
+            OutcomeKind::NotFound,
+            None,
+            ids(index, &nearest(d, MAX_CANDIDATES)),
+        );
     }
 
     // Rule 2: is the name certain?
-    let name = &keys.names[best];
-    let same: Vec<bool> = keys.names.iter().map(|n| n == name).collect();
+    let name = keys.names[best];
+    let same: Vec<bool> = keys.names.iter().map(|&n| n == name).collect();
     let d_others: Vec<f64> = d
         .iter()
         .zip(&same)
         .map(|(&v, &s)| if s { f64::INFINITY } else { v })
         .collect();
-    let identity_sure = min_f(&d_others) - d[best] >= t.name_gap as f64;
+    let min_others = d_others.iter().copied().fold(f64::INFINITY, f64::min);
+    let identity_sure = min_others - d[best] >= t.name_gap as f64;
 
     // Rule 3: printings of that name, narrowed by the lock if it matches any.
     let same_name: Vec<usize> = (0..d.len()).filter(|&i| same[i]).collect();
     let mut printings = sorted(same_name, d);
     let mut outside: Vec<usize> = Vec::new();
     let mut locked = false;
-    if let Some(lock) = lock {
-        let lock = set_key(lock);
-        if keys.sets.contains(&lock) {
-            let in_lock: Vec<usize> = printings
+    if let Some(&lock_id) = lock.and_then(|l| keys.set_ids.get(&set_key(l))) {
+        let in_lock: Vec<usize> = printings
+            .iter()
+            .copied()
+            .filter(|&i| keys.sets[i] == lock_id)
+            .collect();
+        if !in_lock.is_empty() {
+            outside = printings
                 .iter()
                 .copied()
-                .filter(|&i| keys.sets[i] == lock)
+                .filter(|&i| keys.sets[i] != lock_id)
                 .collect();
-            if !in_lock.is_empty() {
-                outside = printings
-                    .iter()
-                    .copied()
-                    .filter(|&i| keys.sets[i] != lock)
-                    .collect();
-                printings = in_lock;
-                locked = true;
-            }
+            printings = in_lock;
+            locked = true;
         }
     }
 
@@ -252,7 +337,7 @@ fn decide(d: &[f64], index: &Index, lock: Option<&str>) -> Outcome {
     if !identity_sure {
         let mut rows: Vec<usize> = printings.iter().copied().take(3).collect();
         rows.extend(next_names(&d_others, &keys.names, 2));
-        return Outcome::new("ambiguous", None, ids(index, &rows));
+        return Outcome::new(OutcomeKind::Ambiguous, None, ids(index, &rows));
     }
 
     if let Some(p) = pick {
@@ -261,12 +346,12 @@ fn decide(d: &[f64], index: &Index, lock: Option<&str>) -> Outcome {
         let candidates = ids(index, &rows);
         // Rule 7: a confirm-only index never answers "ok".
         if index.header.confirm_only {
-            return Outcome::new("ambiguous", None, candidates);
+            return Outcome::new(OutcomeKind::Ambiguous, None, candidates);
         }
         // Rule 8.
-        return Outcome::new("ok", Some(index.ids[p].clone()), candidates);
+        return Outcome::new(OutcomeKind::Ok, Some(index.ids[p].clone()), candidates);
     }
-    Outcome::new("ambiguous", None, ids(index, &printings))
+    Outcome::new(OutcomeKind::Ambiguous, None, ids(index, &printings))
 }
 
 fn mul(q: &Quad, s: f32) -> Quad {
@@ -349,7 +434,7 @@ fn moved(quad: &Quad, side: usize, frac: f64) -> Quad {
 /// `quad` with its sides moved, one at a time, wherever that brings the card nearer to the index, and its
 /// distance to the nearest entry.
 fn refine(image: &RgbImage, quad: &Quad, index: &Index) -> (Quad, f64) {
-    let score = |q: &Quad| min_f(&dist_f(&hash_at(image, q, REFINE_SIZE), index));
+    let score = |q: &Quad| min_f(&hash_at(image, q, REFINE_SIZE), index);
     let mut quad = *quad;
     let mut best = score(&quad);
     for p in 0..REFINE_PASSES {
@@ -411,7 +496,7 @@ pub fn recognize(photo: &[u8], index: &Index, lock: Option<&str>) -> Outcome {
     for quad in &outlines {
         let quad = mul(quad, s);
         for q in [quad, flipped(&quad)] {
-            let d = min_f(&dist_f(&hash_at(&small, &q, SEARCH_SIZE), index));
+            let d = min_f(&hash_at(&small, &q, SEARCH_SIZE), index);
             ranked.push((d, q));
         }
     }
@@ -432,7 +517,7 @@ pub fn recognize(photo: &[u8], index: &Index, lock: Option<&str>) -> Outcome {
     if found.is_empty() {
         limit = limit.min(NO_OUTLINE_MAX);
     }
-    if min_f(&d) > limit as f64 {
+    if d.iter().copied().fold(f64::INFINITY, f64::min) > limit as f64 {
         return Outcome::no_card();
     }
     decide(&d, index, lock)

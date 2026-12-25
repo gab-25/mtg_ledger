@@ -9,7 +9,9 @@ use ledger::vision::detect::{detect, portrait, quads, Quad};
 use ledger::vision::images::decode;
 use ledger::vision::index::{encode, Entry, Header, Index, Thresholds};
 use ledger::vision::phash::{hamming, hash_card};
-use ledger::vision::recognize::{distances, recognize, recognize_hash, Outcome};
+use ledger::vision::recognize::{
+    distances, min_distance, recognize, recognize_hash, Outcome, OutcomeKind,
+};
 use serde_json::Value;
 
 fn dir() -> PathBuf {
@@ -44,9 +46,19 @@ fn jpeg(img: &RgbImage) -> Vec<u8> {
     out.into_inner()
 }
 
+fn kind(o: &str) -> OutcomeKind {
+    match o {
+        "ok" => OutcomeKind::Ok,
+        "ambiguous" => OutcomeKind::Ambiguous,
+        "not_found" => OutcomeKind::NotFound,
+        "no_card" => OutcomeKind::NoCard,
+        other => panic!("outcome {other}"),
+    }
+}
+
 fn outcome(o: &str, product_id: Option<&str>, candidates: &[&str]) -> Outcome {
     Outcome {
-        outcome: o.to_string(),
+        outcome: kind(o),
         product_id: product_id.map(str::to_string),
         candidates: candidates.iter().map(|s| s.to_string()).collect(),
     }
@@ -54,7 +66,7 @@ fn outcome(o: &str, product_id: Option<&str>, candidates: &[&str]) -> Outcome {
 
 fn json_outcome(v: &Value) -> Outcome {
     Outcome {
-        outcome: v["outcome"].as_str().unwrap().to_string(),
+        outcome: kind(v["outcome"].as_str().unwrap()),
         product_id: v["product_id"].as_str().map(str::to_string),
         candidates: v["candidates"]
             .as_array()
@@ -126,7 +138,10 @@ fn unique_card_is_ok() {
 #[test]
 fn far_from_everything_is_not_found() {
     let ix = idx(&[e("1", "Bolt", "lea", "1", Some(h(0)))], false);
-    assert_eq!(recognize_hash(&h(5), &ix, None).outcome, "not_found");
+    assert_eq!(
+        recognize_hash(&h(5), &ix, None).outcome.as_str(),
+        "not_found"
+    );
 }
 
 #[test]
@@ -139,7 +154,7 @@ fn close_names_are_ambiguous() {
         false,
     );
     let r = recognize_hash(&h(0), &ix, None);
-    assert_eq!(r.outcome, "ambiguous");
+    assert_eq!(r.outcome.as_str(), "ambiguous");
     let mut c = r.candidates.clone();
     c.sort();
     assert_eq!(c, ["1", "2"]);
@@ -154,7 +169,10 @@ fn reprint_same_art_needs_lock() {
         ],
         false,
     );
-    assert_eq!(recognize_hash(&h(0), &ix, None).outcome, "ambiguous");
+    assert_eq!(
+        recognize_hash(&h(0), &ix, None).outcome.as_str(),
+        "ambiguous"
+    );
     assert_eq!(
         recognize_hash(&h(0), &ix, Some("m11")),
         outcome("ok", Some("2"), &["2", "1"])
@@ -179,7 +197,10 @@ fn promo_twin_with_same_number_is_never_certain_without_lock() {
         ],
         false,
     );
-    assert_eq!(recognize_hash(&h(0), &ix, None).outcome, "ambiguous");
+    assert_eq!(
+        recognize_hash(&h(0), &ix, None).outcome.as_str(),
+        "ambiguous"
+    );
 }
 
 #[test]
@@ -191,7 +212,10 @@ fn twin_without_image_blocks_certainty() {
         ],
         false,
     );
-    assert_eq!(recognize_hash(&h(0), &ix, None).outcome, "ambiguous");
+    assert_eq!(
+        recognize_hash(&h(0), &ix, None).outcome.as_str(),
+        "ambiguous"
+    );
     assert_eq!(
         recognize_hash(&h(0), &ix, Some("lob")),
         outcome("ok", Some("1"), &["1", "2"])
@@ -207,8 +231,14 @@ fn imageless_printing_in_the_same_set_and_number_blocks_certainty() {
         ],
         false,
     );
-    assert_eq!(recognize_hash(&h(0), &ix, None).outcome, "ambiguous");
-    assert_eq!(recognize_hash(&h(0), &ix, Some("lob")).outcome, "ambiguous");
+    assert_eq!(
+        recognize_hash(&h(0), &ix, None).outcome.as_str(),
+        "ambiguous"
+    );
+    assert_eq!(
+        recognize_hash(&h(0), &ix, Some("lob")).outcome.as_str(),
+        "ambiguous"
+    );
 }
 
 #[test]
@@ -221,7 +251,7 @@ fn lock_guard_when_a_printing_outside_the_lock_is_much_nearer() {
         false,
     );
     let r = recognize_hash(&h(0), &ix, Some("m10"));
-    assert_eq!(r.outcome, "ambiguous");
+    assert_eq!(r.outcome.as_str(), "ambiguous");
     assert_eq!(r.product_id, None);
     let mut c = r.candidates.clone();
     c.sort();
@@ -255,7 +285,10 @@ fn lock_is_case_insensitive_and_names_are_stripped() {
         ],
         false,
     );
-    assert_eq!(recognize_hash(&h(0), &ix, None).outcome, "ambiguous");
+    assert_eq!(
+        recognize_hash(&h(0), &ix, None).outcome.as_str(),
+        "ambiguous"
+    );
     assert_eq!(
         recognize_hash(&h(0), &ix, Some("m10")),
         outcome("ok", Some("1"), &["1", "2"])
@@ -271,7 +304,10 @@ fn identical_hash_in_two_sets_is_never_certain() {
         ],
         false,
     );
-    assert_eq!(recognize_hash(&h(0), &ix, None).outcome, "ambiguous");
+    assert_eq!(
+        recognize_hash(&h(0), &ix, None).outcome.as_str(),
+        "ambiguous"
+    );
 }
 
 #[test]
@@ -286,7 +322,10 @@ fn confirm_only_never_ok() {
 #[test]
 fn index_without_hashes_is_not_found() {
     let ix = idx(&[e("1", "Bolt", "lea", "1", None)], false);
-    assert_eq!(recognize_hash(&h(0), &ix, None).outcome, "not_found");
+    assert_eq!(
+        recognize_hash(&h(0), &ix, None).outcome.as_str(),
+        "not_found"
+    );
 }
 
 #[test]
@@ -312,7 +351,7 @@ fn not_found_lists_the_nearest_hashed_entries() {
         .collect();
     entries.push(e("9", "X", "s", "9", None));
     let r = recognize_hash(&h(0), &idx(&entries, false), None);
-    assert_eq!(r.outcome, "not_found");
+    assert_eq!(r.outcome.as_str(), "not_found");
     assert_eq!(r.product_id, None);
     let mut c = r.candidates.clone();
     c.sort();
@@ -329,7 +368,7 @@ fn double_faced_name_and_number_normalization() {
         false,
     );
     let r = recognize_hash(&h(0), &ix, None);
-    assert_eq!(r.outcome, "ambiguous");
+    assert_eq!(r.outcome.as_str(), "ambiguous");
     assert_eq!(r.candidates, ["1", "2"]);
 }
 
@@ -652,14 +691,14 @@ fn confirm_only_never_answers_ok() {
         let data = std::fs::read(dir().join(p["file"].as_str().unwrap())).unwrap();
         for lock in [None, p["set_lock"].as_str()] {
             let r = recognize(&data, &ix, lock);
-            assert_ne!(r.outcome, "ok", "{name} {lock:?}");
+            assert_ne!(r.outcome.as_str(), "ok", "{name} {lock:?}");
             assert_eq!(r.product_id, None, "{name} {lock:?}");
         }
     }
     // The same photo with the open index is recognized with certainty.
     let open = index_file("index_open.bin");
     let data = std::fs::read(dir().join("photos/c01_a0_bg1.png")).unwrap();
-    assert_eq!(recognize(&data, &open, None).outcome, "ok");
+    assert_eq!(recognize(&data, &open, None).outcome.as_str(), "ok");
 }
 
 #[test]
@@ -669,5 +708,132 @@ fn photo_upside_down_is_recognized() {
     assert_eq!(
         recognize(&data, &ix, None),
         outcome("ok", Some("mtg:aaa:005"), &["mtg:aaa:005"])
+    );
+}
+
+#[test]
+fn outcome_serializes_lowercase() {
+    let o = outcome("not_found", None, &["a"]);
+    assert_eq!(
+        serde_json::to_value(&o).unwrap(),
+        serde_json::json!({"outcome": "not_found", "product_id": null, "candidates": ["a"]})
+    );
+    assert_eq!(
+        serde_json::to_value(OutcomeKind::NoCard).unwrap(),
+        "no_card"
+    );
+}
+
+/// A strip (4000x3, 3x4000) is no card, and does not allocate the gigabytes its work image would take.
+#[test]
+fn extreme_ratios_are_no_card() {
+    let ix = index_file("index_open.bin");
+    for (w, h) in [(4000, 3), (3, 4000), (20000, 2), (2, 20000)] {
+        let img = gray_image(w, h, 90);
+        let _ = quads(&img);
+        assert_eq!(
+            recognize(&png(&img), &ix, None),
+            outcome("no_card", None, &[]),
+            "{w}x{h}"
+        );
+    }
+}
+
+/// Webcam-like, tiny and extreme frame sizes: a valid answer, never a panic.
+#[test]
+fn any_frame_size_gives_a_valid_outcome() {
+    let ix = index_file("index_open.bin");
+    let card = decode(&std::fs::read(dir().join("cards/4.png")).unwrap()).unwrap();
+    let sizes = [
+        (640, 480),
+        (1280, 720),
+        (1920, 1080),
+        (1, 1),
+        (10, 10),
+        (2, 3),
+        (4000, 3),
+        (3, 4000),
+        (488, 680),
+    ];
+    for (w, h) in sizes {
+        // A mid-grey frame with the card pasted in its middle when it fits.
+        let mut img = gray_image(w, h, 140);
+        let s = (w as f64 / 488.0).min(h as f64 / 680.0) * 0.8;
+        let (cw, ch) = ((488.0 * s) as u32, (680.0 * s) as u32);
+        if cw >= 8 && ch >= 8 {
+            let small = ledger::vision::images::resize_area(&card, cw, ch);
+            image::imageops::overlay(
+                &mut img,
+                &small,
+                ((w - cw) / 2) as i64,
+                ((h - ch) / 2) as i64,
+            );
+        }
+        for data in [png(&img), jpeg(&img)] {
+            let r = recognize(&data, &ix, Some("aaa"));
+            match r.outcome {
+                OutcomeKind::Ok => assert_eq!(
+                    r.product_id.as_deref(),
+                    r.candidates.first().map(String::as_str)
+                ),
+                OutcomeKind::NoCard => assert!(r.candidates.is_empty()),
+                _ => assert!(r.product_id.is_none()),
+            }
+            assert!(r.candidates.len() <= 5, "{w}x{h}");
+        }
+    }
+}
+
+/// `recognize_hash` on 100k entries (1 in 10 without a hash, 30k names, 400 sets): median under 40 ms, as
+/// `test_recognize_hash_is_fast_on_100k_entries`.
+#[test]
+fn recognize_hash_is_fast_on_100k_entries() {
+    let mut state = 0x9e37_79b9_7f4a_7c15u64;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let n = 100_000;
+    let hashes: Vec<[u8; 32]> = (0..n)
+        .map(|_| {
+            let mut h = [0u8; 32];
+            for c in h.chunks_mut(8) {
+                c.copy_from_slice(&next().to_le_bytes());
+            }
+            h
+        })
+        .collect();
+    let entries: Vec<Entry> = (0..n)
+        .map(|i| {
+            e(
+                &(i + 1).to_string(),
+                &format!("Card {}", i % 30_000),
+                &format!("s{}", i % 400),
+                &(i % 300).to_string(),
+                (i % 10 != 0).then_some(hashes[i]),
+            )
+        })
+        .collect();
+    let ix = idx(&entries, false);
+    recognize_hash(&hashes[1], &ix, None); // builds the cached keys
+    let mut times = Vec::new();
+    for k in 1..31 {
+        let h = near(hashes[k * 7 + 1], 5);
+        let start = std::time::Instant::now();
+        let r = recognize_hash(&h, &ix, if k % 2 == 1 { Some("s8") } else { None });
+        times.push(start.elapsed().as_secs_f64() * 1000.0);
+        assert_ne!(r.outcome, OutcomeKind::NoCard);
+    }
+    times.sort_by(f64::total_cmp);
+    let median = times[times.len() / 2];
+    println!("recognize_hash median on 100k entries: {median:.2} ms");
+    assert!(median < 40.0, "median {median:.2} ms");
+    // The allocation-free nearest distance agrees with the full list.
+    let h = near(hashes[5], 9);
+    assert_eq!(
+        min_distance(&h, &ix),
+        distances(&h, &ix).into_iter().flatten().min()
     );
 }

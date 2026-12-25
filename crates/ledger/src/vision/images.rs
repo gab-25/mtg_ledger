@@ -43,14 +43,21 @@ pub fn decode(data: &[u8]) -> Option<RgbImage> {
     Some(rgb)
 }
 
+/// Largest photo `decode_color` decodes (pixels); a frame from a webcam is a few megapixels.
+pub const MAX_PHOTO_PIXELS: u64 = 50_000_000;
+
 /// The photo in the image bytes as `cv2.imdecode(IMREAD_COLOR)` reads it: EXIF orientation applied, alpha
-/// dropped, never turned; `None` if they don't decode.
+/// dropped, never turned; `None` if they don't decode or have more than [`MAX_PHOTO_PIXELS`].
 pub fn decode_color(data: &[u8]) -> Option<RgbImage> {
     let mut decoder = ImageReader::new(Cursor::new(data))
         .with_guessed_format()
         .ok()?
         .into_decoder()
         .ok()?;
+    let (w, h) = decoder.dimensions();
+    if w as u64 * h as u64 > MAX_PHOTO_PIXELS {
+        return None;
+    }
     let orientation = decoder.orientation().ok();
     let mut image = DynamicImage::from_decoder(decoder).ok()?;
     if let Some(o) = orientation {

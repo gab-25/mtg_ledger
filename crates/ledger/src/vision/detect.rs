@@ -21,6 +21,8 @@ use super::phash::CARD_SIZE;
 pub type Quad = [[f32; 2]; 4];
 
 const WORK_HEIGHT: f64 = 1000.0;
+/// Widest work image looked at (4 times its height); a wider photo is a strip with no card in it.
+const MAX_WORK_WIDTH: f64 = 4.0 * WORK_HEIGHT;
 const MIN_AREA_RATIO: f64 = 0.12;
 const MAX_AREA_RATIO: f64 = 0.995;
 const CARD_RATIO: f64 = 63.0 / 88.0;
@@ -462,8 +464,12 @@ pub fn quads(photo: &RgbImage) -> Vec<Quad> {
         return Vec::new();
     }
     let scale = WORK_HEIGHT / ph as f64;
-    let ww = 1.max((pw as f64 * scale).round_ties_even() as u32);
-    let small = resize_area(photo, ww, WORK_HEIGHT as u32);
+    let ww = (pw as f64 * scale).round_ties_even().max(1.0);
+    if ww > MAX_WORK_WIDTH {
+        // A strip (say 4000x3) would be gigabytes once scaled to the work height, and holds no card.
+        return Vec::new();
+    }
+    let small = resize_area(photo, ww as u32, WORK_HEIGHT as u32);
     let gray = cv::gaussian5(&cv::to_gray(&small));
     let support_map = cv::dilate(&cv::canny(&gray, 20.0, 60.0), 7);
     let mag = cv::sobel_magnitude(&gray);

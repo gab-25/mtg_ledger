@@ -481,6 +481,9 @@ fn fetch_contour(img: &mut [i8], step: usize, start: usize, origin: Pt, hole: bo
 /// filled, i.e. everything but the background that reaches the image's border (4-connected).
 pub fn fill_outer(src: &Gray) -> Gray {
     let (w, h) = (src.w, src.h);
+    if w == 0 || h == 0 {
+        return src.clone();
+    }
     let mut outside = vec![false; w * h];
     let mut stack = Vec::new();
     let seed = |x: usize, y: usize, outside: &mut Vec<bool>, stack: &mut Vec<usize>| {
@@ -1192,7 +1195,9 @@ pub fn warp_perspective(img: &RgbImage, m: &[f64; 9], w: u32, h: u32) -> RgbImag
             let sy = (yn / wn) as f32;
             let (fx0, fy0) = (sx.floor(), sy.floor());
             let (ax, ay) = (sx - fx0, sy - fy0);
-            let (ix, iy) = (fx0 as i64, fy0 as i64);
+            // Clamped first: only the border pixel matters outside, and +1 cannot overflow.
+            let ix = (fx0 as i64).clamp(-1, sw);
+            let iy = (fy0 as i64).clamp(-1, sh);
             let cx = [ix.clamp(0, sw - 1), (ix + 1).clamp(0, sw - 1)];
             let cy = [iy.clamp(0, sh - 1), (iy + 1).clamp(0, sh - 1)];
             let o = (y * w as usize + x) * 3;
@@ -1208,4 +1213,136 @@ pub fn warp_perspective(img: &RgbImage, m: &[f64; 9], w: u32, h: u32) -> RgbImag
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn gray(w: usize, h: usize, on: impl Fn(usize, usize) -> bool) -> Gray {
+        let mut g = Gray::new(w, h);
+        for y in 0..h {
+            for x in 0..w {
+                if on(x, y) {
+                    g.data[y * w + x] = 255;
+                }
+            }
+        }
+        g
+    }
+
+    // Expected values below are cv2 5.1.0's on the same inputs.
+
+    #[test]
+    fn contours_of_a_rectangle_and_a_ring() {
+        let rect = gray(10, 8, |x, y| (2..6).contains(&x) && (1..5).contains(&y));
+        assert_eq!(
+            find_contours(&rect, true),
+            vec![vec![(2, 1), (2, 4), (5, 4), (5, 1)]]
+        );
+        let ring = gray(10, 8, |x, y| {
+            (1..9).contains(&x)
+                && (1..7).contains(&y)
+                && !((4..6).contains(&x) && (3..5).contains(&y))
+        });
+        assert_eq!(
+            find_contours(&ring, false),
+            vec![
+                vec![
+                    (3, 3),
+                    (4, 2),
+                    (5, 2),
+                    (6, 3),
+                    (6, 4),
+                    (5, 5),
+                    (4, 5),
+                    (3, 4)
+                ],
+                vec![(1, 1), (1, 6), (8, 6), (8, 1)],
+            ]
+        );
+        assert_eq!(
+            find_contours(&ring, true),
+            vec![vec![(1, 1), (1, 6), (8, 6), (8, 1)]]
+        );
+    }
+
+    #[test]
+    fn hull_and_polygon_approximation() {
+        let pts = [(0, 0), (0, 10), (3, 10), (6, 10), (6, 0), (3, 1)];
+        assert_eq!(convex_hull(&pts), vec![(6, 0), (6, 10), (0, 10), (0, 0)]);
+        let poly = [
+            (0, 0),
+            (5, 1),
+            (10, 0),
+            (11, 5),
+            (10, 10),
+            (5, 9),
+            (0, 10),
+            (-1, 5),
+        ];
+        assert_eq!(
+            approx_poly_dp_closed(&poly, 1.5),
+            vec![(0, 0), (10, 0), (10, 10), (0, 10)]
+        );
+        assert_eq!(arc_length_closed(&[(0, 0), (3, 0), (3, 4)]), 12.0);
+        assert_eq!(contour_area(&[(0, 0), (4, 0), (4, 3), (0, 3)]), 12.0);
+    }
+
+    #[test]
+    fn min_area_box_of_a_rotated_square() {
+        let b = min_area_box(&[(5, 0), (10, 5), (5, 10), (0, 5)]);
+        for p in [[5.0, 0.0], [10.0, 5.0], [5.0, 10.0], [0.0, 5.0]] {
+            assert!(b
+                .iter()
+                .any(|q| (q[0] - p[0]).abs() < 1e-4 && (q[1] - p[1]).abs() < 1e-4));
+        }
+    }
+
+    #[test]
+    fn perspective_transform_of_collinear_points_is_none() {
+        let line = [[0.0, 0.0], [1.0, 1.0], [2.0, 2.0], [3.0, 3.0]];
+        let dst = [[0.0, 0.0], [9.0, 0.0], [9.0, 9.0], [0.0, 9.0]];
+        assert!(perspective_transform(&line, &dst).is_none());
+        let m = perspective_transform(&dst, &dst).unwrap();
+        for (a, b) in m.iter().zip([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]) {
+            assert!((a - b).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn fit_line_ignores_an_outlier() {
+        let mut pts: Vec<[f32; 2]> = (0..20).map(|i| [i as f32, 2.0 * i as f32 + 1.0]).collect();
+        pts.push([10.0, 80.0]);
+        let [vx, vy, x0, y0] = fit_line_huber(&pts);
+        assert!((vy / vx - 2.0).abs() < 0.05, "slope {}", vy / vx);
+        assert!((y0 - (2.0 * x0 + 1.0)).abs() < 0.5);
+    }
+
+    #[test]
+    fn degenerate_images_do_not_panic() {
+        for (w, h) in [(1, 1), (1, 9), (9, 1), (0, 5), (5, 0)] {
+            let g = gray(w, h, |x, y| (x + y) % 2 == 0);
+            let e = canny(&gaussian5(&g), 20.0, 60.0);
+            let d = dilate(&e, 5);
+            let f = fill_outer(&close(&d, 15));
+            assert_eq!((f.w, f.h), (w, h));
+            let _ = erode(&f, 13);
+            let _ = find_contours(&g, false);
+            let _ = hough_lines(&e, 20);
+            let _ = sobel_magnitude(&g);
+        }
+    }
+
+    #[test]
+    fn warp_with_far_or_degenerate_points_does_not_panic() {
+        let img = RgbImage::from_pixel(4, 4, image::Rgb([9, 9, 9]));
+        let far = [[-1e30, -1e30], [1e30, -1e30], [1e30, 1e30], [-1e30, 1e30]];
+        let dst = [[0.0, 0.0], [7.0, 0.0], [7.0, 9.0], [0.0, 9.0]];
+        if let Some(m) = perspective_transform(&far, &dst) {
+            let _ = warp_perspective(&img, &m, 8, 10);
+        }
+        let m = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1e-300, 0.0, 0.0];
+        let _ = warp_perspective(&img, &m, 8, 10);
+    }
 }
