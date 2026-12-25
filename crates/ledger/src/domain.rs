@@ -116,6 +116,14 @@ impl OrderState {
 }
 
 code_enum!(
+    /// State of a scan session.
+    ScanStatus {
+        Open => ("open", "Open"),
+        Saved => ("saved", "Saved"),
+    }
+);
+
+code_enum!(
     /// What a repricing rule does.
     RuleKind {
         Price => ("price", "Price"),
@@ -181,6 +189,10 @@ mod tests {
         for s in ListingStatus::ALL {
             assert_eq!(ListingStatus::from_code(s.code()), Some(*s));
         }
+        for s in ScanStatus::ALL {
+            assert_eq!(ScanStatus::from_code(s.code()), Some(*s));
+        }
+        assert_eq!(ScanStatus::Saved.label(), "Saved");
         assert_eq!(Language::ALL.len(), 10);
         assert_eq!(Language::Zhs.label(), "Chinese (S)");
         assert_eq!(Market::ALL.len(), 2);

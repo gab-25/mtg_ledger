@@ -13,6 +13,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/0003_sync.sql")),
         M::up(include_str!("migrations/0004_orders.sql")),
         M::up(include_str!("migrations/0005_repricing_purchases.sql")),
+        M::up(include_str!("migrations/0006_scan.sql")),
     ])
 }
 
