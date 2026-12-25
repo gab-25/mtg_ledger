@@ -14,6 +14,7 @@ pub mod sale;
 pub mod search;
 pub mod sync;
 pub mod text;
+pub mod vision;
 
 pub use db::Db;
 pub use error::{Error, Result};

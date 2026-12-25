@@ -30,6 +30,7 @@ sha2 = "0.11.3"
 bytes = "1.12.2"
 rust_decimal = "1"
 chrono-tz = "0.10.4"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 
 [dev-dependencies]
 ledger = { path = ".", features = ["fake-driver"] }
