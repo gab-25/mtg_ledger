@@ -30,6 +30,16 @@ describe("CatalogUpdate", () => {
     expect(button).toBeDisabled();
   });
 
+  it("shows_the_images_and_index_phases", async () => {
+    vi.mocked(update.getCatalogUpdate).mockResolvedValue(job({ state: "running", phase: "images", done: 1200, total: 98000 }));
+    const view = renderButton();
+    expect(await screen.findByRole("button", { name: "Downloading card images… 1200 / 98000" })).toBeDisabled();
+    view.unmount();
+    vi.mocked(update.getCatalogUpdate).mockResolvedValue(job({ state: "running", phase: "index", done: 40, total: 100 }));
+    renderButton();
+    expect(await screen.findByRole("button", { name: "Building the scan index… 40 / 100" })).toBeDisabled();
+  });
+
   it("polls until done then shows the report as notifications", async () => {
     vi.mocked(update.getCatalogUpdate)
       .mockResolvedValueOnce(job())

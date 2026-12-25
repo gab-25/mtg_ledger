@@ -7,3 +7,4 @@ pub mod images;
 pub mod index;
 pub mod phash;
 pub mod recognize;
+pub mod store;

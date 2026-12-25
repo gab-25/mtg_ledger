@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use ledger::api::{auth::LaunchTicket, serve, AppState};
-use ledger::catalog::job::CatalogJob;
+use ledger::catalog::job::{CatalogJob, VisionConfig};
 use ledger::catalog::{http, Sources};
 use ledger::images::ImageCache;
 use ledger::orders::ship::ShipState;
@@ -93,7 +93,8 @@ fn main() {
                 http::client(),
                 Sources::default(),
                 data_dir.join("cache"),
-            );
+            )
+            .with_vision(VisionConfig::new(data_dir.clone()));
             let registry = Arc::new(CallRegistry::default());
             app.manage(registry.clone());
             let driver = TauriDriver::new(app.handle().clone(), data_dir.clone(), registry);

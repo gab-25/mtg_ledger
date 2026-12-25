@@ -6,7 +6,7 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use ledger::images::ImageCacheDir;
-use ledger::vision::build::{build_index, HASH_STORE};
+use ledger::vision::build::{build_from_rows, build_index, read_rows, HASH_STORE};
 use ledger::vision::images::{card_hash, decode};
 use ledger::vision::index::{encode, Entry, Header, Index, Thresholds};
 use ledger::Db;
@@ -652,4 +652,68 @@ fn progress_counts_the_cards() {
     assert!(calls.iter().all(|&(d, t)| t == 30 && d <= 30));
     assert!(calls.windows(2).all(|w| w[0].0 <= w[1].0));
     assert_eq!(calls.last(), Some(&(30, 30)));
+}
+
+#[test]
+fn hashes_are_stored_in_batches_so_an_interrupted_build_keeps_them() {
+    let env = Env::new();
+    for n in 1..=8 {
+        let url = normal_url(&format!("c{n}.png"));
+        env.add(&format!("mtg:aaa:{n:02}"), "card", &url, "");
+        env.cache(&url, &card_file(&(n % 4 + 1).to_string()));
+    }
+    let rows = env.db.with(|c| read_rows(c)).unwrap();
+    // The app is closed after 6 of the 8 cards: batches of 2 are already on disk.
+    let crashed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        build_from_rows(rows, &env.images, &env.cache_dir(), 2, |done, _| {
+            assert!(done < 6, "app closed");
+        })
+    }));
+    assert!(crashed.is_err());
+    let kept = read_store(&env.store());
+    assert!(kept.len() >= 4, "only {} hashes survived", kept.len());
+    // The next build reuses them and completes the store.
+    let (idx, warnings) = env.build();
+    assert!(warnings.is_empty() && idx.has_hash.iter().all(|h| *h));
+    assert_eq!(read_store(&env.store()).len(), 8);
+}
+
+#[test]
+fn warnings_tell_a_missing_image_from_a_corrupt_one() {
+    let env = Env::new();
+    let (bad, absent) = (normal_url("bad.png"), normal_url("absent.png"));
+    env.add("mtg:aaa:1", "card", &bad, "");
+    env.add("mtg:aaa:2", "card", &absent, "");
+    env.cache(&bad, b"garbage");
+    let (_, warnings) = env.build();
+    assert!(warnings[0].contains("mtg:aaa:1") && warnings[0].contains("not decodable"));
+    assert!(warnings[1].contains("mtg:aaa:2") && warnings[1].contains("not downloaded"));
+}
+
+#[test]
+fn load_current_caches_the_index_and_reloads_when_the_file_changes() {
+    use ledger::vision::store::{index_path, load_current};
+    let data = tempfile::tempdir().unwrap();
+    assert!(load_current(data.path()).is_none());
+    let path = index_path(data.path());
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, fixture("index.bin")).unwrap();
+    let first = load_current(data.path()).unwrap();
+    assert!(std::sync::Arc::ptr_eq(
+        &first,
+        &load_current(data.path()).unwrap()
+    ));
+
+    // A new build renames a new file over it.
+    let part = path.with_extension("bin.part");
+    std::fs::write(&part, fixture("index_empty.bin")).unwrap();
+    std::fs::rename(&part, &path).unwrap();
+    let second = load_current(data.path()).unwrap();
+    assert!(!std::sync::Arc::ptr_eq(&first, &second));
+    assert_ne!(first.ids.len(), 0);
+    assert!(second.has_hash.iter().all(|h| !h));
+
+    // Not an index: nothing to recognize with.
+    std::fs::write(&path, b"junk").unwrap();
+    assert!(load_current(data.path()).is_none());
 }

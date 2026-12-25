@@ -17,6 +17,10 @@ export function progressLabel(s: JobStatus): string {
       return "Matching CardTrader…";
     case "import":
       return "Importing…";
+    case "images":
+      return s.total ? `Downloading card images… ${s.done} / ${s.total}` : "Downloading card images…";
+    case "index":
+      return s.total ? `Building the scan index… ${s.done} / ${s.total}` : "Building the scan index…";
     default:
       return "Updating catalog…";
   }

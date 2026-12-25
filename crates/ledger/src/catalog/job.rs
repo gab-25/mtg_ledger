@@ -1,8 +1,9 @@
 //! The "Update catalog" job: Scryfall, CardTrader, matcher and import chained in one background task with phases
 //! and progress. At most one job runs at a time; its status is polled through [`CatalogJob::status`].
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use chrono::Utc;
 use serde::Serialize;
@@ -11,10 +12,34 @@ use tokio::sync::watch;
 use super::import::{import, ImportReport};
 use super::matcher::{match_rows, MatchResult};
 use super::{cardtrader, scryfall, Sources};
+use crate::images::{ImageCache, ImageCacheDir, ImageTarget, BULK_INTERVAL};
+use crate::vision::build::{build_from_rows, read_rows, BuildReport, Problem, STORE_BATCH};
+use crate::vision::index::encode;
+use crate::vision::store::{index_path, vision_dir};
 use crate::{Db, Error, Result};
 
 /// Conflict lines in the report before the rest is summarized, to keep the notification readable.
 const MAX_CONFLICT_LINES: usize = 20;
+
+/// Examples of the cards behind a summarized warning.
+const MAX_EXAMPLES: usize = 5;
+
+/// Where the images and the scan index of the update live: under `data_dir` (`images/`, `vision/`).
+#[derive(Clone, Debug)]
+pub struct VisionConfig {
+    pub data_dir: PathBuf,
+    /// Minimum time between two image requests; [`BULK_INTERVAL`] outside tests.
+    pub request_interval: Duration,
+}
+
+impl VisionConfig {
+    pub fn new(data_dir: PathBuf) -> Self {
+        Self {
+            data_dir,
+            request_interval: BULK_INTERVAL,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -32,6 +57,8 @@ pub enum Phase {
     Download,
     Cardtrader,
     Import,
+    Images,
+    Index,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -83,6 +110,7 @@ struct Inner {
     client: reqwest::Client,
     sources: Sources,
     cache_dir: PathBuf,
+    vision: Option<VisionConfig>,
     status: Mutex<JobStatus>,
     running: watch::Sender<bool>,
     progress_hook: Mutex<Option<ProgressHook>>,
@@ -121,11 +149,20 @@ impl CatalogJob {
                 client,
                 sources,
                 cache_dir,
+                vision: None,
                 status: Mutex::new(JobStatus::idle()),
                 running: watch::channel(false).0,
                 progress_hook: Mutex::new(None),
             }),
         }
+    }
+
+    /// Makes the job download the card images and build the scan index after the import.
+    pub fn with_vision(mut self, vision: VisionConfig) -> CatalogJob {
+        Arc::get_mut(&mut self.inner)
+            .expect("configured before the job is shared")
+            .vision = Some(vision);
+        self
     }
 
     /// Test hook: called on every download progress tick (used to inject a panic).
@@ -280,17 +317,144 @@ async fn run(inner: &Arc<Inner>) -> Result<()> {
     lines.extend(warnings);
     lines.extend(report_warnings(&report));
 
-    let stored = serde_json::to_string(&lines).map_err(|e| Error::Source(e.to_string()))?;
-    let updated_at = data.updated_at.clone();
-    inner.db.with(|conn| {
-        conn.execute(
-            "UPDATE catalog_state SET scryfall_updated_at = ?1, last_report = ?2",
-            [&updated_at, &stored],
-        )?;
-        Ok(())
-    })?;
-    inner.update(|s| s.report = lines);
+    store_report(inner, &lines, Some(&data.updated_at))?;
+    inner.update(|s| s.report = lines.clone());
+
+    // The catalog is usable from here; images and index only add recognition.
+    if let Some(vision) = &inner.vision {
+        lines.extend(images_and_index(inner, vision).await?);
+        store_report(inner, &lines, None)?;
+        inner.update(|s| s.report = lines);
+    }
     Ok(())
+}
+
+fn store_report(inner: &Inner, lines: &[String], updated_at: Option<&str>) -> Result<()> {
+    let stored = serde_json::to_string(lines).map_err(|e| Error::Source(e.to_string()))?;
+    inner.db.with(|conn| {
+        match updated_at {
+            Some(at) => conn.execute(
+                "UPDATE catalog_state SET scryfall_updated_at = ?1, last_report = ?2",
+                [at, &stored],
+            )?,
+            None => conn.execute("UPDATE catalog_state SET last_report = ?1", [&stored])?,
+        };
+        Ok(())
+    })
+}
+
+/// The `images` and `index` phases; returns their report lines.
+async fn images_and_index(inner: &Arc<Inner>, vision: &VisionConfig) -> Result<Vec<String>> {
+    let mut lines = Vec::new();
+    let images_dir = vision.data_dir.join("images");
+    let cache = ImageCache::new(images_dir.clone(), inner.client.clone());
+
+    inner.set_phase(Phase::Images);
+    let rows = inner.db.with(|conn| read_rows(conn))?;
+    let mut seen = std::collections::HashSet::new();
+    let targets: Vec<ImageTarget> = rows
+        .iter()
+        .filter(|r| !r.normal.is_empty() || !r.large.is_empty())
+        .map(|r| {
+            // `normal` is what is hashed; `large` only when normal is not available.
+            if r.normal.is_empty() {
+                ImageTarget {
+                    url: r.large.clone(),
+                    fallback: None,
+                }
+            } else {
+                ImageTarget {
+                    url: r.normal.clone(),
+                    fallback: (!r.large.is_empty()).then(|| r.large.clone()),
+                }
+            }
+        })
+        .filter(|t| seen.insert(t.url.clone()))
+        .collect();
+    let report = {
+        let progress_inner = inner.clone();
+        cache
+            .download_missing(targets, vision.request_interval, move |done, total| {
+                progress_inner.update(|s| {
+                    s.done = done;
+                    s.total = Some(total);
+                });
+            })
+            .await?
+    };
+    lines.push(format!(
+        "Images: {} downloaded, {} already cached, {} missing",
+        report.downloaded,
+        report.already_cached,
+        report.missing.len()
+    ));
+    if !report.missing.is_empty() {
+        lines.push(format!(
+            "WARNING: {} card images could not be downloaded (e.g. {})",
+            report.missing.len(),
+            report.missing[..report.missing.len().min(MAX_EXAMPLES)].join(", ")
+        ));
+    }
+
+    inner.set_phase(Phase::Index);
+    let index_report = {
+        let inner = inner.clone();
+        let data_dir = vision.data_dir.clone();
+        tokio::task::spawn_blocking(move || {
+            build_and_write(&inner, rows, &ImageCacheDir::new(images_dir), &data_dir)
+        })
+        .await
+        .map_err(|e| Error::Source(format!("index: {e}")))??
+    };
+    lines.push(format!(
+        "Index: {} entries, {} with hash, {} without hash",
+        index_report.entries,
+        index_report.with_hash,
+        index_report.without_hash()
+    ));
+    for (problem, what) in [
+        (Problem::NotDownloaded, "have no downloaded image"),
+        (Problem::Corrupt, "have an image that cannot be read"),
+        (Problem::NoUrl, "have no image URL"),
+    ] {
+        let n = index_report.count(problem);
+        if n > 0 {
+            lines.push(format!(
+                "WARNING: {n} cards {what} and cannot be recognized (e.g. {})",
+                index_report.examples(problem, MAX_EXAMPLES).join(", ")
+            ));
+        }
+    }
+    Ok(lines)
+}
+
+/// Hashes the rows and writes `vision/mtg.bin` atomically (a temporary file renamed over it).
+fn build_and_write(
+    inner: &Inner,
+    rows: Vec<crate::vision::build::Row>,
+    images: &ImageCacheDir,
+    data_dir: &Path,
+) -> Result<BuildReport> {
+    let (index, report) = build_from_rows(
+        rows,
+        images,
+        &vision_dir(data_dir),
+        STORE_BATCH,
+        |done, total| {
+            inner.update(|s| {
+                s.done = done;
+                s.total = Some(total);
+            })
+        },
+    )?;
+    let bytes = encode(&index.header, &index.entries())?;
+    let path = index_path(data_dir);
+    let io = |e: std::io::Error| Error::Source(format!("scan index: {e}"));
+    std::fs::create_dir_all(path.parent().expect("a file path")).map_err(io)?;
+    let part = path.with_extension("bin.part");
+    std::fs::write(&part, &bytes).map_err(io)?;
+    std::fs::rename(&part, &path).map_err(io)?;
+    Ok(report)
 }
 
 fn import_line(r: &ImportReport) -> String {

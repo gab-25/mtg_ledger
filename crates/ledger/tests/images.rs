@@ -312,3 +312,144 @@ async fn concurrent_downloads_of_one_url_leave_intact_bytes() {
     assert_eq!(files.len(), 1, "{files:?}");
     assert!(!files[0].ends_with(".part"));
 }
+
+// ---- bulk download ----
+
+use ledger::images::{ImageTarget, Pacer, BULK_INTERVAL};
+use std::time::{Duration, Instant};
+
+fn targets(server: &MockServer, n: usize) -> Vec<ImageTarget> {
+    (0..n)
+        .map(|i| ImageTarget {
+            url: format!("{}/n/{i}.jpg", server.uri()),
+            fallback: Some(format!("{}/l/{i}.jpg", server.uri())),
+        })
+        .collect()
+}
+
+async fn serve_images(server: &MockServer) {
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("content-type", "image/jpeg")
+                .set_body_bytes(JPEG),
+        )
+        .mount(server)
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn download_rate_is_limited() {
+    // 4 tasks wait at once: the slots are still 100 ms apart, so no 10 consecutive ones fit in under a second.
+    assert_eq!(BULK_INTERVAL, Duration::from_millis(100));
+    let pacer = std::sync::Arc::new(Pacer::new(BULK_INTERVAL));
+    let start = Instant::now();
+    let mut tasks = Vec::new();
+    for _ in 0..4 {
+        let pacer = pacer.clone();
+        tasks.push(tokio::spawn(async move {
+            let mut at = Vec::new();
+            for _ in 0..4 {
+                pacer.wait().await;
+                at.push(start.elapsed());
+            }
+            at
+        }));
+    }
+    let mut at: Vec<Duration> = Vec::new();
+    for t in tasks {
+        at.extend(t.await.unwrap());
+    }
+    at.sort();
+    assert_eq!(at.len(), 16);
+    for w in at.windows(11) {
+        assert!(
+            w[10] - w[0] >= Duration::from_millis(950),
+            "11 requests within {:?}",
+            w[10] - w[0]
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bulk_download_goes_through_the_pacer() {
+    let server = MockServer::start().await;
+    serve_images(&server).await;
+    let dir = tempfile::tempdir().unwrap();
+    let cache = ImageCache::new(dir.path().to_path_buf(), http::client());
+    let start = Instant::now();
+    let report = cache
+        .download_missing(targets(&server, 12), BULK_INTERVAL, |_, _| {})
+        .await
+        .unwrap();
+    // 12 requests at 10 per second take at least 1.1 s whatever the parallelism.
+    assert!(
+        start.elapsed() >= Duration::from_millis(1050),
+        "{:?}",
+        start.elapsed()
+    );
+    assert_eq!((report.downloaded, report.already_cached), (12, 0));
+    assert!(report.missing.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bulk_download_skips_what_is_on_disk_and_reports_missing() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/n/3.jpg"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/l/3.jpg"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/n/4.jpg"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    serve_images(&server).await;
+    let dir = tempfile::tempdir().unwrap();
+    let cache = ImageCache::new(dir.path().to_path_buf(), http::client());
+    let files = ledger::images::ImageCacheDir::new(dir.path().to_path_buf());
+    let all = targets(&server, 6);
+    // 0 is cached under its own name, 1 only as its fallback: neither is requested.
+    for url in [&all[0].url, all[1].fallback.as_ref().unwrap()] {
+        std::fs::write(files.path_of(url), JPEG).unwrap();
+    }
+    // A half written download never has the final name.
+    std::fs::write(dir.path().join("x.jpg.1-1.part"), b"half").unwrap();
+
+    let ticks = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = ticks.clone();
+    let report = cache
+        .download_missing(all.clone(), Duration::ZERO, move |d, t| {
+            seen.lock().unwrap().push((d, t))
+        })
+        .await
+        .unwrap();
+    assert_eq!(report.already_cached, 2);
+    assert_eq!(report.downloaded, 3); // 2, 4 (through its fallback), 5
+    assert_eq!(report.missing, vec![all[3].url.clone()]);
+    assert!(files.path_of(&all[4].fallback.clone().unwrap()).exists());
+    assert!(!files.path_of(&all[3].url).exists());
+    assert!(!files.path_of(&all[3].fallback.clone().unwrap()).exists());
+    {
+        let ticks = ticks.lock().unwrap();
+        assert_eq!(ticks.len(), 6);
+        assert!(ticks.iter().all(|(_, t)| *t == 6));
+        assert_eq!(ticks.iter().map(|(d, _)| *d).max(), Some(6));
+    }
+    let requested: Vec<String> = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.url.path().to_owned())
+        .collect();
+    assert!(!requested
+        .iter()
+        .any(|p| p == "/n/0.jpg" || p == "/n/1.jpg" || p == "/l/1.jpg"));
+}

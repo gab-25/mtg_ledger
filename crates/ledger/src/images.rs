@@ -3,14 +3,20 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use bytes::Bytes;
 use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
+use tokio::time::Instant;
 
 use crate::{Error, Result};
 
 const MAX_CONCURRENT_DOWNLOADS: usize = 4;
+
+/// Minimum time between two requests of a bulk download: at most 10 requests per second overall, whatever
+/// the number of workers (Scryfall's courtesy limit).
+pub const BULK_INTERVAL: Duration = Duration::from_millis(100);
 
 /// Makes the temporary file name of every download unique within the process.
 static DOWNLOADS: AtomicU64 = AtomicU64::new(0);
@@ -79,6 +85,15 @@ impl ImageCache {
     /// `None` when the URL is not http(s), the source answers with an error or the network is unreachable;
     /// nothing is written in that case.
     pub async fn get(&self, url: &str) -> Result<Option<(Bytes, &'static str)>> {
+        self.fetch(url, None).await
+    }
+
+    /// [`get`](Self::get), waiting for `pacer` before every network request.
+    async fn fetch(
+        &self,
+        url: &str,
+        pacer: Option<&Pacer>,
+    ) -> Result<Option<(Bytes, &'static str)>> {
         let Ok(parsed) = url::Url::parse(url) else {
             return Ok(None);
         };
@@ -99,6 +114,9 @@ impl ImageCache {
             .acquire()
             .await
             .map_err(|e| Error::Source(e.to_string()))?;
+        if let Some(pacer) = pacer {
+            pacer.wait().await;
+        }
         let Ok(res) = self.client.get(parsed).send().await else {
             return Ok(None);
         };
@@ -136,4 +154,126 @@ impl ImageCache {
         }
         Ok(Some((body, content_type)))
     }
+}
+
+/// Hands out request slots at least `interval` apart, however many tasks wait on it.
+pub struct Pacer {
+    interval: Duration,
+    next: std::sync::Mutex<Option<Instant>>,
+}
+
+impl Pacer {
+    pub fn new(interval: Duration) -> Self {
+        Self {
+            interval,
+            next: std::sync::Mutex::new(None),
+        }
+    }
+
+    /// Returns when this caller's slot comes; the first caller does not wait.
+    pub async fn wait(&self) {
+        let slot = {
+            let mut next = self.next.lock().unwrap_or_else(|e| e.into_inner());
+            let slot = next.map_or_else(Instant::now, |n| n.max(Instant::now()));
+            *next = Some(slot + self.interval);
+            slot
+        };
+        tokio::time::sleep_until(slot).await;
+    }
+}
+
+/// One image to have in the cache: `url`, or `fallback` when `url` cannot be had.
+#[derive(Clone, Debug)]
+pub struct ImageTarget {
+    pub url: String,
+    pub fallback: Option<String>,
+}
+
+/// The outcome of [`ImageCache::download_missing`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DownloadReport {
+    pub downloaded: usize,
+    pub already_cached: usize,
+    /// The URLs of the targets that could not be downloaded (404, network error, not an image).
+    pub missing: Vec<String>,
+}
+
+impl ImageCache {
+    /// Downloads into the cache the targets that are not on disk yet, 4 at a time and at most one request per
+    /// `interval` overall. A file already cached (the target's or its fallback's) is never downloaded again, so
+    /// a run interrupted midway resumes with what is left. `progress(done, total)` is called after each target.
+    pub async fn download_missing(
+        &self,
+        targets: Vec<ImageTarget>,
+        interval: Duration,
+        progress: impl Fn(u64, u64) + Send + Sync + 'static,
+    ) -> Result<DownloadReport> {
+        let total = targets.len() as u64;
+        let targets = Arc::new(targets);
+        let next = Arc::new(AtomicU64::new(0));
+        let done = Arc::new(AtomicU64::new(0));
+        let pacer = Arc::new(Pacer::new(interval));
+        let progress = Arc::new(progress);
+        let mut workers = tokio::task::JoinSet::new();
+        for _ in 0..MAX_CONCURRENT_DOWNLOADS {
+            let (this, targets, next, done, pacer, progress) = (
+                self.clone(),
+                targets.clone(),
+                next.clone(),
+                done.clone(),
+                pacer.clone(),
+                progress.clone(),
+            );
+            workers.spawn(async move {
+                let mut report = DownloadReport::default();
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed) as usize;
+                    let Some(target) = targets.get(i) else { break };
+                    match this.ensure(target, &pacer).await? {
+                        Ensured::Cached => report.already_cached += 1,
+                        Ensured::Downloaded => report.downloaded += 1,
+                        Ensured::Missing => report.missing.push(target.url.clone()),
+                    }
+                    progress(done.fetch_add(1, Ordering::Relaxed) + 1, total);
+                }
+                Ok::<_, Error>(report)
+            });
+        }
+        let mut all = DownloadReport::default();
+        while let Some(joined) = workers.join_next().await {
+            let part = joined.map_err(|e| Error::Source(format!("image download: {e}")))??;
+            all.downloaded += part.downloaded;
+            all.already_cached += part.already_cached;
+            all.missing.extend(part.missing);
+        }
+        all.missing.sort();
+        Ok(all)
+    }
+
+    async fn ensure(&self, target: &ImageTarget, pacer: &Pacer) -> Result<Ensured> {
+        let urls: Vec<&str> = std::iter::once(target.url.as_str())
+            .chain(target.fallback.as_deref())
+            .filter(|u| !u.is_empty())
+            .collect();
+        for url in &urls {
+            if tokio::fs::try_exists(self.files.path_of(url))
+                .await
+                .map_err(io)?
+            {
+                return Ok(Ensured::Cached);
+            }
+        }
+        for url in urls {
+            if self.fetch(url, Some(pacer)).await?.is_some() {
+                return Ok(Ensured::Downloaded);
+            }
+        }
+        Ok(Ensured::Missing)
+    }
+}
+
+enum Ensured {
+    Cached,
+    Downloaded,
+    Missing,
 }

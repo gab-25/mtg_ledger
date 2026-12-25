@@ -2,12 +2,12 @@
 import { ApiError, request } from "./client";
 
 export type JobState = "idle" | "running" | "done" | "failed";
-export type JobPhase = "sets" | "download" | "cardtrader" | "import";
+export type JobPhase = "sets" | "download" | "cardtrader" | "import" | "images" | "index";
 
 export type JobStatus = {
   state: JobState;
   phase: JobPhase | null;
-  /** Progress inside the phase; during `download` both are bytes. */
+  /** Progress inside the phase; during `download` both are bytes, during `images` and `index` they count images and cards. */
   done: number;
   total: number | null;
   started_at: string | null;
