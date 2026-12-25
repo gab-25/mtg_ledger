@@ -1,3 +1,8 @@
 [workspace]
 resolver = "2"
 members = ["crates/ledger", "app/src-tauri"]
+
+# The card recognition (ledger::vision) runs tight pixel loops: unoptimized, its tests take minutes. Tests build
+# the ledger crate optimized; `cargo build` and the app's dev builds keep the dev profile.
+[profile.test.package.ledger]
+opt-level = 2

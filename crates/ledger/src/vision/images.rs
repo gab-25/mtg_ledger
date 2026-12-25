@@ -43,6 +43,22 @@ pub fn decode(data: &[u8]) -> Option<RgbImage> {
     Some(rgb)
 }
 
+/// The photo in the image bytes as `cv2.imdecode(IMREAD_COLOR)` reads it: EXIF orientation applied, alpha
+/// dropped, never turned; `None` if they don't decode.
+pub fn decode_color(data: &[u8]) -> Option<RgbImage> {
+    let mut decoder = ImageReader::new(Cursor::new(data))
+        .with_guessed_format()
+        .ok()?
+        .into_decoder()
+        .ok()?;
+    let orientation = decoder.orientation().ok();
+    let mut image = DynamicImage::from_decoder(decoder).ok()?;
+    if let Some(o) = orientation {
+        image.apply_orientation(o);
+    }
+    Some(to_rgb8_like_opencv(image))
+}
+
 /// RGB8 of an opaque image. OpenCV's `IMREAD_COLOR` keeps the high byte of 16-bit samples (`>> 8`).
 fn to_rgb8_like_opencv(image: DynamicImage) -> RgbImage {
     let high = |v: u16| (v >> 8) as u8;
@@ -57,6 +73,10 @@ fn to_rgb8_like_opencv(image: DynamicImage) -> RgbImage {
         DynamicImage::ImageLumaA16(i) => ImageBuffer::from_fn(i.width(), i.height(), |x, y| {
             let g = high(i.get_pixel(x, y)[0]);
             Rgb([g, g, g])
+        }),
+        DynamicImage::ImageRgba16(i) => ImageBuffer::from_fn(i.width(), i.height(), |x, y| {
+            let p = i.get_pixel(x, y).0;
+            Rgb([high(p[0]), high(p[1]), high(p[2])])
         }),
         other => other.to_rgb8(),
     }
@@ -265,6 +285,17 @@ fn resize_area_raw<T: Sample>(
     // As cv::resize: the scale is the reciprocal of the ratio of the sizes.
     let scale_x = 1.0 / (dw as f64 / sw as f64);
     let scale_y = 1.0 / (dh as f64 / sh as f64);
+    resize_area_scaled(src, (sw, sh), cn, (dw, dh), (scale_x, scale_y))
+}
+
+/// The resize with the scales given (`cv2.resize(src, None, fx, fy)` uses `1 / fx`, not the ratio of the sizes).
+fn resize_area_scaled<T: Sample>(
+    src: &[T],
+    (sw, sh): (usize, usize),
+    cn: usize,
+    (dw, dh): (usize, usize),
+    (scale_x, scale_y): (f64, f64),
+) -> Vec<T> {
     if scale_x < 1.0 || scale_y < 1.0 {
         return T::enlarge(src, (sw, sh), cn, (dw, dh));
     }
@@ -346,4 +377,24 @@ pub fn resize_area_gray(image: &GrayF32, w: u32, h: u32) -> GrayF32 {
         (w as usize, h as usize),
     );
     GrayF32::from_raw(w, h, data).expect("sized buffer")
+}
+
+/// `cv2.resize(src, None, fx=f, fy=f, interpolation=INTER_AREA)` of 8-bit samples (`cn` channels) for `f` < 1:
+/// the output and its size.
+pub fn resize_area_u8_by(
+    src: &[u8],
+    (sw, sh): (usize, usize),
+    cn: usize,
+    f: f64,
+) -> (Vec<u8>, (usize, usize)) {
+    let dw = (sw as f64 * f).round_ties_even() as usize;
+    let dh = (sh as f64 * f).round_ties_even() as usize;
+    if dw == 0 || dh == 0 || sw == 0 || sh == 0 {
+        return (vec![0; dw * dh * cn], (dw, dh));
+    }
+    let scale = 1.0 / f;
+    (
+        resize_area_scaled(src, (sw, sh), cn, (dw, dh), (scale, scale)),
+        (dw, dh),
+    )
 }
