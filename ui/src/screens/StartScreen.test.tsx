@@ -73,11 +73,26 @@ describe("StartScreen", () => {
 
   it("shows missing-service warnings with links", async () => {
     vi.mocked(api.getSetup).mockResolvedValue(
-      setup({ missing: [{ message: "The card catalog is empty: it is loaded by the nightly catalog sync.", url: "/help/catalog/" }] }),
+      setup({ missing: [{ message: "The card catalog is empty: update the catalog first.", url: "/help/catalog/" }] }),
     );
     renderStart();
     expect(await screen.findByText(/The card catalog is empty/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "See how to set it up" })).toHaveAttribute("href", "/help/catalog/");
+  });
+
+  it("explains_recognition_is_not_available_until_the_catalog_update_builds_it", async () => {
+    vi.mocked(api.getSetup).mockResolvedValue(
+      setup({
+        missing: [{
+          message: 'Card recognition is not available until the catalog update builds it: run "Update catalog". You can still add cards by name.',
+          url: "",
+        }],
+      }),
+    );
+    renderStart();
+    expect(await screen.findByText(/not available until the catalog update builds it/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "See how to set it up" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Start scanning/ })).toBeEnabled();
   });
 
   it("starts session and navigates to camera", async () => {

@@ -28,7 +28,6 @@ pub const MAX_FRAME_BYTES: usize = 2 * 1024 * 1024;
 pub const CAPTURE_LIMIT: usize = MAX_FRAME_BYTES + 1024 * 1024;
 const SEARCH_LIMIT: i64 = 20;
 const SESSION_LIST_LIMIT: usize = 10;
-const GAME_NAME: &str = "Magic: The Gathering";
 const REQUIRED: &str = "This field is required.";
 const NULL: &str = "This field may not be null.";
 
@@ -409,12 +408,14 @@ fn catalog_is_empty(conn: &Connection) -> Result<bool, ApiError> {
 }
 
 const CATALOG_EMPTY: &str = "The card catalog is empty: update the catalog first.";
+const NO_RECOGNITION: &str = "Card recognition is not available until the catalog update builds it: run \"Update catalog\". You can still add cards by name.";
 
 // ---- setup and sessions ----
 
 /// `GET /api/scan/setup/`.
 pub async fn setup(_: GameParam, State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
-    let body = blocking(&state, |conn| {
+    let data_dir = state.data_dir.clone();
+    let body = blocking(&state, move |conn| {
         let mut stmt = conn.prepare("SELECT rowid, code, name FROM expansion ORDER BY name, code")?;
         let expansions: Vec<Value> = stmt
             .query_map([], |r| {
@@ -432,6 +433,8 @@ pub async fn setup(_: GameParam, State(state): State<AppState>) -> Result<Json<V
         };
         let missing = if catalog_is_empty(conn)? {
             vec![json!({"message": CATALOG_EMPTY, "url": ""})]
+        } else if load_current(&data_dir).is_none() {
+            vec![json!({"message": NO_RECOGNITION, "url": ""})]
         } else {
             vec![]
         };
@@ -715,11 +718,7 @@ pub async fn captures(
     let index = tokio::task::spawn_blocking(move || load_current(&data_dir))
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?
-        .ok_or_else(|| {
-            ApiError::ServiceMissing(format!(
-                "Card recognition isn't available for {GAME_NAME} yet"
-            ))
-        })?;
+        .ok_or_else(|| ApiError::ServiceMissing(NO_RECOGNITION.into()))?;
 
     // detached: a client that gives up must not leave the capture reserved for ever
     tokio::spawn(process(state, session, capture_id, frame, index))

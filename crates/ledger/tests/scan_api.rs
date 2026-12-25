@@ -233,9 +233,31 @@ async fn setup_lists_expansions_and_choices() {
         body["defaults"],
         json!({"expansion_id": null, "condition": "NM", "language": "EN"})
     );
+    // the harness has a catalog but no recognition index yet
+    assert_eq!(body["missing"].as_array().unwrap().len(), 1);
+    assert_eq!(body["warnings"], json!([]));
+}
+
+#[tokio::test]
+async fn setup_with_an_index_has_nothing_missing() {
+    let h = scanner().await;
+    let (_, body) = get(&h, "/api/scan/setup/").await;
     assert_eq!(
         (&body["missing"], &body["warnings"]),
         (&json!([]), &json!([]))
+    );
+}
+
+#[tokio::test]
+async fn setup_without_an_index_says_the_catalog_update_builds_it() {
+    let h = harness().await;
+    seed_vision_catalog(&h);
+    let (_, body) = get(&h, "/api/scan/setup/").await;
+    let missing = body["missing"].as_array().unwrap();
+    assert_eq!(missing.len(), 1);
+    assert_eq!(
+        missing[0],
+        json!({"message": "Card recognition is not available until the catalog update builds it: run \"Update catalog\". You can still add cards by name.", "url": ""})
     );
 }
 
@@ -651,7 +673,7 @@ async fn capture_without_an_index_says_recognition_is_not_available() {
     assert_error(&res, StatusCode::SERVICE_UNAVAILABLE, "service_missing");
     assert_eq!(
         res.1["detail"],
-        "Card recognition isn't available for Magic: The Gathering yet"
+        "Card recognition is not available until the catalog update builds it: run \"Update catalog\". You can still add cards by name."
     );
     assert!(res.1.get("help_url").is_none());
     assert_eq!(count(&h, "SELECT COUNT(*) FROM scan_line"), 0);

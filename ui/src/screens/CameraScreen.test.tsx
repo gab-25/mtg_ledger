@@ -256,6 +256,25 @@ describe("CameraScreen", () => {
     expect(toJpeg).toHaveBeenCalledTimes(1);
   });
 
+  it("retried_capture_shows_a_single_line", async () => {
+    vi.mocked(api.isNetworkError).mockReturnValue(true);
+    // the answer to the first upload was lost; the retry carries the same capture id and the server answers "handled"
+    vi.mocked(api.capture)
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce({ result: "handled", message: "Added · 1 copy", line: line(), count: 1 });
+    vi.mocked(api.getReview).mockResolvedValue({ session: session(), lines: [line()], pending: [], copies: 1, unique: 1 });
+    renderCamera();
+    await screen.findByRole("button", { name: "Search by name" });
+    await act(() => autoscan.onCapture());
+    await userEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Added · 1 copy")).toBeInTheDocument();
+    const [first, second] = vi.mocked(api.capture).mock.calls;
+    expect(second[2]).toBe(first[2]);
+    const list = await screen.findByRole("region", { name: "This session" });
+    expect(list).toHaveTextContent("1 card · 1 unique");
+    expect(within(list).getAllByText("Counterspell")).toHaveLength(1);
+  });
+
   it("other errors show their own message", async () => {
     vi.mocked(api.isNetworkError).mockReturnValue(false);
     vi.mocked(toJpeg).mockRejectedValue(new Error("Could not take the photo"));
