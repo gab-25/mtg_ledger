@@ -423,3 +423,47 @@ fn set_missing_from_list_keeps_existing_name_and_date() {
         ("Set a", Some("2020-01-01"))
     );
 }
+
+#[test]
+fn a_printing_used_only_by_a_scan_line_is_retired_not_deleted() {
+    let db = Db::open_in_memory().unwrap();
+    let sets = vec![set("a", None)];
+    let rows = vec![
+        row("a", "1", "X"),
+        row("a", "2", "X"),
+        row("a", "3", "X"),
+        row("a", "4", "X"),
+        row("a", "5", "X"),
+    ];
+    import(&db, &sets, &rows, &MatchResult::default(), today()).unwrap();
+    db.with(|c| {
+        c.execute(
+            "INSERT INTO scan_session(uuid, created_at, updated_at) VALUES ('s', 't', 't')",
+            [],
+        )?;
+        c.execute(
+            "INSERT INTO scan_line(uuid, session_id, printing_id, condition, created_at, updated_at) \
+             VALUES ('l', 1, 'mtg:a:2', 'NM', 't', 't')",
+            [],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    let report = import(
+        &db,
+        &sets,
+        &[rows[0].clone(), rows[3].clone(), rows[4].clone()],
+        &MatchResult::default(),
+        today(),
+    )
+    .unwrap();
+    assert_eq!((report.retired, report.pruned), (1, 1));
+    assert_eq!(
+        count(&db, "SELECT in_catalog FROM printing WHERE id = 'mtg:a:2'"),
+        0
+    );
+    assert_eq!(
+        count(&db, "SELECT COUNT(*) FROM printing WHERE id = 'mtg:a:3'"),
+        0
+    );
+}

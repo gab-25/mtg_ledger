@@ -45,3 +45,9 @@ CREATE TABLE scan_capture (
 );
 
 CREATE INDEX scan_capture_line_idx ON scan_capture(line_id);
+
+DROP VIEW printing_in_use;
+CREATE VIEW printing_in_use(printing_id) AS
+    SELECT printing_id FROM collection_item
+    UNION
+    SELECT printing_id FROM scan_line WHERE printing_id IS NOT NULL;
