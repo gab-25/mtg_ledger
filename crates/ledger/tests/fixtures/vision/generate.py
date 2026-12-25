@@ -150,12 +150,14 @@ def card_row(row_id, name, set_code, number, image, image_large):
 def main():
     for d in ("cards", "photos"):
         shutil.rmtree(OUT / d, ignore_errors=True)
-    for f in ("catalog.json", "index.bin", "index_open.bin", "expected.json"):
+    for f in ("catalog.json", "index.bin", "index_open.bin", "index_empty.bin", "expected.json"):
         (OUT / f).unlink(missing_ok=True)
 
-    cards = {s: card_image(s) for s in list(SEEDS) + [99]}
-    for s in SEEDS:
+    cards = {s: card_image(s) for s in list(SEEDS) + [13, 99]}
+    for s in list(SEEDS) + [13]:
         png(OUT / "cards" / f"{s}.png", cards[s])
+    # A truncated PNG: does not decode (the `image` of the fallback row below).
+    (OUT / "cards" / "13_corrupt.png").write_bytes((OUT / "cards" / "13.png").read_bytes()[:300])
 
     # ---- catalog -------------------------------------------------------------------------------------------
     rows = []
@@ -166,6 +168,8 @@ def main():
     rows.append(card_row("mtg:aaa:107", "Card 07", "aaa", "107", "cards/7.png", "cards/7.png"))
     # A card whose normal image is the only one (no image_large), hashed through `image`.
     rows[9]["image_large"] = None
+    # Normal image corrupt, large one valid (the app, which hashes the normal first, must fall back to the large).
+    rows.append(card_row("mtg:bbb:201", "Card Fallback", "bbb", "201", "cards/13_corrupt.png", "cards/13.png"))
     # A card with no image at all: enters the index without a hash.
     rows.append(card_row("mtg:bbb:200", "Card Without Image", "bbb", "200", None, None))
     # A sealed product, which is ignored.
@@ -179,11 +183,19 @@ def main():
 
     # ---- indexes -------------------------------------------------------------------------------------------
     with tempfile.TemporaryDirectory() as tmp:
+        empty_rows = [card_row("mtg:aaa:300", "No Image A", "aaa", "300", None, None),
+                      card_row("mtg:bbb:301", "No Image B", "bbb", "301", "cards/missing.png", None)]
+        empty_bytes = json.dumps({"sets": sets, "rows": empty_rows}, sort_keys=True, indent=2).encode() + b"\n"
+        empty = build_index("mtg", empty_bytes, hashlib.sha256(empty_bytes).hexdigest(), OUT,
+                            Path(tmp) / "cache3", confirm_only=True)
         confirm = build_index("mtg", catalog_bytes, sha, OUT, Path(tmp) / "cache", confirm_only=True)
         open_ = build_index("mtg", catalog_bytes, sha, OUT, Path(tmp) / "cache2", confirm_only=False)
+    (OUT / "index_empty.bin").write_bytes(empty)
     (OUT / "index.bin").write_bytes(confirm)
     (OUT / "index_open.bin").write_bytes(open_)
     indexes = {"confirm": Index.load(confirm), "open": Index.load(open_)}
+    empty_index = Index.load(empty)
+    assert not empty_index.has_hash.any() and len(empty_index) == 2
 
     # ---- photos --------------------------------------------------------------------------------------------
     photos = make_photos(cards)
@@ -293,6 +305,29 @@ def main():
                     "lock": lock, "distances": [None if not np.isfinite(d) else int(d) for d in _distances(hc, ix)],
                     **result_json(recognize_hash(hc, ix, lock))}
 
+    # not_found: hashes far from every entry, and an index without any hash.
+    rng = np.random.default_rng(51)
+    bits = np.unpackbits(np.frombuffer(phash.hash_card(cards[1]), np.uint8))
+    flip = rng.choice(256, 100, replace=False)
+    bits[flip] ^= 1
+    far = np.packbits(bits).tobytes()
+    exp["far_hashes"] = {"card1_flip100": hexs(far), "card99": hexs(phash.hash_card(cards[99]))}
+    for hname, hv in (("card1_flip100", far), ("card99", phash.hash_card(cards[99]))):
+        for key, ix in indexes.items():
+            for lock_name, lock in (("nolock", None), ("lock", "aaa")):
+                r = recognize_hash(hv, ix, lock)
+                exp["decide"][f"far_{hname}_{key}_{lock_name}"] = {
+                    "lock": lock, "hash": hexs(hv), "distances": [None if not np.isfinite(d) else int(d) for d in _distances(hv, ix)],
+                    **result_json(r)}
+                assert r.outcome == "not_found", (hname, key, lock_name, r)
+    for hname, hv in (("card1", phash.hash_card(cards[1])), ("card1_flip100", far)):
+        for lock_name, lock in (("nolock", None), ("lock", "aaa")):
+            r = recognize_hash(hv, empty_index, lock)
+            exp["decide"][f"empty_{hname}_{lock_name}"] = {"lock": lock, "hash": hexs(hv), **result_json(r)}
+            assert r.outcome == "not_found" and r.candidates == []
+    exp["fallback_row"] = {"id": "mtg:bbb:201", "image_corrupt": "cards/13_corrupt.png", "image_large": "cards/13.png",
+                           "hash": hexs(phash.hash_card(cards[13])),
+                           "note": "Python hashes image_large first; the app hashes image first, falls back to image_large"}
     (OUT / "expected.json").write_text(json.dumps(exp, indent=1, sort_keys=True) + "\n")
 
     # ---- summary ---------------------------------------------------------------------------------------------

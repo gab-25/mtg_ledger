@@ -13,10 +13,18 @@ Versioni usate: Python 3.15.2, OpenCV (opencv-python-headless) 5.1.0, numpy 2.5.
   carta a vari angoli e sfondi (`cNN_aANGOLO_bgSEED`, `am` = angolo negativo; 180 = capovolta), una carta che sborda
   dalla guida (`spill_*`), la sola carta come foto intera (`frame_card5`, `frame_margin_card6`), foto sfocata e
   rumorosa, una carta non in catalogo (`unknown_card99`), tavolo vuoto, mano (forma liscia), tappetino affollato.
+- `photos/jpeg_q70.jpg` e' una ricodifica JPEG (qualita' 70) di `c02_a15_bg2.png`.
 - `catalog.json`: `{"sets": [...], "rows": [...]}` come lo legge `cardledger_vision`; percorsi immagine relativi a
   questa cartella. 12 carte (set `aaa` = 1-6, `bbb` = 7-12), una ristampa della carta 7 (`mtg:aaa:107`, stessa
   immagine, stesso nome, set `aaa`), una carta senza `image_large` (la 10), una senza immagine (`mtg:bbb:200`, entra
-  senza hash), un prodotto `kind: "sealed"` (ignorato).
+  senza hash), un prodotto `kind: "sealed"` (ignorato), e `mtg:bbb:201` (carta 13): `image` = `cards/13_corrupt.png` (PNG
+  troncato, non si decodifica) e `image_large` = `cards/13.png` valida; il suo hash e' in `expected.json` (`fallback_row`).
+  ATTENZIONE: `catalog.json`, `index.bin` e `index_open.bin` seguono l'ordine del riferimento (prima `image_large`, poi
+  `image` come ripiego), quindi la riga 201 e' hashata dalla large e le altre righe hanno `image` = `image_large`
+  (la carta 10 solo `image`). L'app invece hasha prima `image` (normal) e ripiega su `image_large`: i Task 5/7 non
+  devono usare questi file per provare la regola normal-first, ma solo la riga 201 per provare il ripiego
+  (normal corrotta -> large, stesso hash di `fallback_row`).
+- `index_empty.bin`: indice senza alcuna riga con hash (due righe senza immagine, una col file mancante), `confirm_only`.
 - `index.bin`: `build_index("mtg", ..., confirm_only=True)` (come l'app). `index_open.bin`: `confirm_only=False`.
   Le due si differenziano per il flag e per l'ora di costruzione (`built_at`, secondi).
 - `expected.json`:
@@ -31,6 +39,9 @@ Versioni usate: Python 3.15.2, OpenCV (opencv-python-headless) 5.1.0, numpy 2.5.
     `confirm`/`open` x `nolock`/`lock` (`outcome`, `product_id`, `candidates`);
   - `decide`: `recognize_hash` sull'hash di ogni carta (distanze a tutte le righe incluse), per i due indici, con e
     senza lock.
+  - `decide` contiene anche i casi `not_found`: `far_card1_flip100_*` (hash della carta 1 con 100 bit invertiti, seed 51)
+    e `far_card99_*` (carta non in catalogo) sui due indici, con e senza lock `aaa` (candidati i 5 piu' vicini, distanze
+    minime 100 e 106), e `empty_*` su `index_empty.bin` (nessun candidato). Gli hash usati sono in `far_hashes` e nel caso.
   Le distanze sono `null` per le righe senza hash.
 
 ## Rigenerare

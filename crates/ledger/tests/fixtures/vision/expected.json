@@ -9154,7 +9154,7 @@
    "hash": "cbedf0bc2496ca48da780787f0ff9e00f9c00996320ff7f88c2741fb748af860"
   }
  },
- "catalog_sha256": "c46fff205521a51e78603d548630e9c668e91fe0dd192d29a3f54563de3913b8",
+ "catalog_sha256": "e815892627130727c826b2c444893487db435becd1989a2bffaa63b628c0f9ac",
  "constants": {
   "CARD_SIZE": [
    488,
@@ -9187,7 +9187,8 @@
     0,
     124,
     128,
-    null
+    null,
+    130
    ],
    "lock": "bbb",
    "outcome": "ambiguous",
@@ -9211,7 +9212,8 @@
     0,
     124,
     128,
-    null
+    null,
+    130
    ],
    "lock": null,
    "outcome": "ambiguous",
@@ -9235,7 +9237,8 @@
     0,
     124,
     128,
-    null
+    null,
+    130
    ],
    "lock": "bbb",
    "outcome": "ok",
@@ -9259,7 +9262,8 @@
     0,
     124,
     128,
-    null
+    null,
+    130
    ],
    "lock": null,
    "outcome": "ok",
@@ -9283,7 +9287,8 @@
     124,
     0,
     112,
-    null
+    null,
+    96
    ],
    "lock": "bbb",
    "outcome": "ambiguous",
@@ -9307,7 +9312,8 @@
     124,
     0,
     112,
-    null
+    null,
+    96
    ],
    "lock": null,
    "outcome": "ambiguous",
@@ -9331,7 +9337,8 @@
     124,
     0,
     112,
-    null
+    null,
+    96
    ],
    "lock": "bbb",
    "outcome": "ok",
@@ -9355,7 +9362,8 @@
     124,
     0,
     112,
-    null
+    null,
+    96
    ],
    "lock": null,
    "outcome": "ok",
@@ -9379,7 +9387,8 @@
     128,
     112,
     0,
-    null
+    null,
+    120
    ],
    "lock": "bbb",
    "outcome": "ambiguous",
@@ -9403,7 +9412,8 @@
     128,
     112,
     0,
-    null
+    null,
+    120
    ],
    "lock": null,
    "outcome": "ambiguous",
@@ -9427,7 +9437,8 @@
     128,
     112,
     0,
-    null
+    null,
+    120
    ],
    "lock": "bbb",
    "outcome": "ok",
@@ -9451,7 +9462,8 @@
     128,
     112,
     0,
-    null
+    null,
+    120
    ],
    "lock": null,
    "outcome": "ok",
@@ -9475,7 +9487,8 @@
     128,
     130,
     130,
-    null
+    null,
+    120
    ],
    "lock": "aaa",
    "outcome": "ambiguous",
@@ -9499,7 +9512,8 @@
     128,
     130,
     130,
-    null
+    null,
+    120
    ],
    "lock": null,
    "outcome": "ambiguous",
@@ -9523,7 +9537,8 @@
     128,
     130,
     130,
-    null
+    null,
+    120
    ],
    "lock": "aaa",
    "outcome": "ok",
@@ -9547,7 +9562,8 @@
     128,
     130,
     130,
-    null
+    null,
+    120
    ],
    "lock": null,
    "outcome": "ok",
@@ -9571,7 +9587,8 @@
     112,
     124,
     128,
-    null
+    null,
+    134
    ],
    "lock": "aaa",
    "outcome": "ambiguous",
@@ -9595,7 +9612,8 @@
     112,
     124,
     128,
-    null
+    null,
+    134
    ],
    "lock": null,
    "outcome": "ambiguous",
@@ -9619,7 +9637,8 @@
     112,
     124,
     128,
-    null
+    null,
+    134
    ],
    "lock": "aaa",
    "outcome": "ok",
@@ -9643,7 +9662,8 @@
     112,
     124,
     128,
-    null
+    null,
+    134
    ],
    "lock": null,
    "outcome": "ok",
@@ -9667,7 +9687,8 @@
     136,
     138,
     130,
-    null
+    null,
+    142
    ],
    "lock": "aaa",
    "outcome": "ambiguous",
@@ -9691,7 +9712,8 @@
     136,
     138,
     130,
-    null
+    null,
+    142
    ],
    "lock": null,
    "outcome": "ambiguous",
@@ -9715,7 +9737,8 @@
     136,
     138,
     130,
-    null
+    null,
+    142
    ],
    "lock": "aaa",
    "outcome": "ok",
@@ -9739,7 +9762,8 @@
     136,
     138,
     130,
-    null
+    null,
+    142
    ],
    "lock": null,
    "outcome": "ok",
@@ -9763,7 +9787,8 @@
     120,
     132,
     128,
-    null
+    null,
+    128
    ],
    "lock": "aaa",
    "outcome": "ambiguous",
@@ -9787,7 +9812,8 @@
     120,
     132,
     128,
-    null
+    null,
+    128
    ],
    "lock": null,
    "outcome": "ambiguous",
@@ -9811,7 +9837,8 @@
     120,
     132,
     128,
-    null
+    null,
+    128
    ],
    "lock": "aaa",
    "outcome": "ok",
@@ -9835,7 +9862,8 @@
     120,
     132,
     128,
-    null
+    null,
+    128
    ],
    "lock": null,
    "outcome": "ok",
@@ -9859,7 +9887,8 @@
     116,
     144,
     136,
-    null
+    null,
+    134
    ],
    "lock": "aaa",
    "outcome": "ambiguous",
@@ -9883,7 +9912,8 @@
     116,
     144,
     136,
-    null
+    null,
+    134
    ],
    "lock": null,
    "outcome": "ambiguous",
@@ -9907,7 +9937,8 @@
     116,
     144,
     136,
-    null
+    null,
+    134
    ],
    "lock": "aaa",
    "outcome": "ok",
@@ -9931,7 +9962,8 @@
     116,
     144,
     136,
-    null
+    null,
+    134
    ],
    "lock": null,
    "outcome": "ok",
@@ -9955,7 +9987,8 @@
     124,
     132,
     126,
-    null
+    null,
+    138
    ],
    "lock": "aaa",
    "outcome": "ambiguous",
@@ -9979,7 +10012,8 @@
     124,
     132,
     126,
-    null
+    null,
+    138
    ],
    "lock": null,
    "outcome": "ambiguous",
@@ -10003,7 +10037,8 @@
     124,
     132,
     126,
-    null
+    null,
+    138
    ],
    "lock": "aaa",
    "outcome": "ok",
@@ -10027,7 +10062,8 @@
     124,
     132,
     126,
-    null
+    null,
+    138
    ],
    "lock": null,
    "outcome": "ok",
@@ -10052,7 +10088,8 @@
     132,
     138,
     138,
-    null
+    null,
+    126
    ],
    "lock": "bbb",
    "outcome": "ambiguous",
@@ -10077,7 +10114,8 @@
     132,
     138,
     138,
-    null
+    null,
+    126
    ],
    "lock": null,
    "outcome": "ambiguous",
@@ -10102,7 +10140,8 @@
     132,
     138,
     138,
-    null
+    null,
+    126
    ],
    "lock": "bbb",
    "outcome": "ok",
@@ -10127,7 +10166,8 @@
     132,
     138,
     138,
-    null
+    null,
+    126
    ],
    "lock": null,
    "outcome": "ambiguous",
@@ -10151,7 +10191,8 @@
     134,
     126,
     120,
-    null
+    null,
+    130
    ],
    "lock": "bbb",
    "outcome": "ambiguous",
@@ -10175,7 +10216,8 @@
     134,
     126,
     120,
-    null
+    null,
+    130
    ],
    "lock": null,
    "outcome": "ambiguous",
@@ -10199,7 +10241,8 @@
     134,
     126,
     120,
-    null
+    null,
+    130
    ],
    "lock": "bbb",
    "outcome": "ok",
@@ -10223,7 +10266,8 @@
     134,
     126,
     120,
-    null
+    null,
+    130
    ],
    "lock": null,
    "outcome": "ok",
@@ -10247,7 +10291,8 @@
     138,
     120,
     142,
-    null
+    null,
+    126
    ],
    "lock": "bbb",
    "outcome": "ambiguous",
@@ -10271,7 +10316,8 @@
     138,
     120,
     142,
-    null
+    null,
+    126
    ],
    "lock": null,
    "outcome": "ambiguous",
@@ -10295,7 +10341,8 @@
     138,
     120,
     142,
-    null
+    null,
+    126
    ],
    "lock": "bbb",
    "outcome": "ok",
@@ -10319,11 +10366,280 @@
     138,
     120,
     142,
-    null
+    null,
+    126
    ],
    "lock": null,
    "outcome": "ok",
    "product_id": "mtg:bbb:009"
+  },
+  "empty_card1_flip100_lock": {
+   "candidates": [],
+   "hash": "da9de6f44009e3f9ee1e04303fa138c25513694354784f52b09328fbd3ba3ea0",
+   "lock": "aaa",
+   "outcome": "not_found",
+   "product_id": null
+  },
+  "empty_card1_flip100_nolock": {
+   "candidates": [],
+   "hash": "da9de6f44009e3f9ee1e04303fa138c25513694354784f52b09328fbd3ba3ea0",
+   "lock": null,
+   "outcome": "not_found",
+   "product_id": null
+  },
+  "empty_card1_lock": {
+   "candidates": [],
+   "hash": "e98bf0c6e9cfb2d7af641a703c71fc71f4d1b16115924d2a549a7c38d2b84928",
+   "lock": "aaa",
+   "outcome": "not_found",
+   "product_id": null
+  },
+  "empty_card1_nolock": {
+   "candidates": [],
+   "hash": "e98bf0c6e9cfb2d7af641a703c71fc71f4d1b16115924d2a549a7c38d2b84928",
+   "lock": null,
+   "outcome": "not_found",
+   "product_id": null
+  },
+  "far_card1_flip100_confirm_lock": {
+   "candidates": [
+    "mtg:aaa:001",
+    "mtg:bbb:009",
+    "mtg:aaa:003",
+    "mtg:aaa:005",
+    "mtg:aaa:006"
+   ],
+   "distances": [
+    100,
+    136,
+    122,
+    128,
+    122,
+    122,
+    144,
+    144,
+    128,
+    114,
+    138,
+    138,
+    140,
+    null,
+    126
+   ],
+   "hash": "da9de6f44009e3f9ee1e04303fa138c25513694354784f52b09328fbd3ba3ea0",
+   "lock": "aaa",
+   "outcome": "not_found",
+   "product_id": null
+  },
+  "far_card1_flip100_confirm_nolock": {
+   "candidates": [
+    "mtg:aaa:001",
+    "mtg:bbb:009",
+    "mtg:aaa:003",
+    "mtg:aaa:005",
+    "mtg:aaa:006"
+   ],
+   "distances": [
+    100,
+    136,
+    122,
+    128,
+    122,
+    122,
+    144,
+    144,
+    128,
+    114,
+    138,
+    138,
+    140,
+    null,
+    126
+   ],
+   "hash": "da9de6f44009e3f9ee1e04303fa138c25513694354784f52b09328fbd3ba3ea0",
+   "lock": null,
+   "outcome": "not_found",
+   "product_id": null
+  },
+  "far_card1_flip100_open_lock": {
+   "candidates": [
+    "mtg:aaa:001",
+    "mtg:bbb:009",
+    "mtg:aaa:003",
+    "mtg:aaa:005",
+    "mtg:aaa:006"
+   ],
+   "distances": [
+    100,
+    136,
+    122,
+    128,
+    122,
+    122,
+    144,
+    144,
+    128,
+    114,
+    138,
+    138,
+    140,
+    null,
+    126
+   ],
+   "hash": "da9de6f44009e3f9ee1e04303fa138c25513694354784f52b09328fbd3ba3ea0",
+   "lock": "aaa",
+   "outcome": "not_found",
+   "product_id": null
+  },
+  "far_card1_flip100_open_nolock": {
+   "candidates": [
+    "mtg:aaa:001",
+    "mtg:bbb:009",
+    "mtg:aaa:003",
+    "mtg:aaa:005",
+    "mtg:aaa:006"
+   ],
+   "distances": [
+    100,
+    136,
+    122,
+    128,
+    122,
+    122,
+    144,
+    144,
+    128,
+    114,
+    138,
+    138,
+    140,
+    null,
+    126
+   ],
+   "hash": "da9de6f44009e3f9ee1e04303fa138c25513694354784f52b09328fbd3ba3ea0",
+   "lock": null,
+   "outcome": "not_found",
+   "product_id": null
+  },
+  "far_card99_confirm_lock": {
+   "candidates": [
+    "mtg:aaa:002",
+    "mtg:aaa:006",
+    "mtg:bbb:009",
+    "mtg:bbb:011",
+    "mtg:bbb:201"
+   ],
+   "distances": [
+    130,
+    106,
+    124,
+    144,
+    140,
+    116,
+    126,
+    126,
+    138,
+    120,
+    136,
+    120,
+    132,
+    null,
+    120
+   ],
+   "hash": "cbedf0bc2496ca48da780787f0ff9e00f9c00996320ff7f88c2741fb748af860",
+   "lock": "aaa",
+   "outcome": "not_found",
+   "product_id": null
+  },
+  "far_card99_confirm_nolock": {
+   "candidates": [
+    "mtg:aaa:002",
+    "mtg:aaa:006",
+    "mtg:bbb:009",
+    "mtg:bbb:011",
+    "mtg:bbb:201"
+   ],
+   "distances": [
+    130,
+    106,
+    124,
+    144,
+    140,
+    116,
+    126,
+    126,
+    138,
+    120,
+    136,
+    120,
+    132,
+    null,
+    120
+   ],
+   "hash": "cbedf0bc2496ca48da780787f0ff9e00f9c00996320ff7f88c2741fb748af860",
+   "lock": null,
+   "outcome": "not_found",
+   "product_id": null
+  },
+  "far_card99_open_lock": {
+   "candidates": [
+    "mtg:aaa:002",
+    "mtg:aaa:006",
+    "mtg:bbb:009",
+    "mtg:bbb:011",
+    "mtg:bbb:201"
+   ],
+   "distances": [
+    130,
+    106,
+    124,
+    144,
+    140,
+    116,
+    126,
+    126,
+    138,
+    120,
+    136,
+    120,
+    132,
+    null,
+    120
+   ],
+   "hash": "cbedf0bc2496ca48da780787f0ff9e00f9c00996320ff7f88c2741fb748af860",
+   "lock": "aaa",
+   "outcome": "not_found",
+   "product_id": null
+  },
+  "far_card99_open_nolock": {
+   "candidates": [
+    "mtg:aaa:002",
+    "mtg:aaa:006",
+    "mtg:bbb:009",
+    "mtg:bbb:011",
+    "mtg:bbb:201"
+   ],
+   "distances": [
+    130,
+    106,
+    124,
+    144,
+    140,
+    116,
+    126,
+    126,
+    138,
+    120,
+    136,
+    120,
+    132,
+    null,
+    120
+   ],
+   "hash": "cbedf0bc2496ca48da780787f0ff9e00f9c00996320ff7f88c2741fb748af860",
+   "lock": null,
+   "outcome": "not_found",
+   "product_id": null
   }
  },
  "entries": [
@@ -10424,8 +10740,26 @@
    "name": "Card Without Image",
    "number": "200",
    "set": "bbb"
+  },
+  {
+   "hash": "db6558262ff0f04936d3924b36f9c80da796b492d69a7c92830135b4ddb41db6",
+   "id": "mtg:bbb:201",
+   "name": "Card Fallback",
+   "number": "201",
+   "set": "bbb"
   }
  ],
+ "fallback_row": {
+  "hash": "db6558262ff0f04936d3924b36f9c80da796b492d69a7c92830135b4ddb41db6",
+  "id": "mtg:bbb:201",
+  "image_corrupt": "cards/13_corrupt.png",
+  "image_large": "cards/13.png",
+  "note": "Python hashes image_large first; the app hashes image first, falls back to image_large"
+ },
+ "far_hashes": {
+  "card1_flip100": "da9de6f44009e3f9ee1e04303fa138c25513694354784f52b09328fbd3ba3ea0",
+  "card99": "cbedf0bc2496ca48da780787f0ff9e00f9c00996320ff7f88c2741fb748af860"
+ },
  "photos": {
   "blur_card2": {
    "best_quad_distances": {
@@ -10443,7 +10777,8 @@
      108,
      120,
      132,
-     null
+     null,
+     138
     ],
     "open": [
      138,
@@ -10459,7 +10794,8 @@
      108,
      120,
      132,
-     null
+     null,
+     138
     ]
    },
    "best_quad_hash": "8d9a5e6f30c2c1200419cd9fc7ff36c9fe603306a7075b371838c9b350cfa4ed",
@@ -10994,7 +11330,8 @@
      124,
      126,
      130,
-     null
+     null,
+     120
     ],
     "open": [
      16,
@@ -11010,7 +11347,8 @@
      124,
      126,
      130,
-     null
+     null,
+     120
     ]
    },
    "best_quad_hash": "e98bf2c6e9cfb3d0ae6418707c71fc71f4d1a569169a4d2a549a7c28d2b849a8",
@@ -11514,7 +11852,8 @@
      110,
      124,
      130,
-     null
+     null,
+     132
     ],
     "open": [
      134,
@@ -11530,7 +11869,8 @@
      110,
      124,
      130,
-     null
+     null,
+     132
     ]
    },
    "best_quad_hash": "8dd95e6f30c2c120040d8d9fc7ff36c9fe603302a387df371838cdb150cfb4cc",
@@ -12250,7 +12590,8 @@
      136,
      126,
      132,
-     null
+     null,
+     140
     ],
     "open": [
      130,
@@ -12266,7 +12607,8 @@
      136,
      126,
      132,
-     null
+     null,
+     140
     ]
    },
    "best_quad_hash": "8e1ef1c1c6349b5b5969e4a6b9db4e5c31b1ce4c50d38c2539cbc696312d1a6b",
@@ -13130,7 +13472,8 @@
      124,
      128,
      126,
-     null
+     null,
+     130
     ],
     "open": [
      128,
@@ -13146,7 +13489,8 @@
      124,
      128,
      126,
-     null
+     null,
+     130
     ]
    },
    "best_quad_hash": "da4b25a6da59ce633184ca5a31c70dbcca6373cf6e34d1c3663c1999c4e63319",
@@ -13362,7 +13706,8 @@
      136,
      122,
      118,
-     null
+     null,
+     140
     ],
     "open": [
      138,
@@ -13378,7 +13723,8 @@
      136,
      122,
      118,
-     null
+     null,
+     140
     ]
    },
    "best_quad_hash": "c09f1e293724cc9b789937648c23f11f30e00ffc7903c7ed30cd37038e62f98f",
@@ -14026,7 +14372,8 @@
      124,
      134,
      132,
-     null
+     null,
+     138
     ],
     "open": [
      134,
@@ -14042,7 +14389,8 @@
      124,
      134,
      132,
-     null
+     null,
+     138
     ]
    },
    "best_quad_hash": "9ccac63b16ff3980e0774b9d5f84c0777b400a7cbc07a398384b3c4ac7f83e86",
@@ -14546,7 +14894,8 @@
      136,
      140,
      140,
-     null
+     null,
+     126
     ],
     "open": [
      116,
@@ -14562,7 +14911,8 @@
      136,
      140,
      140,
-     null
+     null,
+     126
     ]
    },
    "best_quad_hash": "d25b3da4fee2e21b29241ee0003be319eda412cb39329e7d0db6b7d2e937c00d",
@@ -15430,7 +15780,8 @@
      136,
      126,
      118,
-     null
+     null,
+     126
     ],
     "open": [
      118,
@@ -15446,7 +15797,8 @@
      136,
      126,
      118,
-     null
+     null,
+     126
     ]
    },
    "best_quad_hash": "ad5a259e13a56a75edda91ab163158e5499c5a75d6a1b68f295a6c3691a3c328",
@@ -16310,7 +16662,8 @@
      134,
      122,
      132,
-     null
+     null,
+     124
     ],
     "open": [
      142,
@@ -16326,7 +16679,8 @@
      134,
      122,
      132,
-     null
+     null,
+     124
     ]
    },
    "best_quad_hash": "c3fa03f48c3897305e0f7b4765cdd8bc92f8c8b8b52df4b8e952a94821f412d6",
@@ -17046,7 +17400,8 @@
      14,
      126,
      126,
-     null
+     null,
+     134
     ],
     "open": [
      134,
@@ -17062,7 +17417,8 @@
      14,
      126,
      126,
-     null
+     null,
+     134
     ]
    },
    "best_quad_hash": "89c28b65865b4ba634b0b85c592e264b6e379d36b38d5ac5a4f24d3c4b2dacd9",
@@ -17638,7 +17994,8 @@
      122,
      14,
      114,
-     null
+     null,
+     102
     ],
     "open": [
      130,
@@ -17654,7 +18011,8 @@
      122,
      14,
      114,
-     null
+     null,
+     102
     ]
    },
    "best_quad_hash": "8cb15a75e596f34d36db712d16da0924eae180b76a6dfcb217491d0a54a689e9",
@@ -18518,7 +18876,8 @@
      126,
      116,
      22,
-     null
+     null,
+     124
     ],
     "open": [
      124,
@@ -18534,7 +18893,8 @@
      126,
      116,
      22,
-     null
+     null,
+     124
     ]
    },
    "best_quad_hash": "a195c4269502eac4307a162a6ad9c5e701fcec3fe9a711b6143cfe2f46c755f8",
@@ -19058,7 +19418,8 @@
      110,
      124,
      130,
-     null
+     null,
+     132
     ],
     "open": [
      134,
@@ -19074,7 +19435,8 @@
      110,
      124,
      130,
-     null
+     null,
+     132
     ]
    },
    "best_quad_hash": "8dd95e6f30c2c120040d8d9fc7ff36c9fe603302a387df371838cdb150cfb4cc",
@@ -19794,7 +20156,8 @@
      130,
      132,
      114,
-     null
+     null,
+     130
     ],
     "open": [
      128,
@@ -19810,7 +20173,8 @@
      130,
      132,
      114,
-     null
+     null,
+     130
     ]
    },
    "best_quad_hash": "ac5a259e13254a756dde91ea96395ae5499c5a75d6a5b28d21526c3691a3c72d",
@@ -20674,7 +21038,8 @@
      136,
      132,
      132,
-     null
+     null,
+     142
     ],
     "open": [
      128,
@@ -20690,7 +21055,8 @@
      136,
      132,
      132,
-     null
+     null,
+     142
     ]
    },
    "best_quad_hash": "8e1ef1c1c6249b5b5969e4a6b9db4e5c35b1ce4c50d38c2539cbc69e3129166b",
@@ -21554,7 +21920,8 @@
      120,
      132,
      128,
-     null
+     null,
+     128
     ],
     "open": [
      132,
@@ -21570,7 +21937,8 @@
      120,
      132,
      128,
-     null
+     null,
+     128
     ]
    },
    "best_quad_hash": "da5a25a4da59ee633195ce5a31c78c3cc26377ceac30d0c3663c19d9c267239d",
@@ -22218,7 +22586,8 @@
      134,
      124,
      132,
-     null
+     null,
+     120
     ],
     "open": [
      130,
@@ -22234,7 +22603,8 @@
      134,
      124,
      132,
-     null
+     null,
+     120
     ]
    },
    "best_quad_hash": "cbedf0bc2492c848f87907dff0f49e00f9c009ff321ff7f18c2741fb7408f020",

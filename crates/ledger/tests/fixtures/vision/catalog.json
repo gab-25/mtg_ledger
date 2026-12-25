@@ -131,6 +131,16 @@
       "set_code": "aaa"
     },
     {
+      "id": "mtg:bbb:201",
+      "image": "cards/13_corrupt.png",
+      "image_large": "cards/13.png",
+      "kind": "card",
+      "name": "Card Fallback",
+      "number": "201",
+      "rarity": "common",
+      "set_code": "bbb"
+    },
+    {
       "id": "mtg:bbb:200",
       "image": null,
       "image_large": null,
