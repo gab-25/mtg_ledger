@@ -17,12 +17,26 @@ mod market;
 
 use market::{CallRegistry, TauriDriver};
 use percent_encoding::percent_decode_str;
-use tauri::webview::NewWindowResponse;
+use tauri::webview::{NewWindowResponse, PermissionKind, PermissionResponse};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 const DEV_API_PORT: u16 = 8765;
 const DEV_UI_URL: &str = "http://localhost:5173";
+
+/// What the main window answers to a WebKit permission request: only the camera, and only for a page on the app's
+/// own `origin`; everything else (microphone, screen capture, geolocation, notifications, other origins) is denied.
+fn media_permission(origin: &str, page_url: &str, kind: PermissionKind) -> PermissionResponse {
+    let same_origin = match (tauri::Url::parse(origin), tauri::Url::parse(page_url)) {
+        (Ok(own), Ok(page)) => page.origin() == own.origin(),
+        _ => false,
+    };
+    if same_origin && kind == PermissionKind::Camera {
+        PermissionResponse::Allow
+    } else {
+        PermissionResponse::Deny
+    }
+}
 
 /// The file an attachment link points at: a URL on the app's own `origin` whose path is `/media/<file>`, resolved
 /// inside `media_dir` like the `/media` route does. None for any other URL or an unsafe or missing path.
@@ -114,6 +128,7 @@ fn main() {
             let url = format!("{origin}/launch?ticket={ticket}").parse()?;
             let media_dir = data_dir.join("media");
             let own_origin = origin.clone();
+            let permission_origin = origin.clone();
             let main = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 .title("MTG Ledger")
                 .inner_size(1400.0, 900.0)
@@ -126,7 +141,21 @@ fn main() {
                     }
                     NewWindowResponse::Deny
                 })
+                // Only the main window has this handler (market windows have none). WebKit does not tell which page
+                // asks, so the webview's current URL stands in for it.
+                .on_permission_request(move |webview, kind| {
+                    let page = webview.url().map(|u| u.to_string()).unwrap_or_default();
+                    media_permission(&permission_origin, &page, kind)
+                })
                 .build()?;
+            // wry leaves WebKitGTK's `enable-media-stream` off, so getUserMedia would not exist at all.
+            #[cfg(target_os = "linux")]
+            main.with_webview(|w| {
+                use webkit2gtk::{SettingsExt, WebViewExt};
+                if let Some(settings) = WebViewExt::settings(&w.inner()) {
+                    settings.set_enable_media_stream(true);
+                }
+            })?;
             // Closing the app interrupts a running sync: market windows (even hidden ones) must not keep it alive.
             let handle = app.handle().clone();
             let window = main.clone();
@@ -206,6 +235,44 @@ mod tests {
         assert_eq!(at("http://127.0.0.1:4000/media/purchases"), None);
         assert_eq!(at("http://127.0.0.1:4000/api/purchases/1/"), None);
         assert_eq!(at("not a url"), None);
+    }
+
+    #[test]
+    fn camera_is_allowed_only_to_the_app_origin() {
+        use PermissionResponse::{Allow, Deny};
+        let origin = "http://127.0.0.1:4000";
+        let ask = |page: &str| media_permission(origin, page, PermissionKind::Camera);
+        assert!(matches!(ask("http://127.0.0.1:4000/scan"), Allow));
+        assert!(matches!(
+            ask("http://127.0.0.1:4000/launch?ticket=x"),
+            Allow
+        ));
+        assert!(matches!(ask("http://127.0.0.1:4001/scan"), Deny));
+        assert!(matches!(ask("https://evil.example/"), Deny));
+        assert!(matches!(ask("not a url"), Deny));
+        assert!(matches!(ask(""), Deny));
+        assert!(matches!(
+            media_permission("bad", "http://127.0.0.1:4000/", PermissionKind::Camera),
+            Deny
+        ));
+    }
+
+    #[test]
+    fn microphone_and_screen_are_denied() {
+        use PermissionResponse::Deny;
+        let origin = "http://127.0.0.1:4000";
+        for kind in [
+            PermissionKind::Microphone,
+            PermissionKind::DisplayCapture,
+            PermissionKind::Geolocation,
+            PermissionKind::Notifications,
+            PermissionKind::Other,
+        ] {
+            assert!(matches!(
+                media_permission(origin, "http://127.0.0.1:4000/scan", kind),
+                Deny
+            ));
+        }
     }
 
     #[test]
