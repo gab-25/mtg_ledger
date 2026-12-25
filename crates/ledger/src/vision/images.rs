@@ -34,13 +34,32 @@ pub fn decode(data: &[u8]) -> Option<RgbImage> {
             if let Some(o) = orientation {
                 other.apply_orientation(o);
             }
-            other.to_rgb8()
+            to_rgb8_like_opencv(other)
         }
     };
     if rgb.width() > rgb.height() {
         rgb = imageops::rotate90(&rgb);
     }
     Some(rgb)
+}
+
+/// RGB8 of an opaque image. OpenCV's `IMREAD_COLOR` keeps the high byte of 16-bit samples (`>> 8`).
+fn to_rgb8_like_opencv(image: DynamicImage) -> RgbImage {
+    let high = |v: u16| (v >> 8) as u8;
+    match image {
+        DynamicImage::ImageRgb16(i) => ImageBuffer::from_fn(i.width(), i.height(), |x, y| {
+            Rgb(i.get_pixel(x, y).0.map(high))
+        }),
+        DynamicImage::ImageLuma16(i) => ImageBuffer::from_fn(i.width(), i.height(), |x, y| {
+            let g = high(i.get_pixel(x, y)[0]);
+            Rgb([g, g, g])
+        }),
+        DynamicImage::ImageLumaA16(i) => ImageBuffer::from_fn(i.width(), i.height(), |x, y| {
+            let g = high(i.get_pixel(x, y)[0]);
+            Rgb([g, g, g])
+        }),
+        other => other.to_rgb8(),
+    }
 }
 
 /// RGBA over [`BACKGROUND`], as the Python does it: `round(c * a + 128 * (1 - a))` with `a = alpha / 255` in f32.
@@ -115,46 +134,166 @@ fn area_tab(ssize: usize, dsize: usize, scale: f64) -> Vec<Alpha> {
     tab
 }
 
-/// `cv2.resize(src, (dw, dh), interpolation=INTER_AREA)` on interleaved samples (`cn` channels), in f32 arithmetic
-/// like OpenCV. `from` and `to` convert a sample to f32 and back (with OpenCV's rounding for integers).
-fn resize_area_raw<T: Copy + Default>(
+/// A sample type `cv2.resize` works on.
+trait Sample: Copy + Default {
+    const U8: bool;
+    fn to_f32(self) -> f32;
+    fn from_f32(v: f32) -> Self;
+    /// The resize that OpenCV runs when a dimension is enlarged (INTER_AREA turns into area-mode bilinear).
+    fn enlarge(src: &[Self], size: (usize, usize), cn: usize, dsize: (usize, usize)) -> Vec<Self>;
+}
+
+impl Sample for u8 {
+    const U8: bool = true;
+    fn to_f32(self) -> f32 {
+        self as f32
+    }
+    fn from_f32(v: f32) -> Self {
+        v.round_ties_even().clamp(0.0, 255.0) as u8
+    }
+    fn enlarge(
+        src: &[u8],
+        (sw, sh): (usize, usize),
+        cn: usize,
+        (dw, dh): (usize, usize),
+    ) -> Vec<u8> {
+        // Fixed point, INTER_RESIZE_COEF_BITS = 11: horizontal pass in i32, then the vertical pass the way the
+        // vectorised OpenCV code does it (inputs shifted by 4, products kept as their high 16 bits).
+        const UNIT: f32 = 2048.0;
+        let coef = |f: f32| ((1.0 - f) * UNIT).round_ties_even() as i32;
+        let coef1 = |f: f32| (f * UNIT).round_ties_even() as i32;
+        let (xs, xf) = linear_coefs(sw, dw);
+        let (ys, yf) = linear_coefs(sh, dh);
+        let row = dw * cn;
+        let mut h = vec![0i32; sh * row];
+        for y in 0..sh {
+            let s = &src[y * sw * cn..(y + 1) * sw * cn];
+            for dx in 0..dw {
+                let (x0, x1) = (xs[dx], (xs[dx] + 1).min(sw - 1));
+                let (a0, a1) = (coef(xf[dx]), coef1(xf[dx]));
+                for c in 0..cn {
+                    h[y * row + dx * cn + c] =
+                        s[x0 * cn + c] as i32 * a0 + s[x1 * cn + c] as i32 * a1;
+                }
+            }
+        }
+        let mut dst = vec![0u8; dh * row];
+        for dy in 0..dh {
+            let (r0, r1) = (ys[dy], (ys[dy] + 1).min(sh - 1));
+            let (b0, b1) = (coef(yf[dy]), coef1(yf[dy]));
+            for x in 0..row {
+                let v =
+                    (((h[r0 * row + x] >> 4) * b0) >> 16) + (((h[r1 * row + x] >> 4) * b1) >> 16);
+                dst[dy * row + x] = ((v + 2) >> 2).clamp(0, 255) as u8;
+            }
+        }
+        dst
+    }
+}
+
+impl Sample for f32 {
+    const U8: bool = false;
+    fn to_f32(self) -> f32 {
+        self
+    }
+    fn from_f32(v: f32) -> Self {
+        v
+    }
+    fn enlarge(
+        src: &[f32],
+        (sw, sh): (usize, usize),
+        cn: usize,
+        (dw, dh): (usize, usize),
+    ) -> Vec<f32> {
+        let (xs, xf) = linear_coefs(sw, dw);
+        let (ys, yf) = linear_coefs(sh, dh);
+        let row = dw * cn;
+        let mut h = vec![0f32; sh * row];
+        for y in 0..sh {
+            let s = &src[y * sw * cn..(y + 1) * sw * cn];
+            for dx in 0..dw {
+                let (x0, x1) = (xs[dx], (xs[dx] + 1).min(sw - 1));
+                for c in 0..cn {
+                    h[y * row + dx * cn + c] =
+                        s[x0 * cn + c] * (1.0 - xf[dx]) + s[x1 * cn + c] * xf[dx];
+                }
+            }
+        }
+        let mut dst = vec![0f32; dh * row];
+        for dy in 0..dh {
+            let (r0, r1) = (ys[dy], (ys[dy] + 1).min(sh - 1));
+            for x in 0..row {
+                dst[dy * row + x] = h[r0 * row + x] * (1.0 - yf[dy]) + h[r1 * row + x] * yf[dy];
+            }
+        }
+        dst
+    }
+}
+
+/// Source index and fraction of every destination index in OpenCV's area-mode bilinear (`resizeGeneric_`).
+fn linear_coefs(ssize: usize, dsize: usize) -> (Vec<usize>, Vec<f32>) {
+    let inv = dsize as f64 / ssize as f64;
+    let scale = 1.0 / inv;
+    (0..dsize)
+        .map(|d| {
+            let mut sx = (d as f64 * scale).floor() as usize;
+            let mut fx = ((d + 1) as f64 - (sx + 1) as f64 * inv) as f32;
+            fx = if fx <= 0.0 { 0.0 } else { fx - fx.floor() };
+            if sx + 1 >= ssize {
+                fx = 0.0;
+                sx = ssize - 1;
+            }
+            (sx, fx)
+        })
+        .unzip()
+}
+
+/// `cv2.resize(src, (dw, dh), interpolation=INTER_AREA)` on interleaved samples (`cn` channels), in the f32
+/// arithmetic of OpenCV.
+fn resize_area_raw<T: Sample>(
     src: &[T],
     (sw, sh): (usize, usize),
     cn: usize,
     (dw, dh): (usize, usize),
-    from: impl Fn(T) -> f32,
-    to: impl Fn(f32) -> T,
 ) -> Vec<T> {
-    let mut dst = vec![T::default(); dw * dh * cn];
+    if dw == 0 || dh == 0 || sw == 0 || sh == 0 {
+        return vec![T::default(); dw * dh * cn];
+    }
     if dw == sw && dh == sh {
-        dst.copy_from_slice(src);
-        return dst;
+        return src.to_vec();
     }
-    let scale_x = sw as f64 / dw as f64;
-    let scale_y = sh as f64 / dh as f64;
+    // As cv::resize: the scale is the reciprocal of the ratio of the sizes.
+    let scale_x = 1.0 / (dw as f64 / sw as f64);
+    let scale_y = 1.0 / (dh as f64 / sh as f64);
     if scale_x < 1.0 || scale_y < 1.0 {
-        // OpenCV falls back to INTER_LINEAR when it would enlarge.
-        return resize_linear(src, (sw, sh), cn, (dw, dh), from, to);
+        return T::enlarge(src, (sw, sh), cn, (dw, dh));
     }
-    let (isx, isy) = (scale_x as usize, scale_y as usize);
-    if isx as f64 == scale_x && isy as f64 == scale_y {
-        // ResizeAreaFast: the plain average of the isx x isy window.
+    let (isx, isy) = (scale_x.round() as usize, scale_y.round() as usize);
+    if (scale_x - isx as f64).abs() < f64::EPSILON && (scale_y - isy as f64).abs() < f64::EPSILON {
+        // ResizeAreaFast: the average of the isx x isy window. u8 2x2 is (sum + 2) >> 2, the others
+        // round(sum * (1 / area)) in f32.
         let k = 1.0 / (isx * isy) as f32;
+        let mut dst = vec![T::default(); dw * dh * cn];
         for dy in 0..dh {
             for dx in 0..dw {
                 for c in 0..cn {
                     let mut sum = 0.0f32;
                     for y in 0..isy {
                         for x in 0..isx {
-                            sum += from(src[((dy * isy + y) * sw + dx * isx + x) * cn + c]);
+                            sum += src[((dy * isy + y) * sw + dx * isx + x) * cn + c].to_f32();
                         }
                     }
-                    dst[(dy * dw + dx) * cn + c] = to(sum * k);
+                    dst[(dy * dw + dx) * cn + c] = if T::U8 && isx == 2 && isy == 2 {
+                        T::from_f32(((sum as u32 + 2) >> 2) as f32)
+                    } else {
+                        T::from_f32(sum * k)
+                    };
                 }
             }
         }
         return dst;
     }
+    let mut dst = vec![T::default(); dw * dh * cn];
     let xtab = area_tab(sw, dw, scale_x);
     let ytab = area_tab(sh, dh, scale_y);
     let row = dw * cn;
@@ -166,12 +305,12 @@ fn resize_area_raw<T: Copy + Default>(
         let s = &src[t.si * sw * cn..(t.si + 1) * sw * cn];
         for a in &xtab {
             for c in 0..cn {
-                buf[a.di * cn + c] += from(s[a.si * cn + c]) * a.alpha;
+                buf[a.di * cn + c] += s[a.si * cn + c].to_f32() * a.alpha;
             }
         }
         if t.di != prev_dy {
             for x in 0..row {
-                dst[prev_dy * row + x] = to(sum[x]);
+                dst[prev_dy * row + x] = T::from_f32(sum[x]);
                 sum[x] = t.alpha * buf[x];
             }
             prev_dy = t.di;
@@ -182,53 +321,18 @@ fn resize_area_raw<T: Copy + Default>(
         }
     }
     for x in 0..row {
-        dst[prev_dy * row + x] = to(sum[x]);
+        dst[prev_dy * row + x] = T::from_f32(sum[x]);
     }
     dst
 }
 
-/// Bilinear with half-pixel centres, what OpenCV does when INTER_AREA would enlarge. Not bit-exact for u8
-/// (OpenCV uses 11-bit fixed point there); the catalog images are never enlarged.
-fn resize_linear<T: Copy + Default>(
-    src: &[T],
-    (sw, sh): (usize, usize),
-    cn: usize,
-    (dw, dh): (usize, usize),
-    from: impl Fn(T) -> f32,
-    to: impl Fn(f32) -> T,
-) -> Vec<T> {
-    let mut dst = vec![T::default(); dw * dh * cn];
-    let (fx, fy) = (sw as f32 / dw as f32, sh as f32 / dh as f32);
-    for dy in 0..dh {
-        let sy = ((dy as f32 + 0.5) * fy - 0.5).max(0.0);
-        let y0 = (sy.floor() as usize).min(sh - 1);
-        let y1 = (y0 + 1).min(sh - 1);
-        let wy = sy - y0 as f32;
-        for dx in 0..dw {
-            let sx = ((dx as f32 + 0.5) * fx - 0.5).max(0.0);
-            let x0 = (sx.floor() as usize).min(sw - 1);
-            let x1 = (x0 + 1).min(sw - 1);
-            let wx = sx - x0 as f32;
-            for c in 0..cn {
-                let p = |y: usize, x: usize| from(src[(y * sw + x) * cn + c]);
-                let top = p(y0, x0) * (1.0 - wx) + p(y0, x1) * wx;
-                let bottom = p(y1, x0) * (1.0 - wx) + p(y1, x1) * wx;
-                dst[(dy * dw + dx) * cn + c] = to(top * (1.0 - wy) + bottom * wy);
-            }
-        }
-    }
-    dst
-}
-
-/// `cv2.resize(INTER_AREA)` of an 8-bit RGB image (results rounded and saturated like `saturate_cast<uchar>`).
+/// `cv2.resize(INTER_AREA)` of an 8-bit RGB image, bit-exact with OpenCV (reductions and enlargements).
 pub fn resize_area(image: &RgbImage, w: u32, h: u32) -> RgbImage {
     let data = resize_area_raw(
         image.as_raw(),
         (image.width() as usize, image.height() as usize),
         3,
         (w as usize, h as usize),
-        |v: u8| v as f32,
-        |v| v.round_ties_even().clamp(0.0, 255.0) as u8,
     );
     RgbImage::from_raw(w, h, data).expect("sized buffer")
 }
@@ -240,8 +344,6 @@ pub fn resize_area_gray(image: &GrayF32, w: u32, h: u32) -> GrayF32 {
         (image.width() as usize, image.height() as usize),
         1,
         (w as usize, h as usize),
-        |v: f32| v,
-        |v| v,
     );
     GrayF32::from_raw(w, h, data).expect("sized buffer")
 }

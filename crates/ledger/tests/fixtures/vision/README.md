@@ -37,6 +37,9 @@ Versioni usate: Python 3.15.2, OpenCV (opencv-python-headless) 5.1.0, numpy 2.5.
     `detect.quads`, coordinate della foto) e `quads_work` (le stesse per `work_scale`, cioe' nelle coordinate della
     foto di lavoro, dove il piano chiede angoli entro 3 px), hash e distanze del primo quad, e `recognize` per
     `confirm`/`open` x `nolock`/`lock` (`outcome`, `product_id`, `candidates`);
+  - `resize_u8`: `cv2.resize(INTER_AREA)` (u8 BGR, plus two float32 gray cases) of crops of fixture files: 2x2, 3x3, 2x4,
+    non integer, one axis enlarged, enlargements; destination size, sha256 of the output and a few sample pixels;
+  - `photos.jpeg_q70.card_hash`: `card_hash(decode(jpeg_q70.jpg))`;
   - `decide`: `recognize_hash` sull'hash di ogni carta (distanze a tutte le righe incluse), per i due indici, con e
     senza lock.
   - `decide` contiene anche i casi `not_found`: `far_card1_flip100_*` (hash della carta 1 con 100 bit invertiti, seed 51)

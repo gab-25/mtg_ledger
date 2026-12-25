@@ -20,7 +20,7 @@ import cardledger_vision
 from cardledger_vision import Index, build_index, recognize, recognize_hash
 from cardledger_vision import phash
 from cardledger_vision.detect import quads, warp
-from cardledger_vision.images import card_hash
+from cardledger_vision.images import card_hash, decode
 from cardledger_vision.match import _distances
 
 OUT = Path(__file__).resolve().parent
@@ -282,6 +282,9 @@ def main():
             "quads_work": [(q * scale).tolist() for q in found],
             "recognize": {},
         }
+        if stem == "jpeg_q70":
+            # What the Rust JPEG decoder is compared to: the hash of the decoded photo, resized to CARD_SIZE.
+            entry["card_hash"] = hexs(card_hash(decode(data)))
         if found:
             best = warp(image, found[0])
             hb = phash.hash_card(best)
@@ -328,6 +331,38 @@ def main():
     exp["fallback_row"] = {"id": "mtg:bbb:201", "image_corrupt": "cards/13_corrupt.png", "image_large": "cards/13.png",
                            "hash": hexs(phash.hash_card(cards[13])),
                            "note": "Python hashes image_large first; the app hashes image first, falls back to image_large"}
+    # cv2.resize(INTER_AREA) on 8-bit BGR and float32 gray: reductions (2x2 fast path, other integer, non integer,
+    # one axis enlarged) and enlargements. `crop` is (x, y, w, h) of the decoded source file.
+    def resize_case(src, crop, dst, kind="u8"):
+        img = decode((OUT / src).read_bytes())
+        x, y, w, h = crop
+        img = np.ascontiguousarray(img[y:y + h, x:x + w])
+        if kind == "gray_f32":
+            b, g, r = img[..., 0], img[..., 1], img[..., 2]
+            img = (0.299 * r + 0.587 * g + 0.114 * b).astype(np.float32)
+        out = cv2.resize(img, tuple(dst), interpolation=cv2.INTER_AREA)
+        probes = [(0, 0), (dst[0] - 1, 0), (0, dst[1] - 1), (dst[0] - 1, dst[1] - 1), (dst[0] // 2, dst[1] // 2),
+                  (dst[0] // 3, dst[1] // 5)]
+        return {"src": src, "crop": list(crop), "dst": list(dst), "kind": kind,
+                "sha256": hashlib.sha256(np.ascontiguousarray(out).tobytes()).hexdigest(),
+                "samples": [[px, py, np.atleast_1d(out[py, px]).astype(float).tolist() if kind == "gray_f32"
+                             else out[py, px].tolist()] for px, py in probes]}
+
+    exp["resize_u8"] = {
+        "note": "cv2.resize(INTER_AREA); u8 samples are BGR, sha256 over the BGR bytes (float32 little-endian "
+                "for gray_f32)",
+        "reduce_2x2": resize_case("cards/1.png", (0, 0, 488, 680), (244, 340)),
+        "reduce_3x3": resize_case("cards/1.png", (0, 0, 486, 678), (162, 226)),
+        "reduce_2x4": resize_case("cards/2.png", (0, 0, 488, 680), (244, 170)),
+        "reduce_non_integer_photo": resize_case("photos/c01_a0_bg1.png", (0, 0, 750, 1000), (488, 680)),
+        "reduce_non_integer_card": resize_case("cards/3.png", (0, 0, 488, 680), (146, 204)),
+        "reduce_x_enlarge_y": resize_case("cards/4.png", (0, 100, 488, 100), (244, 200)),
+        "enlarge_webcam_frame": resize_case("photos/c02_a15_bg2.png", (50, 100, 640, 480), (1333, 1000)),
+        "enlarge_small_card": resize_case("cards/5.png", (0, 0, 146, 204), (488, 680)),
+        "enlarge_odd": resize_case("cards/6.png", (10, 20, 37, 29), (100, 77)),
+        "enlarge_gray_f32": resize_case("cards/7.png", (0, 0, 100, 80), (160, 200), "gray_f32"),
+        "reduce_gray_f32": resize_case("cards/7.png", (0, 0, 488, 680), (64, 64), "gray_f32"),
+    }
     (OUT / "expected.json").write_text(json.dumps(exp, indent=1, sort_keys=True) + "\n")
 
     # ---- summary ---------------------------------------------------------------------------------------------

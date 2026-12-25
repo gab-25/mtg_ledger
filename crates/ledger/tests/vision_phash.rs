@@ -142,11 +142,100 @@ fn resize_area_matches_opencv() {
     );
 }
 
+fn bgr_sha(img: &RgbImage) -> String {
+    let bgr: Vec<u8> = img.pixels().flat_map(|p| [p[2], p[1], p[0]]).collect();
+    Sha256::digest(&bgr)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+#[test]
+fn resize_u8_is_bit_exact_with_opencv() {
+    let exp = expected();
+    let cases = exp["resize_u8"].as_object().unwrap();
+    assert!(cases.len() > 10);
+    for (name, case) in cases {
+        if name == "note" {
+            continue;
+        }
+        let src =
+            decode(&std::fs::read(dir().join(case["src"].as_str().unwrap())).unwrap()).unwrap();
+        let c: Vec<u32> = case["crop"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap() as u32)
+            .collect();
+        let d: Vec<u32> = case["dst"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap() as u32)
+            .collect();
+        let crop = image::imageops::crop_imm(&src, c[0], c[1], c[2], c[3]).to_image();
+        let want_sha = case["sha256"].as_str().unwrap();
+        if case["kind"] == "gray_f32" {
+            let out = resize_area_gray(&gray_of(&crop), d[0], d[1]);
+            let bytes: Vec<u8> = out.as_raw().iter().flat_map(|v| v.to_le_bytes()).collect();
+            let sha: String = Sha256::digest(&bytes)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            assert_eq!(sha, want_sha, "{name}");
+            for s in case["samples"].as_array().unwrap() {
+                let (x, y) = (s[0].as_u64().unwrap() as u32, s[1].as_u64().unwrap() as u32);
+                assert_eq!(
+                    out.get_pixel(x, y)[0],
+                    s[2][0].as_f64().unwrap() as f32,
+                    "{name} sample"
+                );
+            }
+        } else {
+            let out = resize_area(&crop, d[0], d[1]);
+            assert_eq!((out.width(), out.height()), (d[0], d[1]));
+            for s in case["samples"].as_array().unwrap() {
+                let (x, y) = (s[0].as_u64().unwrap() as u32, s[1].as_u64().unwrap() as u32);
+                let p = out.get_pixel(x, y);
+                let bgr: Vec<u64> = s[2]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.as_u64().unwrap())
+                    .collect();
+                assert_eq!(
+                    [p[2] as u64, p[1] as u64, p[0] as u64],
+                    bgr[..],
+                    "{name} sample ({x},{y})"
+                );
+            }
+            assert_eq!(bgr_sha(&out), want_sha, "{name}");
+        }
+    }
+}
+
+#[test]
+fn resize_area_of_empty_target_is_empty() {
+    let img = card(1);
+    assert_eq!(resize_area(&img, 0, 10).as_raw().len(), 0);
+    assert_eq!(resize_area(&img, 10, 0).as_raw().len(), 0);
+}
+
 #[test]
 fn resize_area_of_uint8_rounds_and_keeps_same_size() {
     let img = card(3);
     assert_eq!(resize_area(&img, img.width(), img.height()), img);
-    // 2x2 box average of integer scale: (1 + 2 + 2 + 2) / 4 = 1.75 -> 2; (1+1+2+2)/4 = 1.5 -> 2 (half to even)
+    // OpenCV's u8 2x2 path is (sum + 2) >> 2: ties go up (sum 10 -> 3, where half to even would give 2).
+    let one = |vals: [u8; 4]| {
+        let src = RgbImage::from_fn(2, 2, |x, y| {
+            let v = vals[(y * 2 + x) as usize];
+            Rgb([v, v, v])
+        });
+        resize_area(&src, 1, 1).get_pixel(0, 0)[0]
+    };
+    assert_eq!(one([2, 2, 3, 3]), 3);
+    assert_eq!(one([0, 0, 1, 1]), 1);
+    assert_eq!(one([1, 1, 1, 2]), 1);
     let src = RgbImage::from_fn(2, 2, |x, y| {
         let v = [[1u8, 2], [2, 2]][y as usize][x as usize];
         Rgb([v, v, v])
@@ -173,7 +262,10 @@ fn fallback_row_hash_is_that_of_the_valid_image() {
 #[test]
 fn jpeg_decoder_stays_within_a_few_bits() {
     // Python: images.card_hash(images.decode(jpeg_q70.jpg)); the whole photo, resized to CARD_SIZE first.
-    let python = "bc344a8b73ee85344ec936748d1679eaa2d5cd182e2c5ac3313e393c5adb9cc4";
+    let python = expected()["photos"]["jpeg_q70"]["card_hash"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let want: Vec<u8> = (0..32)
         .map(|i| u8::from_str_radix(&python[2 * i..2 * i + 2], 16).unwrap())
         .collect();
