@@ -64,7 +64,7 @@ export type SellerSettings = {
 /** Without a game the pending changes count every game. */
 export const getMe = (game?: string) => request<Me>("GET", `me/${game ? `?game=${encodeURIComponent(game)}` : ""}`);
 
-export const updateProfile = (data: { first_name: string; last_name: string; email: string; shop_name?: string }) =>
+export const updateProfile = (data: { first_name?: string; last_name?: string; email?: string; shop_name?: string }) =>
   request<Done>("PUT", "account/profile/", data);
 
 export const getSettings = () => request<SellerSettings>("GET", "account/settings/");

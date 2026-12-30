@@ -16,7 +16,6 @@ import { Route as OrdersPickListRouteImport } from './routes/orders/pick-list'
 import { Route as OrdersPrintRouteImport } from './routes/orders/print'
 import { Route as GameScanIndexRouteImport } from './routes/$game/scan/index'
 import { Route as AppGameIndexRouteImport } from './routes/_app/$game/index'
-import { Route as AppGameAccountRouteImport } from './routes/_app/$game/account'
 import { Route as AppGameCatalogRouteImport } from './routes/_app/$game/catalog'
 import { Route as AppGameInventoryRouteImport } from './routes/_app/$game/inventory'
 import { Route as AppGameLocationsRouteImport } from './routes/_app/$game/locations'
@@ -24,6 +23,7 @@ import { Route as AppGameOverviewRouteImport } from './routes/_app/$game/overvie
 import { Route as AppGamePurchasesRouteImport } from './routes/_app/$game/purchases'
 import { Route as AppGameReportsRouteImport } from './routes/_app/$game/reports'
 import { Route as AppGameSaleRouteImport } from './routes/_app/$game/sale'
+import { Route as AppGameSettingsRouteImport } from './routes/_app/$game/settings'
 import { Route as AppGameShipmentsRouteImport } from './routes/_app/$game/shipments'
 import { Route as AppGameSyncRouteImport } from './routes/_app/$game/sync'
 import { Route as GameScanUuidIndexRouteImport } from './routes/$game/scan/$uuid/index'
@@ -70,11 +70,6 @@ const AppGameIndexRoute = AppGameIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AppGameRouteRoute,
 } as any)
-const AppGameAccountRoute = AppGameAccountRouteImport.update({
-  id: '/account',
-  path: '/account',
-  getParentRoute: () => AppGameRouteRoute,
-} as any)
 const AppGameCatalogRoute = AppGameCatalogRouteImport.update({
   id: '/catalog',
   path: '/catalog',
@@ -108,6 +103,11 @@ const AppGameReportsRoute = AppGameReportsRouteImport.update({
 const AppGameSaleRoute = AppGameSaleRouteImport.update({
   id: '/sale',
   path: '/sale',
+  getParentRoute: () => AppGameRouteRoute,
+} as any)
+const AppGameSettingsRoute = AppGameSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
   getParentRoute: () => AppGameRouteRoute,
 } as any)
 const AppGameShipmentsRoute = AppGameShipmentsRouteImport.update({
@@ -173,7 +173,6 @@ export interface FileRoutesByFullPath {
   '/$game': typeof AppGameRouteRouteWithChildren
   '/orders/pick-list': typeof OrdersPickListRoute
   '/orders/print': typeof OrdersPrintRoute
-  '/$game/account': typeof AppGameAccountRoute
   '/$game/catalog': typeof AppGameCatalogRoute
   '/$game/inventory': typeof AppGameInventoryRoute
   '/$game/locations': typeof AppGameLocationsRoute
@@ -181,6 +180,7 @@ export interface FileRoutesByFullPath {
   '/$game/purchases': typeof AppGamePurchasesRoute
   '/$game/reports': typeof AppGameReportsRoute
   '/$game/sale': typeof AppGameSaleRoute
+  '/$game/settings': typeof AppGameSettingsRoute
   '/$game/shipments': typeof AppGameShipmentsRoute
   '/$game/sync': typeof AppGameSyncRoute
   '/$game/scan/': typeof GameScanIndexRoute
@@ -199,7 +199,6 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/orders/pick-list': typeof OrdersPickListRoute
   '/orders/print': typeof OrdersPrintRoute
-  '/$game/account': typeof AppGameAccountRoute
   '/$game/catalog': typeof AppGameCatalogRoute
   '/$game/inventory': typeof AppGameInventoryRoute
   '/$game/locations': typeof AppGameLocationsRoute
@@ -207,6 +206,7 @@ export interface FileRoutesByTo {
   '/$game/purchases': typeof AppGamePurchasesRoute
   '/$game/reports': typeof AppGameReportsRoute
   '/$game/sale': typeof AppGameSaleRoute
+  '/$game/settings': typeof AppGameSettingsRoute
   '/$game/shipments': typeof AppGameShipmentsRoute
   '/$game/sync': typeof AppGameSyncRoute
   '/$game/scan': typeof GameScanIndexRoute
@@ -228,7 +228,6 @@ export interface FileRoutesById {
   '/_app/$game': typeof AppGameRouteRouteWithChildren
   '/orders/pick-list': typeof OrdersPickListRoute
   '/orders/print': typeof OrdersPrintRoute
-  '/_app/$game/account': typeof AppGameAccountRoute
   '/_app/$game/catalog': typeof AppGameCatalogRoute
   '/_app/$game/inventory': typeof AppGameInventoryRoute
   '/_app/$game/locations': typeof AppGameLocationsRoute
@@ -236,6 +235,7 @@ export interface FileRoutesById {
   '/_app/$game/purchases': typeof AppGamePurchasesRoute
   '/_app/$game/reports': typeof AppGameReportsRoute
   '/_app/$game/sale': typeof AppGameSaleRoute
+  '/_app/$game/settings': typeof AppGameSettingsRoute
   '/_app/$game/shipments': typeof AppGameShipmentsRoute
   '/_app/$game/sync': typeof AppGameSyncRoute
   '/$game/scan/': typeof GameScanIndexRoute
@@ -257,7 +257,6 @@ export interface FileRouteTypes {
     | '/$game'
     | '/orders/pick-list'
     | '/orders/print'
-    | '/$game/account'
     | '/$game/catalog'
     | '/$game/inventory'
     | '/$game/locations'
@@ -265,6 +264,7 @@ export interface FileRouteTypes {
     | '/$game/purchases'
     | '/$game/reports'
     | '/$game/sale'
+    | '/$game/settings'
     | '/$game/shipments'
     | '/$game/sync'
     | '/$game/scan/'
@@ -283,7 +283,6 @@ export interface FileRouteTypes {
     | '/'
     | '/orders/pick-list'
     | '/orders/print'
-    | '/$game/account'
     | '/$game/catalog'
     | '/$game/inventory'
     | '/$game/locations'
@@ -291,6 +290,7 @@ export interface FileRouteTypes {
     | '/$game/purchases'
     | '/$game/reports'
     | '/$game/sale'
+    | '/$game/settings'
     | '/$game/shipments'
     | '/$game/sync'
     | '/$game/scan'
@@ -311,7 +311,6 @@ export interface FileRouteTypes {
     | '/_app/$game'
     | '/orders/pick-list'
     | '/orders/print'
-    | '/_app/$game/account'
     | '/_app/$game/catalog'
     | '/_app/$game/inventory'
     | '/_app/$game/locations'
@@ -319,6 +318,7 @@ export interface FileRouteTypes {
     | '/_app/$game/purchases'
     | '/_app/$game/reports'
     | '/_app/$game/sale'
+    | '/_app/$game/settings'
     | '/_app/$game/shipments'
     | '/_app/$game/sync'
     | '/$game/scan/'
@@ -395,13 +395,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppGameIndexRouteImport
       parentRoute: typeof AppGameRouteRoute
     }
-    '/_app/$game/account': {
-      id: '/_app/$game/account'
-      path: '/account'
-      fullPath: '/$game/account'
-      preLoaderRoute: typeof AppGameAccountRouteImport
-      parentRoute: typeof AppGameRouteRoute
-    }
     '/_app/$game/catalog': {
       id: '/_app/$game/catalog'
       path: '/catalog'
@@ -449,6 +442,13 @@ declare module '@tanstack/react-router' {
       path: '/sale'
       fullPath: '/$game/sale'
       preLoaderRoute: typeof AppGameSaleRouteImport
+      parentRoute: typeof AppGameRouteRoute
+    }
+    '/_app/$game/settings': {
+      id: '/_app/$game/settings'
+      path: '/settings'
+      fullPath: '/$game/settings'
+      preLoaderRoute: typeof AppGameSettingsRouteImport
       parentRoute: typeof AppGameRouteRoute
     }
     '/_app/$game/shipments': {
@@ -532,7 +532,6 @@ declare module '@tanstack/react-router' {
 }
 
 interface AppGameRouteRouteChildren {
-  AppGameAccountRoute: typeof AppGameAccountRoute
   AppGameCatalogRoute: typeof AppGameCatalogRoute
   AppGameInventoryRoute: typeof AppGameInventoryRoute
   AppGameLocationsRoute: typeof AppGameLocationsRoute
@@ -540,6 +539,7 @@ interface AppGameRouteRouteChildren {
   AppGamePurchasesRoute: typeof AppGamePurchasesRoute
   AppGameReportsRoute: typeof AppGameReportsRoute
   AppGameSaleRoute: typeof AppGameSaleRoute
+  AppGameSettingsRoute: typeof AppGameSettingsRoute
   AppGameShipmentsRoute: typeof AppGameShipmentsRoute
   AppGameSyncRoute: typeof AppGameSyncRoute
   AppGameIndexRoute: typeof AppGameIndexRoute
@@ -553,7 +553,6 @@ interface AppGameRouteRouteChildren {
 }
 
 const AppGameRouteRouteChildren: AppGameRouteRouteChildren = {
-  AppGameAccountRoute: AppGameAccountRoute,
   AppGameCatalogRoute: AppGameCatalogRoute,
   AppGameInventoryRoute: AppGameInventoryRoute,
   AppGameLocationsRoute: AppGameLocationsRoute,
@@ -561,6 +560,7 @@ const AppGameRouteRouteChildren: AppGameRouteRouteChildren = {
   AppGamePurchasesRoute: AppGamePurchasesRoute,
   AppGameReportsRoute: AppGameReportsRoute,
   AppGameSaleRoute: AppGameSaleRoute,
+  AppGameSettingsRoute: AppGameSettingsRoute,
   AppGameShipmentsRoute: AppGameShipmentsRoute,
   AppGameSyncRoute: AppGameSyncRoute,
   AppGameIndexRoute: AppGameIndexRoute,

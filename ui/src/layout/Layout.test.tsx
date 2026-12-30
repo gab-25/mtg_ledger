@@ -34,10 +34,11 @@ describe("Layout", () => {
     expect(within(shipments).getByText("4")).toHaveAttribute("data-variant", "bad");
     expect(within(nav).getByText("3")).toHaveAttribute("data-variant", "warn");
     expect(within(nav).getByText("48,212")).toHaveAttribute("data-variant", "muted");
-    const user = within(nav).getByRole("link", { name: /Gabriele Rossi/ });
-    expect(user).toHaveAttribute("href", "/mtg/account");
-    expect(user).toHaveTextContent("GRGabriele RossiNorthgate Cards");
-    expect(within(user).getByText("GR")).toHaveAttribute("aria-hidden", "true");
+    expect(within(nav).queryByRole("link", { name: /Gabriele Rossi/ })).toBeNull();
+    expect(within(nav).queryByText("GR")).toBeNull();
+    const settings = within(nav).getByRole("link", { name: /Settings/ });
+    expect(settings).toHaveAttribute("href", "/mtg/settings");
+    expect(settings).toHaveTextContent("SettingsNorthgate Cards");
     for (const [name, href] of [["Overview", "/mtg/overview"], ["Catalog", "/mtg/catalog"]]) {
       expect(within(nav).getByRole("link", { name })).toHaveAttribute("href", href);
     }
@@ -98,7 +99,7 @@ describe("Layout", () => {
     }
   });
 
-  it("the footer shows the user, the marketplaces' sync and the UI version (not the API's), no price guide date", async () => {
+  it("the footer shows Settings (no user), the marketplaces' sync and the UI version (not the API's), no price guide date", async () => {
     mockMe({
       ...me({}, { username: "gab" }),
       markets: [
@@ -108,7 +109,8 @@ describe("Layout", () => {
     });
     renderPage("/mtg/catalog");
     const nav = await screen.findByRole("navigation", { name: "Main navigation" });
-    expect(within(nav).getByRole("link", { name: /gab/ })).toHaveTextContent("Ggab@gab");
+    expect(within(nav).getByRole("link", { name: "Settings" })).toHaveTextContent(/^Settings$/);
+    expect(within(nav).queryByText(/@gab/)).toBeNull();
     const ct = within(nav).getByText("CardTrader synced").parentElement!;
     expect(ct).toHaveAttribute("data-status", "ok");
     expect(within(ct).getByLabelText("CardTrader")).toHaveTextContent("CT");
@@ -170,8 +172,9 @@ describe("Layout", () => {
     expect(section("/mtg/orders")).toBe("orders");
     expect(section("/mtg/orders/4")).toBe("orders");
     expect(section("/mtg/sync")).toBe("sync");
-    expect(section("/mtg/account")).toBe("profile");
-    expect(section("/mtg/more")).toBeNull(); // it redirects to the account
+    expect(section("/mtg/settings")).toBe("settings");
+    expect(section("/mtg/account")).toBeNull();
+    expect(section("/mtg/more")).toBeNull();
   });
 
   it("the sidebar links carry the game of the page", async () => {
