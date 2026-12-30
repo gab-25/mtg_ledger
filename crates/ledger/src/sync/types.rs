@@ -165,7 +165,9 @@ pub struct PriceRow {
     pub listing_id: i64,
     #[serde(default, deserialize_with = "amount")]
     pub price: Option<String>,
-    pub offers: i64,
+    /// The comparable offers counted; `None` when the source has no count (Cardmarket's price guide).
+    #[serde(default)]
+    pub offers: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cm_product_id: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

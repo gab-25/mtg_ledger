@@ -2514,7 +2514,7 @@ fn row_of(listing_id: i64, price: Option<&str>, offers: i64) -> PriceRow {
     PriceRow {
         listing_id,
         price: price.map(str::to_owned),
-        offers,
+        offers: Some(offers),
         cm_product_id: None,
         ct_blueprint_id: None,
     }

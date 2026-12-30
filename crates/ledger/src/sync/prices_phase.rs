@@ -321,7 +321,7 @@ pub async fn read_prices(
             let mut row = PriceRow {
                 listing_id: l.entry.listing_id,
                 price,
-                offers: count,
+                offers: Some(count),
                 cm_product_id: None,
                 ct_blueprint_id: None,
             };

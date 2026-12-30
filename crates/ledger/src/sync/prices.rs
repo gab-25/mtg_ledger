@@ -33,24 +33,52 @@ const PRICED: &str = "('to_publish','published','paused')";
 pub fn needed_at(conn: &Connection, market: Market, now: DateTime<Utc>) -> Result<PricesNeeded> {
     let cutoff = (now - Duration::hours(MARKET_PRICE_TTL_HOURS))
         .to_rfc3339_opts(SecondsFormat::Micros, false);
-    let mut stmt = conn.prepare(&format!(
+    select_needed(conn, market, Some((&cutoff, PRICES_CAP)))
+}
+
+/// Every active listing on `market`, read or not, never read first then the oldest: for a source that prices them all
+/// at once (Cardmarket's price guide).
+pub fn needed_all(conn: &Connection, market: Market) -> Result<PricesNeeded> {
+    select_needed(conn, market, None)
+}
+
+/// The active listings on `market`; with `stale`, only those never read or read before its cutoff, at most its cap.
+fn select_needed(
+    conn: &Connection,
+    market: Market,
+    stale: Option<(&str, i64)>,
+) -> Result<PricesNeeded> {
+    let (filter, limit) = match stale {
+        Some(_) => (
+            "AND (l.market_price_at IS NULL OR datetime(l.market_price_at) < datetime(?2)) ",
+            "LIMIT ?3",
+        ),
+        None => ("", ""),
+    };
+    let sql = format!(
         "SELECT l.id, l.item_id, ci.condition, ci.language, ci.foil FROM listing l \
          JOIN collection_item ci ON ci.id = l.item_id \
          WHERE l.market = ?1 AND l.status IN {PRICED} AND l.pending_delete = 0 \
-           AND (l.market_price_at IS NULL OR datetime(l.market_price_at) < datetime(?2)) \
-         ORDER BY l.market_price_at ASC, l.id LIMIT ?3"
-    ))?;
-    let rows = stmt
-        .query_map(params![market.code(), cutoff, PRICES_CAP], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, i64>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, bool>(4)?,
-            ))
-        })?
-        .collect::<std::result::Result<Vec<_>, _>>()?;
+           {filter}ORDER BY l.market_price_at ASC, l.id {limit}"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let map = |r: &rusqlite::Row| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, i64>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, String>(3)?,
+            r.get::<_, bool>(4)?,
+        ))
+    };
+    let rows = match stale {
+        Some((cutoff, cap)) => stmt
+            .query_map(params![market.code(), cutoff, cap], map)?
+            .collect::<std::result::Result<Vec<_>, _>>()?,
+        None => stmt
+            .query_map(params![market.code()], map)?
+            .collect::<std::result::Result<Vec<_>, _>>()?,
+    };
     let mut items = Vec::with_capacity(rows.len());
     for (listing_id, item_id, condition, language, foil) in rows {
         let Some(item) = plan_item(conn, item_id)? else {
@@ -109,10 +137,10 @@ fn listing_exists(conn: &Connection, market: Market, id: i64) -> Result<bool> {
 fn record_rows(conn: &Connection, market: Market, rows: &[PriceRow]) -> Result<(i64, i64)> {
     let prices = rows.iter().map(price_cents).collect::<Result<Vec<_>>>()?;
     for row in rows {
-        if row.offers < 0 {
+        if let Some(offers) = row.offers.filter(|o| *o < 0) {
             return Err(invalid(format!(
-                "Invalid offers {} for listing {}.",
-                row.offers, row.listing_id
+                "Invalid offers {offers} for listing {}.",
+                row.listing_id
             )));
         }
     }

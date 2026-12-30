@@ -74,7 +74,7 @@ fn row(listing_id: i64, price: Option<&str>, offers: i64) -> PriceRow {
     PriceRow {
         listing_id,
         price: price.map(str::to_owned),
-        offers,
+        offers: Some(offers),
         cm_product_id: None,
         ct_blueprint_id: None,
     }
@@ -206,6 +206,61 @@ fn needed_is_capped() {
 }
 
 #[test]
+fn needed_all_takes_every_active_listing_fresh_or_not() {
+    let db = setup();
+    db.with(|c| {
+        let it = items(c);
+        let on_cm = |read_ago, status, pending_delete, i| {
+            Make {
+                market: "cm",
+                status,
+                read_ago,
+                pending_delete,
+                ..make()
+            }
+            .on(c, i)
+        };
+        let never = on_cm(None, "to_publish", false, it[0]);
+        let fresh = on_cm(Some(1), "published", false, it[1]);
+        let paused = on_cm(Some(30), "paused", false, it[2]);
+        on_cm(None, "sold", false, it[3]);
+        on_cm(None, "published", true, it[4]);
+        make().on(c, it[5]); // CardTrader
+        let all = prices::needed_all(c, Market::Cardmarket)?;
+        assert_eq!(all.market, ledger::sync::types::MarketCode::Cm);
+        let mut got = ids(&all);
+        got.sort();
+        assert_eq!(got, [never, fresh, paused]);
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn needed_all_is_not_capped() {
+    let db = setup();
+    db.with(|c| {
+        let tx = c.transaction()?;
+        for _ in 0..PRICES_CAP + 100 {
+            let i = item(&tx, SHEOLDRED);
+            Make {
+                market: "cm",
+                read_ago: Some(1),
+                ..make()
+            }
+            .on(&tx, i);
+        }
+        tx.commit()?;
+        assert_eq!(
+            prices::needed_all(c, Market::Cardmarket)?.items.len() as i64,
+            PRICES_CAP + 100
+        );
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
 fn needed_serializes_as_the_extension_json() {
     let db = setup();
     db.with(|c| {
@@ -316,6 +371,30 @@ fn record_stores_and_prices_a_waiting_listing() {
         assert_eq!((mp, offers, price), (Some(310), Some(4), Some(310))); // no rule: the market price
         assert!(at.is_some());
         assert!(!ids(&prices::needed(c, Market::CardTrader)?).contains(&l));
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_row_without_offers_stores_null_offers() {
+    let db = setup();
+    db.with(|c| {
+        let i = item(c, SHEOLDRED);
+        let l = Make {
+            market: "cm",
+            ..make()
+        }
+        .on(c, i);
+        let no_count = PriceRow {
+            offers: None,
+            ..row(l, Some("2.40"), 0)
+        };
+        let r = prices::record(c, Market::Cardmarket, &[no_count], &[])?;
+        assert_eq!(r.saved, 1);
+        let (mp, offers, at, _) = prices_of(c, l);
+        assert_eq!((mp, offers), (Some(240), None));
+        assert!(at.is_some());
         Ok(())
     })
     .unwrap();

@@ -1338,7 +1338,7 @@ fn rows(listing_id: i64, price: Option<&str>) -> PriceRow {
     PriceRow {
         listing_id,
         price: price.map(str::to_owned),
-        offers: 3,
+        offers: Some(3),
         cm_product_id: None,
         ct_blueprint_id: None,
     }
