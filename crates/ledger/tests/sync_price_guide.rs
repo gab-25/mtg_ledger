@@ -1,6 +1,14 @@
 //! Cardmarket's price guide: parsing, the trend of a listing, the one-day download cache.
 
-use ledger::sync::price_guide::{GuideTrend, PriceGuide};
+use std::path::Path;
+use std::time::{Duration, SystemTime};
+
+use ledger::catalog::http;
+use ledger::sync::price_guide::{
+    GuideTrend, HttpPriceGuide, PriceGuide, PriceGuideSource, CACHE_FILE,
+};
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 /// The real file's shape (keys as Cardmarket writes them), with keys the app ignores.
 const GUIDE: &str = r#"{"version":1,"createdAt":"2026-12-30T02:47:53+0100","priceGuides":[
@@ -66,4 +74,103 @@ fn invalid_json_or_missing_price_guides_is_an_error() {
     assert!(PriceGuide::parse(b"{").is_err());
     assert!(PriceGuide::parse(br#"{"version":1}"#).is_err());
     assert!(PriceGuide::parse(b"oops").is_err());
+}
+
+// --- download and cache --------------------------------------------------------------------------------------------
+
+async fn server(response: ResponseTemplate, calls: u64) -> MockServer {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/price_guide_1.json"))
+        .respond_with(response)
+        .expect(calls)
+        .mount(&server)
+        .await;
+    server
+}
+
+fn source(server: &MockServer, cache: &Path) -> HttpPriceGuide {
+    HttpPriceGuide::new(
+        http::client(),
+        format!("{}/price_guide_1.json", server.uri()),
+        cache.to_path_buf(),
+    )
+}
+
+fn ok_guide() -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_string(GUIDE)
+}
+
+fn age(file: &Path, hours: u64) {
+    let when = SystemTime::now() - Duration::from_secs(hours * 3600);
+    std::fs::File::options()
+        .write(true)
+        .open(file)
+        .unwrap()
+        .set_modified(when)
+        .unwrap();
+}
+
+#[tokio::test]
+async fn downloads_and_caches() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache").join(CACHE_FILE);
+    let server = server(ok_guide(), 1).await;
+    let src = source(&server, &cache);
+    let first = src.load().await.unwrap();
+    assert_eq!(first.trend(1, false, false), price("0.08"));
+    assert!(cache.is_file());
+    let second = src.load().await.unwrap();
+    assert_eq!(second.created_at(), "2026-12-30T02:47:53+0100");
+    // `expect(1)` is checked when the server drops: the second load came from the cache.
+}
+
+#[tokio::test]
+async fn a_cache_older_than_a_day_is_downloaded_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join(CACHE_FILE);
+    std::fs::write(&cache, GUIDE.replace("2026-12-30T02:47:53+0100", "old")).unwrap();
+    age(&cache, 25);
+    let server = server(ok_guide(), 1).await;
+    let guide = source(&server, &cache).load().await.unwrap();
+    assert_eq!(guide.created_at(), "2026-12-30T02:47:53+0100");
+    assert!(std::fs::read_to_string(&cache)
+        .unwrap()
+        .contains("2026-12-30T02:47:53+0100"));
+}
+
+#[tokio::test]
+async fn a_fresh_cache_is_used_without_downloading() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join(CACHE_FILE);
+    std::fs::write(&cache, GUIDE.replace("2026-12-30T02:47:53+0100", "cached")).unwrap();
+    age(&cache, 23);
+    let server = server(ok_guide(), 0).await;
+    let guide = source(&server, &cache).load().await.unwrap();
+    assert_eq!(guide.created_at(), "cached");
+}
+
+#[tokio::test]
+async fn a_corrupt_fresh_cache_is_downloaded_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join(CACHE_FILE);
+    std::fs::write(&cache, "{").unwrap();
+    let server = server(ok_guide(), 1).await;
+    let guide = source(&server, &cache).load().await.unwrap();
+    assert_eq!(guide.trend(4, true, false), price("4.61"));
+}
+
+#[tokio::test]
+async fn http_error_or_bad_json_is_an_error() {
+    for response in [
+        ResponseTemplate::new(500),
+        ResponseTemplate::new(200).set_body_string("oops"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join(CACHE_FILE);
+        let server = server(response, 1).await;
+        let err = source(&server, &cache).load().await.unwrap_err();
+        assert!(err.to_string().contains("price guide"), "{err}");
+        assert!(!cache.exists());
+    }
 }

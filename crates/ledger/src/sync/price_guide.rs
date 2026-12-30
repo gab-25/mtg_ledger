@@ -7,7 +7,10 @@
 //! "trend-foil":0.35,…},…]}`, about 27 MB; any value may be null.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::{Duration, SystemTime};
 
+use async_trait::async_trait;
 use serde::Deserialize;
 
 use crate::{Error, Result};
@@ -78,5 +81,95 @@ impl PriceGuide {
             Some(v) if *v > 0.0 => GuideTrend::Price(format!("{v:.2}")),
             _ => GuideTrend::NoTrend,
         }
+    }
+}
+
+/// Cardmarket's price guide of Magic.
+pub const CM_PRICE_GUIDE_URL: &str =
+    "https://downloads.s3.cardmarket.com/productCatalog/priceGuide/price_guide_1.json";
+/// The downloaded guide, in the data dir's `cache/`.
+pub const CACHE_FILE: &str = "cm-price-guide.json";
+/// Cardmarket regenerates the guide once a day: a younger copy is used as it is.
+const CACHE_TTL: Duration = Duration::from_secs(24 * 3600);
+
+/// Where a sync gets the price guide (`HttpPriceGuide`; tests give a fixed one).
+#[async_trait]
+pub trait PriceGuideSource: Send + Sync {
+    async fn load(&self) -> Result<PriceGuide>;
+}
+
+/// The guide downloaded from Cardmarket, kept on disk for a day.
+pub struct HttpPriceGuide {
+    client: reqwest::Client,
+    url: String,
+    cache_path: PathBuf,
+}
+
+impl HttpPriceGuide {
+    pub fn new(client: reqwest::Client, url: String, cache_path: PathBuf) -> Self {
+        Self {
+            client,
+            url,
+            cache_path,
+        }
+    }
+
+    /// The cached guide if it is younger than a day and readable.
+    fn cached(&self) -> Option<PriceGuide> {
+        let modified = std::fs::metadata(&self.cache_path).ok()?.modified().ok()?;
+        let age = SystemTime::now()
+            .duration_since(modified)
+            .unwrap_or_default();
+        if age >= CACHE_TTL {
+            return None;
+        }
+        PriceGuide::parse(&std::fs::read(&self.cache_path).ok()?).ok()
+    }
+
+    async fn download(&self) -> Result<Vec<u8>> {
+        let failed = |e: String| Error::Source(format!("Cardmarket's price guide: {e}"));
+        let resp = self
+            .client
+            .get(&self.url)
+            .send()
+            .await
+            .map_err(|e| failed(e.to_string()))?;
+        if !resp.status().is_success() {
+            return Err(failed(format!("HTTP {}", resp.status())));
+        }
+        Ok(resp
+            .bytes()
+            .await
+            .map_err(|e| failed(e.to_string()))?
+            .to_vec())
+    }
+
+    /// Writes the cache through a temporary file: a half-written cache is never read.
+    fn store(&self, bytes: &[u8]) -> std::io::Result<()> {
+        if let Some(dir) = self.cache_path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let tmp = self.cache_path.with_extension("json.tmp");
+        std::fs::write(&tmp, bytes)?;
+        std::fs::rename(&tmp, &self.cache_path)
+    }
+}
+
+#[async_trait]
+impl PriceGuideSource for HttpPriceGuide {
+    async fn load(&self) -> Result<PriceGuide> {
+        if let Some(guide) = self.cached() {
+            return Ok(guide);
+        }
+        let bytes = self.download().await?;
+        let guide = PriceGuide::parse(&bytes)?;
+        if let Err(e) = self.store(&bytes) {
+            // the guide is good for this sync; the next one downloads it again
+            eprintln!(
+                "mtg-ledger: cannot cache Cardmarket's price guide at {}: {e}",
+                self.cache_path.display()
+            );
+        }
+        Ok(guide)
     }
 }
