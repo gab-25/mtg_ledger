@@ -227,8 +227,8 @@ fn prune(conn: &Connection, ids: &HashSet<&str>, report: &mut ImportReport) -> R
     Ok(())
 }
 
-/// The CardTrader id of every row after the merge, from the stored ids and the matcher's links (port of
-/// `links.merge` for CardTrader): a stored id is never overwritten, an id is never given to two rows, and twins
+/// The CardTrader id of every row after the merge, from the stored ids and the matcher's links: a stored
+/// id is never overwritten, an id is never given to two rows, and twins
 /// take the id of their owner.
 fn merge_cardtrader<'a>(
     conn: &Connection,

@@ -3,8 +3,6 @@
 //! blueprint finds it first, `lookup`), read the inventory again (until the imported products show up; one by one only
 //! the touched products and the new ones it cannot tell apart) and verify every change against it (`plan`), then read
 //! the paid and sent orders and each order page. All requests are sequential; the agent paces them.
-//!
-//! Port of `markets/cardtrader/adapter.ts`.
 
 use std::collections::{HashMap, HashSet};
 

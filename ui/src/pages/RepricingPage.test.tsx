@@ -61,7 +61,7 @@ describe("RepricingPage", () => {
   it("shows the rules in order with their pills, conditions, action and stats", async () => {
     renderPage("/mtg/repricing");
     expect(await screen.findByRole("heading", { level: 1, name: "Repricing rules" })).toBeInTheDocument();
-    expect(document.title).toBe("Repricing rules · CardLedger");
+    expect(document.title).toBe("Repricing rules · MTG Ledger");
     expect(screen.getByRole("link", { name: "History" })).toHaveAttribute("href", "/mtg/repricing/history");
     expect(screen.getByRole("link", { name: "+ New rule" })).toHaveAttribute("href", "/mtg/repricing?rule=new");
     expect(screen.getByText(/first rule that matches a listing sets its price/)).toBeInTheDocument();

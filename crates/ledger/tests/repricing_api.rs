@@ -1,5 +1,4 @@
-//! `/api/repricing/`: port of the HTTP parts of CardLedger's `test_repricing_api.py` (rules, preview of a rule,
-//! preview and runs, quote, ad-hoc) over the in-process API.
+//! `/api/repricing/` (rules, preview of a rule, preview and runs, quote, ad-hoc) over the in-process API.
 
 mod common;
 

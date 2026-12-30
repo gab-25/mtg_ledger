@@ -1,10 +1,10 @@
-//! Turning a CardLedger plan into CardTrader work, and checking the outcome: pure functions, no page access. Port of
-//! `cardtrader/plan.ts`; see there for why a created product is recognised the way it is (tag, then a new product of
-//! the same card, then an existing one the import grew).
+//! Turning a sync plan into CardTrader work, and checking the outcome: pure functions, no page access. A
+//! created product is recognised by its tag, then as a new product of the same card, then as an existing one the
+//! import grew.
 
 use std::collections::{HashMap, HashSet};
 
-use super::format::{ct_game, user_data_tag, CtStockRow};
+use super::format::{ct_game, user_data_tag, CtStockRow, USER_DATA_PREFIX};
 use crate::sync::matching::has_variant;
 use crate::sync::types::{ChangeResult, PlanAction, PlanChange};
 use crate::text::normalize_number;
@@ -290,7 +290,7 @@ pub fn reconcile(
             .find(|r| r.tag == tag)
             .or_else(|| {
                 unclaimed.iter().find(|r| {
-                    is_new(r) && !r.tag.starts_with("cardledger:") && same_card(r, change)
+                    is_new(r) && !r.tag.starts_with(USER_DATA_PREFIX) && same_card(r, change)
                 })
             })
             .or_else(|| unclaimed.iter().find(|r| is_new(r) && same_card(r, change)))

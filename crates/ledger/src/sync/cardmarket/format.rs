@@ -1,5 +1,5 @@
 //! The Cardmarket formats the adapter uses: the games, the bulk listing limits and rows, the shapes of a search and of
-//! the bulk listing pages. Port of the adapter-used parts of `cardmarket/format.ts` (the page parsing stays in the agent).
+//! the bulk listing pages (the page parsing stays in the agent).
 
 use serde::{Deserialize, Serialize};
 

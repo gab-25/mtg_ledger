@@ -1,5 +1,5 @@
 //! The market windows the sync drives, behind a trait: the Tauri app implements it with webview windows, the tests
-//! with `FakeDriver`. Port of `TabApi` (`markets/session.ts`) and `connectAgent` (`markets/tab.ts`).
+//! with `FakeDriver`.
 
 use std::fmt;
 

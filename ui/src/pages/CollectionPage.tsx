@@ -389,7 +389,7 @@ function EmptyInventory({ game, openImport, onScan }: {
       </span>
       <h2 id="empty-title" className="m-0 text-xl font-semibold">No stock yet</h2>
       <p className="m-0 max-w-[460px] text-sm leading-normal text-muted-foreground">
-        Bring in what you already sell. CardLedger matches every copy to the catalog, prices it against the market
+        Bring in what you already sell. MTG Ledger matches every copy to the catalog, prices it against the market
         and keeps quantities in sync with Cardmarket and CardTrader.
       </p>
       <div className="mt-2.5 grid w-full max-w-[840px] gap-3 grid-cols-3">

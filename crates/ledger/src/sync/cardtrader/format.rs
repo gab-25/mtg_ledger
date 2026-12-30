@@ -1,6 +1,6 @@
 //! The parts of CardTrader's formats the adapter uses: games, the blueprints and inventory rows the agent answers
-//! with, and the "Sell via spreadsheet" import CSV. Port of the matching parts of `cardtrader/format.ts` (the page
-//! parsers stay in the TypeScript agent).
+//! with, and the "Sell via spreadsheet" import CSV (the page parsers stay in the
+//! TypeScript agent).
 
 use std::ops::Deref;
 
@@ -108,7 +108,7 @@ pub const IMPORT_COLUMNS: [&str; 11] = [
     "user_data_field",
 ];
 pub const IMPORT_DELIMITER: char = ',';
-pub const USER_DATA_PREFIX: &str = "cardledger:";
+pub const USER_DATA_PREFIX: &str = "mtgledger:";
 
 pub fn user_data_tag(listing_id: i64) -> String {
     format!("{USER_DATA_PREFIX}{listing_id}")

@@ -25,7 +25,7 @@ import { useGame } from "../game";
 const KIND_TONE: Record<Rule["kind"], Tone> = { price: "info", floor: "warn", over_time: "off" };
 
 const SUBTITLE =
-  "Automatic prices for your Cardmarket and CardTrader listings, worked out in CardLedger and checked against floors. Changed prices go out with the next sync.";
+  "Automatic prices for your Cardmarket and CardTrader listings, worked out in MTG Ledger and checked against floors. Changed prices go out with the next sync.";
 
 /** "2,140 listings · last run moved 61 prices · blocked 37 price drops last run". */
 export function statsText(r: Rule): string {

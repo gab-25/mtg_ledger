@@ -93,7 +93,7 @@ describe("SalePage", () => {
     expect(edit).toHaveAttribute("href", "/mtg/sale?sell=7");
     expect(screen.getByRole("link", { name: "All" })).toHaveAttribute("aria-current", "true");
     expect(screen.getByText("Showing 1 listing")).toBeInTheDocument();
-    expect(document.title).toBe("Listings · CardLedger");
+    expect(document.title).toBe("Listings · MTG Ledger");
   });
 
   it("filters by status and shows foil and copies", async () => {
@@ -442,7 +442,7 @@ describe("SalePage", () => {
     expect(alert).toHaveAttribute("data-variant", "warning");
     expect(alert).toHaveTextContent("CardTrader is not connected.");
     expect(alert).toHaveTextContent("sync it from the Sync page");
-    expect(within(alert).getByRole("link", { name: "Connect CardTrader" })).toHaveAttribute("href", "/mtg/account#markets");
+    expect(within(alert).getByRole("link", { name: "Connect CardTrader" })).toHaveAttribute("href", "/mtg/settings#markets");
   });
 
   it("CardTrader sync failed: a red banner to reconnect", async () => {
@@ -454,7 +454,7 @@ describe("SalePage", () => {
     expect(alert).toHaveAttribute("data-variant", "error");
     expect(alert).toHaveTextContent("CardTrader stopped syncing.");
     expect(alert).toHaveTextContent("Last sync 2 hours ago.");
-    expect(within(alert).getByRole("link", { name: "Reconnect CardTrader" })).toHaveAttribute("href", "/mtg/account#markets");
+    expect(within(alert).getByRole("link", { name: "Reconnect CardTrader" })).toHaveAttribute("href", "/mtg/settings#markets");
     expect(within(alert).queryByRole("button")).not.toBeInTheDocument();
     expect(screen.getByText("Last CardTrader sync 2 hours ago")).toBeInTheDocument();
     vi.useRealTimers();

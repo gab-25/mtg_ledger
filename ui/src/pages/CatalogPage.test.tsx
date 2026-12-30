@@ -80,7 +80,7 @@ describe("CatalogPage", () => {
     expect(hint).not.toHaveTextContent(/Cardmarket|price/i);
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Clear all" })).not.toBeInTheDocument();
-    expect(document.title).toBe("Catalog · CardLedger");
+    expect(document.title).toBe("Catalog · MTG Ledger");
   });
 
   it("before searching lists the latest releases", async () => {

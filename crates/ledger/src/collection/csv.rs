@@ -1,5 +1,5 @@
-//! CSV import and export of the collection, as `export_csv` and `import_csv` of CardLedger do them, with the
-//! dirty files of real life accepted: BOM, `;` separator (Excel in Italian), `\r\n` line ends.
+//! CSV import and export of the collection, with the dirty files of real life accepted: BOM, `;` separator (Excel in
+//! Italian), `\r\n` line ends.
 
 use std::collections::HashMap;
 use std::io::Write;

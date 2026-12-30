@@ -29,7 +29,7 @@ describe("PickListPrint", () => {
     expect(within(first).getByRole("img", { name: "Not picked" })).toBeInTheDocument();
     expect(within(second).getAllByRole("cell").map((c) => c.textContent)).toEqual(["✓", "—", "1", "Lightning BoltFoilM10 · EX · EN", "#88410"]);
     expect(within(second).getByRole("img", { name: "Picked" })).toBeInTheDocument();
-    expect(document.title).toBe("Pick list · CardLedger");
+    expect(document.title).toBe("Pick list · MTG Ledger");
   });
 
   it("without ids there is nothing to pick", async () => {

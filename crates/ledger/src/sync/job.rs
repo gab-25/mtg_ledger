@@ -1,8 +1,5 @@
 //! The sync of a market as a backend job: prices phase, plan, the market's adapter, release of the window, report.
 //! One job per market (the two can run together); the status is polled through [`SyncJobs::status`].
-//!
-//! Port of `runSync` (`sync.ts`), `report.ts` (the run's report and summary), `lookups.ts` and the per-market agent
-//! wiring of `background.ts`.
 
 use std::sync::{Arc, Mutex, MutexGuard};
 

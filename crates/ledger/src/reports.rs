@@ -1,4 +1,4 @@
-//! The sales report (`ledger/api/reports.py`): the orders paid in a range of Rome days, canceled and merged ones
+//! The sales report: the orders paid in a range of Rome days, canceled and merged ones
 //! left out, with their net, fee and postage shared over their lines by value, and the profit those lines made.
 //!
 //! Amounts are exact decimals in cents (as Django's `Decimal`); a product that no decimal can hold saturates
@@ -580,7 +580,7 @@ fn by_country(counted: &[Counted]) -> Vec<Value> {
         .collect()
 }
 
-/// The report of the Rome days `start..=to` (see the module docs of `reports.py` for what is counted).
+/// The report of the Rome days `start..=to` (the module docs say what is counted).
 pub fn report(
     conn: &Connection,
     start: NaiveDate,

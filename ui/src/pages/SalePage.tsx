@@ -304,7 +304,7 @@ function SyncBanner({ market }: { market: MarketStatus | undefined }) {
         )}
       </span>
       <PlainLink
-        to="/$game/account" params={{ game }} hash="markets"
+        to="/$game/settings" params={{ game }} hash="markets"
         className={cn(
           "inline-flex h-9 items-center rounded-md px-3.5 font-semibold no-underline",
           failed ? "bg-danger text-primary-foreground hover:text-primary-foreground"

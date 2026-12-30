@@ -1,5 +1,5 @@
 //! Pure: picks the Cardmarket product of a plan item from a product search or an expansion's bulk listing, only on a
-//! certain match. Port of `cardmarket/lookup.ts`.
+//! certain match.
 
 use super::format::{is_singles_path, CmBulkRow, CmExpansionOption, CmSearch, CmSearchRow};
 use crate::sync::matching::{

@@ -1,7 +1,7 @@
 //! The database side of repricing: loads the rules and the facts of the listings for the engine
 //! ([`super::engine`]), and previews, applies and records its results (runs, quotes, ad-hoc reprices).
 //!
-//! Port of `ledger/repricer.py` of CardLedger, without the HTTP layer. A changed price on a published listing
+//! A changed price on a published listing
 //! sends it back to "to publish": the next sync pushes it. Every run (manual, sync, ad-hoc) writes its
 //! `repricing_run` and `repricing_change` rows in the same transaction as the price updates and the last
 //! [`KEEP_RUNS`] runs are kept.

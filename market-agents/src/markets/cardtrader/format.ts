@@ -471,7 +471,7 @@ export function ctPrice(price: string | number): string {
 // columns must be named (product_import[csv_column_names][], values below), for one game (product_import[game_id]),
 // adding to the inventory (product_import[replace_stock]=false — NEVER true: that deletes the game's inventory).
 // A header row made of the column values is recognised and skipped. A product is found by mkm_id (Cardmarket product
-// id) or blueprint_id; user_data_field is stored on the product ("cardledger:<listing id>").
+// id) or blueprint_id; user_data_field is stored on the product ("mtgledger:<listing id>").
 // ASSUMPTION: rows identified only by expansion_code + collector_number / name are found as well; conditions are
 // accepted as CardTrader's names ("NM" was verified, "Near Mint" is what the site shows).
 export const IMPORT_COLUMNS = [
@@ -479,7 +479,7 @@ export const IMPORT_COLUMNS = [
   "quantity", "price", "condition", "language", "foil", "user_data_field",
 ] as const;
 export const IMPORT_DELIMITER = ",";
-export const USER_DATA_PREFIX = "cardledger:";
+export const USER_DATA_PREFIX = "mtgledger:";
 
 export function userDataTag(listingId: number): string {
   return `${USER_DATA_PREFIX}${listingId}`;

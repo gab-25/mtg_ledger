@@ -1,4 +1,4 @@
-//! The repricing engine (`repricing::engine`), without the database: port of `ledger/test_repricing.py`.
+//! The repricing engine (`repricing::engine`), without the database.
 
 use ledger::domain::{Market, RuleKind, RuleMarkets, RuleReference};
 use ledger::repricing::engine::{

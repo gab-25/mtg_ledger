@@ -1,5 +1,4 @@
-//! The database side of repricing (`repricing::repricer`): port of the non-HTTP parts of CardLedger's
-//! `test_repricing_api.py`, plus the sync's reprice with rules.
+//! The database side of repricing (`repricing::repricer`), plus the sync's reprice with rules.
 
 mod common;
 

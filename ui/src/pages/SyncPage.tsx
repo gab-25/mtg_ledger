@@ -139,7 +139,7 @@ export default function SyncPage() {
               </dl>
               <SyncPanel market={m.code} />
               <div className="flex flex-wrap items-center gap-2.5">
-                <Button asChild variant="ghost"><PlainLink to="/$game/account" params={{ game }} hash={MARKET_ANCHOR[m.code]}>Settings</PlainLink></Button>
+                <Button asChild variant="ghost"><PlainLink to="/$game/settings" params={{ game }} hash={MARKET_ANCHOR[m.code]}>Settings</PlainLink></Button>
               </div>
               </article>
             </Card>

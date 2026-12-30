@@ -59,7 +59,7 @@ export function useShownGame(): string {
 const GLOBAL_PAGES = ["orders"];
 
 /** The pages under the game whose content is the same for every game: switching game keeps all of their URL. */
-const SAME_FOR_EVERY_GAME = ["orders", "shipments", "repricing", "purchases", "locations", "sync", "account"];
+const SAME_FOR_EVERY_GAME = ["orders", "shipments", "repricing", "purchases", "locations", "sync", "settings"];
 
 /** `/<game>/rest` as ["<game>", "rest"], or null on a URL without the game (`/orders/print`) and on `/`. */
 export function splitGamePath(pathname: string): [game: string, rest: string] | null {

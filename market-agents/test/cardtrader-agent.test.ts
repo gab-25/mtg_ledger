@@ -77,7 +77,7 @@ describe("CardTrader agent", () => {
   it("reads products as they are now, with their tag (null when deleted)", async () => {
     const { agent } = site({ "GET /en-EU/products/474097907.json": json("product.json") });
     const out = await agent.handle({ cmd: "readProducts", productIds: ["474097907", "5"] });
-    expect(out).toMatchObject({ ok: true, value: { "474097907": { market_listing_id: "474097907", price: "99.00", tag: "cardledger:test" }, "5": null } });
+    expect(out).toMatchObject({ ok: true, value: { "474097907": { market_listing_id: "474097907", price: "99.00", tag: "mtgledger:test" }, "5": null } });
   });
 
   it("waits for the inventory index to settle when asked", async () => {

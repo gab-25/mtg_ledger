@@ -52,12 +52,12 @@ describe("SyncPage", () => {
     // Each market has its own Sync button.
     expect(within(ct).getByRole("button", { name: "Sync CardTrader" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Sync Cardmarket" })).toBeEnabled();
-    expect(within(ct).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/mtg/account#cardtrader");
+    expect(within(ct).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/mtg/settings#cardtrader");
     const cm = screen.getByRole("article", { name: "Cardmarket" });
     expect(within(cm).getByText("In sync")).toHaveAttribute("data-variant", "ok");
     expect(within(cm).getByText(/^Today, \d\d:\d\d$/)).toBeInTheDocument();
     expect(within(cm).getByText("northgate")).toBeInTheDocument();
-    expect(within(cm).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/mtg/account#cardmarket");
+    expect(within(cm).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/mtg/settings#cardmarket");
     expect(screen.queryByText(/token/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Publish/ })).not.toBeInTheDocument();
     const table = screen.getByRole("table");
@@ -69,7 +69,7 @@ describe("SyncPage", () => {
     expect(within(first).getByText("Warning")).toHaveClass("sr-only");
     const failed = screen.getByText("CardTrader: sync failed (401)").closest("li")!;
     expect(failed.querySelector("[data-slot=log-dot]")).toHaveAttribute("data-tone", "error");
-    expect(document.title).toBe("Sync · CardLedger");
+    expect(document.title).toBe("Sync · MTG Ledger");
   });
 
   it("markets not connected, no conflicts, no activity", async () => {

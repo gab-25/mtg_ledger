@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Outlet } from "@tanstack/react-router";
 import { PlainLink } from "@/router/PlainLink";
 import { useCommittedLocation } from "@/router/location";
-import { Archive, BarChart3, BookOpen, Boxes, LayoutDashboard, RefreshCw, ShoppingBag, ShoppingCart, Tag, TrendingUp, Truck } from "lucide-react";
+import { Archive, BarChart3, BookOpen, Boxes, LayoutDashboard, RefreshCw, ShoppingBag, Settings, ShoppingCart, Tag, TrendingUp, Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { Me, MarketStatus } from "../api/account";
@@ -15,7 +15,7 @@ import { splitGamePath, useShownGame } from "../game";
 import { useMe } from "../hooks/useMe";
 import { Messages } from "../notifications";
 
-type Section = "overview" | "collection" | "sale" | "catalog" | "orders" | "shipments" | "repricing" | "purchases" | "reports" | "locations" | "sync" | "profile" | null;
+type Section = "overview" | "collection" | "sale" | "catalog" | "orders" | "shipments" | "repricing" | "purchases" | "reports" | "locations" | "sync" | "settings" | null;
 
 /** Which sidebar link a page belongs to (base.html's "nav"): `/<game>/…` is read from what follows the game. */
 export function section(pathname: string): Section {
@@ -33,19 +33,12 @@ export function section(pathname: string): Section {
   if (first === "reports") return "reports";
   if (first === "locations") return "locations";
   if (first === "sync") return "sync";
-  if (first === "account") return "profile";
+  if (first === "settings") return "settings";
   return null;
 }
 
 /** Orders waiting to be packed (or picked); an older backend only sends orders to ship. */
 export const toPack = (counts: Me["counts"]) => counts.orders_to_pack ?? counts.orders_to_ship;
-
-/** "Gabriele Rossi" → "GR"; without a full name, the username's first letter. */
-export function initials(user: Me["user"]): string {
-  const words = user.full_name.trim().split(/\s+/).filter(Boolean);
-  const letters = words.length ? words.slice(0, 2).map((w) => w[0]) : [user.username[0] ?? ""];
-  return letters.join("").toUpperCase();
-}
 
 /** What the sidebar says of a marketplace's sync, and the colour of its dot. */
 const MARKET_STATE: Record<MarketStatus["status"], { text: string; dot: string }> = {
@@ -56,7 +49,7 @@ const MARKET_STATE: Record<MarketStatus["status"], { text: string; dot: string }
 };
 
 /**
- * base.html: the dark sidebar (sections with counters, the user, the marketplaces' sync), messages, then the page.
+ * base.html: the dark sidebar (sections with counters, Settings, the marketplaces' sync), messages, then the page.
  * The game is chosen once for every page in the sidebar (`GameSelect`), at the head of the pages it filters.
  */
 export default function Layout({ children }: { children?: ReactNode }) {
@@ -137,26 +130,13 @@ function Sidebar({ me, game, nav }: NavProps) {
         </div>
 
         <div className="mt-auto flex flex-col gap-1.5 border-t border-side-line px-2 pt-3.5 text-xs max-[1099px]:items-center max-[1099px]:px-0">
-          <PlainLink
-            to="/$game/account"
-            params={{ game }}
-            current={nav === "profile"}
-            className="-mx-2 mb-1.5 flex items-center gap-2.5 rounded-md p-2 no-underline hover:bg-side-hover aria-[current=page]:bg-side-active max-[1099px]:mx-0"
-          >
-            <span
-              className="inline-flex size-[30px] flex-none items-center justify-center rounded-full bg-line-hover text-xs font-semibold text-white"
-              aria-hidden="true"
-            >
-              {initials(user)}
-            </span>
-            <span className={cn("flex min-w-0 flex-col", COMPACT)}>
-              <span className="truncate text-[13px] font-medium text-white">{user.full_name || user.username}</span>
-              <span className="truncate text-[11.5px] text-side-muted">{user.shop_name || `@${user.username}`}</span>
-            </span>
-          </PlainLink>
+          <div className="-mx-2 mb-1.5 max-[1099px]:mx-0 max-[1099px]:w-full">
+            <SideLink game={game} to="/$game/settings" active={nav === "settings"} icon={<Settings size={18} aria-hidden="true" />}
+              label="Settings" sub={user.shop_name || undefined} />
+          </div>
           {markets.map((m) => <MarketRow key={m.code} market={m} />)}
           {/* The app's version (the Cargo workspace's, shared by every part). */}
-          <span className="pt-1.5 text-[11px] text-side-muted max-[1099px]:hidden">CardLedger · v{__UI_VERSION__}</span>
+          <span className="pt-1.5 text-[11px] text-side-muted max-[1099px]:hidden">MTG Ledger · v{__UI_VERSION__}</span>
         </div>
       </TooltipProvider>
     </nav>
@@ -183,12 +163,17 @@ function MarketRow({ market: m }: { market: MarketStatus }) {
 /** The sidebar's pages, all under the game. */
 type SideTo =
   | "/$game/overview" | "/$game/inventory" | "/$game/catalog" | "/$game/sale" | "/$game/orders" | "/$game/shipments"
-  | "/$game/repricing" | "/$game/purchases" | "/$game/locations" | "/$game/reports" | "/$game/sync";
+  | "/$game/repricing" | "/$game/purchases" | "/$game/locations" | "/$game/reports" | "/$game/sync" | "/$game/settings";
 
-type SideLinkProps = { game: string; to: SideTo; active: boolean; icon: ReactNode; label: string; children?: ReactNode };
+type SideLinkProps = {
+  game: string; to: SideTo; active: boolean; icon: ReactNode; label: string;
+  /** A small line under the name (the shop name under Settings), hidden with the name under 1100px. */
+  sub?: string;
+  children?: ReactNode;
+};
 
 /** A section: its icon and name, then its counter; under 1100px only the icon, the name in a tooltip. */
-function SideLink({ game, to, active, icon, label, children }: SideLinkProps) {
+function SideLink({ game, to, active, icon, label, sub, children }: SideLinkProps) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -199,7 +184,14 @@ function SideLink({ game, to, active, icon, label, children }: SideLinkProps) {
           current={active}
         >
           {icon}
-          <span className={COMPACT}>{label}</span>
+          {sub ? (
+            <span className={cn("flex min-w-0 flex-col", COMPACT)}>
+              <span>{label}</span>
+              <span className="truncate text-[11.5px] text-side-muted">{sub}</span>
+            </span>
+          ) : (
+            <span className={COMPACT}>{label}</span>
+          )}
           {children}
         </PlainLink>
       </TooltipTrigger>

@@ -1,60 +1,56 @@
-# Fixture golden della visione
+# Vision golden fixtures
 
-Prodotte una volta dal riferimento Python `reference/cardledger_vision` (v0.4.0) con `generate.py`. Sono la verità di
-confronto dei test del modulo `vision` in Rust (pHash, indice, rilevamento, `recognize`).
+Produced once by the Python reference `cardledger_vision` (v0.4.0), which no longer exists. They are the ground truth
+of the tests of the Rust `vision` module (pHash, index, detection, `recognize`).
 
-Versioni usate: Python 3.15.2, OpenCV (opencv-python-headless) 5.1.0, numpy 2.5.5 (pinnate da
-`reference/cardledger_vision/uv.lock`; sono anche scritte in `expected.json`, chiave `versions`).
+Versions used: Python 3.15.2, OpenCV (opencv-python-headless) 5.1.0, numpy 2.5.5 (pinned by its `uv.lock`; also
+written in `expected.json`, key `versions`).
 
-## File
+## Files
 
-- `cards/{1..12}.png`: carte sintetiche `card_image(seed)` (488x680) di `tests/conftest.py`.
-- `photos/*.png`, `photos/jpeg_q70.jpg`: foto di prova (altezza 1000 px, `photo_of` dimezzata con INTER_AREA): una
-  carta a vari angoli e sfondi (`cNN_aANGOLO_bgSEED`, `am` = angolo negativo; 180 = capovolta), una carta che sborda
-  dalla guida (`spill_*`), la sola carta come foto intera (`frame_card5`, `frame_margin_card6`), foto sfocata e
-  rumorosa, una carta non in catalogo (`unknown_card99`), tavolo vuoto, mano (forma liscia), tappetino affollato.
-- `photos/jpeg_q70.jpg` e' una ricodifica JPEG (qualita' 70) di `c02_a15_bg2.png`.
-- `catalog.json`: `{"sets": [...], "rows": [...]}` come lo legge `cardledger_vision`; percorsi immagine relativi a
-  questa cartella. 12 carte (set `aaa` = 1-6, `bbb` = 7-12), una ristampa della carta 7 (`mtg:aaa:107`, stessa
-  immagine, stesso nome, set `aaa`), una carta senza `image_large` (la 10), una senza immagine (`mtg:bbb:200`, entra
-  senza hash), un prodotto `kind: "sealed"` (ignorato), e `mtg:bbb:201` (carta 13): `image` = `cards/13_corrupt.png` (PNG
-  troncato, non si decodifica) e `image_large` = `cards/13.png` valida; il suo hash e' in `expected.json` (`fallback_row`).
-  ATTENZIONE: `catalog.json`, `index.bin` e `index_open.bin` seguono l'ordine del riferimento (prima `image_large`, poi
-  `image` come ripiego), quindi la riga 201 e' hashata dalla large e le altre righe hanno `image` = `image_large`
-  (la carta 10 solo `image`). L'app invece hasha prima `image` (normal) e ripiega su `image_large`: i Task 5/7 non
-  devono usare questi file per provare la regola normal-first, ma solo la riga 201 per provare il ripiego
-  (normal corrotta -> large, stesso hash di `fallback_row`).
-- `index_empty.bin`: indice senza alcuna riga con hash (due righe senza immagine, una col file mancante), `confirm_only`.
-- `index.bin`: `build_index("mtg", ..., confirm_only=True)` (come l'app). `index_open.bin`: `confirm_only=False`.
-  Le due si differenziano per il flag e per l'ora di costruzione (`built_at`, secondi).
+- `cards/{1..12}.png`: synthetic cards `card_image(seed)` (488x680) from `tests/conftest.py`.
+- `photos/*.png`, `photos/jpeg_q70.jpg`: test photos (height 1000 px, `photo_of` halved with INTER_AREA): one card at
+  various angles and backgrounds (`cNN_aANGLE_bgSEED`, `am` = negative angle; 180 = upside down), a card spilling over
+  the guide (`spill_*`), the card alone as the whole photo (`frame_card5`, `frame_margin_card6`), a blurred and a noisy
+  photo, a card not in the catalog (`unknown_card99`), an empty table, a hand (smooth shape), a crowded playmat.
+- `photos/jpeg_q70.jpg` is a JPEG re-encoding (quality 70) of `c02_a15_bg2.png`.
+- `catalog.json`: `{"sets": [...], "rows": [...]}` as `cardledger_vision` read it; image paths relative to this
+  folder. 12 cards (set `aaa` = 1-6, `bbb` = 7-12), a reprint of card 7 (`mtg:aaa:107`, same image, same name, set
+  `aaa`), a card without `image_large` (card 10), one without any image (`mtg:bbb:200`, indexed without a hash), a
+  `kind: "sealed"` product (ignored), and `mtg:bbb:201` (card 13): `image` = `cards/13_corrupt.png` (truncated PNG,
+  does not decode) and `image_large` = a valid `cards/13.png`; its hash is in `expected.json` (`fallback_row`).
+  WARNING: `catalog.json`, `index.bin` and `index_open.bin` follow the reference's order (`image_large` first, then
+  `image` as the fallback), so row 201 is hashed from the large image and the other rows have `image` = `image_large`
+  (card 10 only `image`). The app instead hashes `image` (normal) first and falls back to `image_large`: tests must not
+  use these files to prove the normal-first rule, only row 201 to prove the fallback (corrupt normal -> large, same
+  hash as `fallback_row`).
+- `index_empty.bin`: an index without any hashed row (two rows without an image, one with a missing file),
+  `confirm_only`.
+- `index.bin`: `build_index("mtg", ..., confirm_only=True)` (as the app does). `index_open.bin`: `confirm_only=False`.
+  The two differ in the flag and in the build time (`built_at`, seconds).
 - `expected.json`:
-  - `entries`: id/nome/set/numero/hash di ogni riga dell'indice (ordinata per id);
-  - `cards`: hash esadecimale di ogni carta, forma (h, w) e sha256 dell'`inner`;
-  - `card1_intermediates`: per la carta 1, forma dell'inner, array 64x64 dopo INTER_AREA (`gray64`, float64 in JSON
-    a round-trip esatto, e `gray64_hex` con `float.hex`), blocco DCT 16x16 (`dct16`, `dct16_hex`) e mediana;
-  - `photos.{nome}`: `size_wh`, `shows_card`, `set_lock` (set della carta mostrata), `work_size_wh` e `work_scale`
-    (la foto di lavoro di `detect`: altezza 1000, larghezza round(w*scala)), `quads_photo` (uscita di
-    `detect.quads`, coordinate della foto) e `quads_work` (le stesse per `work_scale`, cioe' nelle coordinate della
-    foto di lavoro, dove il piano chiede angoli entro 3 px), hash e distanze del primo quad, e `recognize` per
-    `confirm`/`open` x `nolock`/`lock` (`outcome`, `product_id`, `candidates`);
+  - `entries`: id/name/set/number/hash of every index row (sorted by id);
+  - `cards`: hex hash of every card, shape (h, w) and sha256 of the `inner`;
+  - `card1_intermediates`: for card 1, the inner's shape, the 64x64 array after INTER_AREA (`gray64`, float64 in JSON
+    with an exact round-trip, and `gray64_hex` with `float.hex`), the 16x16 DCT block (`dct16`, `dct16_hex`) and the
+    median;
+  - `photos.{name}`: `size_wh`, `shows_card`, `set_lock` (set of the card shown), `work_size_wh` and `work_scale`
+    (the working photo of `detect`: height 1000, width round(w*scale)), `quads_photo` (output of `detect.quads`, photo
+    coordinates) and `quads_work` (the same times `work_scale`, i.e. in the working photo's coordinates, where corners
+    must be within 3 px), hash and distances of the first quad, and `recognize` for `confirm`/`open` x `nolock`/`lock`
+    (`outcome`, `product_id`, `candidates`);
   - `resize_u8`: `cv2.resize(INTER_AREA)` (u8 BGR, plus two float32 gray cases) of crops of fixture files: 2x2, 3x3, 2x4,
     non integer, one axis enlarged, enlargements; destination size, sha256 of the output and a few sample pixels;
   - `photos.jpeg_q70.card_hash`: `card_hash(decode(jpeg_q70.jpg))`;
-  - `decide`: `recognize_hash` sull'hash di ogni carta (distanze a tutte le righe incluse), per i due indici, con e
-    senza lock.
-  - `decide` contiene anche i casi `not_found`: `far_card1_flip100_*` (hash della carta 1 con 100 bit invertiti, seed 51)
-    e `far_card99_*` (carta non in catalogo) sui due indici, con e senza lock `aaa` (candidati i 5 piu' vicini, distanze
-    minime 100 e 106), e `empty_*` su `index_empty.bin` (nessun candidato). Gli hash usati sono in `far_hashes` e nel caso.
-  Le distanze sono `null` per le righe senza hash.
+  - `decide`: `recognize_hash` on every card's hash (distances to every row included), for both indexes, with and
+    without a lock.
+  - `decide` also holds the `not_found` cases: `far_card1_flip100_*` (card 1's hash with 100 bits flipped, seed 51)
+    and `far_card99_*` (a card not in the catalog) on both indexes, with and without lock `aaa` (candidates: the 5
+    nearest, minimum distances 100 and 106), and `empty_*` on `index_empty.bin` (no candidate). The hashes used are in
+    `far_hashes` and in each case.
+  Distances are `null` for rows without a hash.
 
-## Rigenerare
+## Regenerating
 
-Da `reference/cardledger_vision` (uv scarica Python e le ruote; le cartelle di cache restano in `.superpowers/`,
-ignorata da git):
-
-    cd reference/cardledger_vision
-    UV_CACHE_DIR=../../.superpowers/uv-cache UV_PYTHON_INSTALL_DIR=../../.superpowers/uv-python \
-      uv run python ../../crates/ledger/tests/fixtures/vision/generate.py
-
-Tutto e' con seed fissi: due esecuzioni producono file identici, tranne `built_at` negli header di `index.bin` e
-`index_open.bin`. Rigenerare solo se cambia il riferimento; i test Rust non devono richiederlo.
+Not possible: the Python reference no longer exists, the fixtures are frozen. An intended change of `vision`'s
+behaviour updates the expected values in `expected.json` by hand.

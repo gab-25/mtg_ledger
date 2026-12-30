@@ -15,7 +15,7 @@ import { ALL } from "@/components/ui/select";
 import { FORM_GRID, HINT } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import PageState from "../components/PageState";
-import { TIME_ZONE, naturaltime } from "../format";
+import { naturaltime } from "../format";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useMe } from "../hooks/useMe";
 import { THEMES, useTheme, type Theme } from "../theme";
@@ -35,16 +35,16 @@ const ROW_LABEL = "text-sm font-medium";
 const ROW_SUB = "text-[12.5px] text-muted-foreground";
 
 /**
- * The frame of the account page, one page for everything (single user: no business details, team or billing): the
- * title and its explanation, then the sections.
+ * The frame of the settings page, one page for everything (single user: no profile, team or billing): the title and its
+ * explanation, then the sections.
  */
-function AccountShell({ children }: { children: ReactNode }) {
+function SettingsShell({ children }: { children: ReactNode }) {
   return (
     <>
       <header className="flex flex-col gap-1">
-        <h1 className="m-0 text-[22px] font-semibold tracking-[-.01em]">Account</h1>
+        <h1 className="m-0 text-[22px] font-semibold tracking-[-.01em]">Settings</h1>
         <p className="m-0 text-[13px] text-muted-foreground">
-          Your profile and how CardLedger talks to your markets.
+          How MTG Ledger works with your markets.
         </p>
       </header>
       <div className="flex max-w-[920px] min-w-0 flex-col gap-4">{children}</div>
@@ -52,12 +52,12 @@ function AccountShell({ children }: { children: ReactNode }) {
   );
 }
 
-/** accounts/profile.html, after the "Account" board. */
-export default function ProfilePage() {
-  useDocumentTitle("Account");
+/** accounts/profile.html, after the "Account" board, without the profile: the app has a single user. */
+export default function SettingsPage() {
+  useDocumentTitle("Settings");
   const me = useMe();
   if (!me.data) return <PageState error={me.error} />;
-  return <Profile me={me.data} />;
+  return <Settings me={me.data} />;
 }
 
 /** Scrolls to the element named in the URL hash, also when the same link is followed again. */
@@ -71,48 +71,21 @@ function useScrollToHash() {
   return hash;
 }
 
-function initials(user: Me["user"]) {
-  const words = user.full_name.trim().split(/\s+/).filter(Boolean);
-  if (!words.length) return user.username.slice(0, 1).toUpperCase();
-  return words.slice(0, 2).map((w) => w[0]).join("").toUpperCase();
-}
-
-function Avatar({ user, className }: { user: Me["user"]; className?: string }) {
-  return (
-    <span
-      className={cn("inline-flex flex-none items-center justify-center rounded-full bg-brand-bg font-semibold text-brand", className)}
-      aria-hidden="true"
-    >
-      {initials(user)}
-    </span>
-  );
-}
-
-const handle = (user: Me["user"]) => `@${user.username}${user.is_staff ? " · admin" : ""}`;
-
-const monthYear = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: TIME_ZONE });
-const memberSince = (user: Me["user"]) => `Member since ${monthYear.format(new Date(user.date_joined))}`;
-
 /* ---------------------------------------------------------------- desktop */
 
-function Profile({ me }: { me: Me }) {
-  const { user } = me;
+function Settings({ me }: { me: Me }) {
   useScrollToHash();
 
   return (
-    <AccountShell>
-      <section id="profile" className={cn(BOX, "scroll-mt-6")} aria-label="Profile">
-        <div className="flex flex-wrap items-center gap-4 border-b border-line px-5 py-4">
-          <Avatar user={user} className="size-14 text-xl" />
-          <div className="flex min-w-0 flex-[1_1_200px] flex-col gap-0.5">
-            <h2 className="m-0 text-base font-semibold">{user.full_name || user.username}</h2>
-            <span className="text-[13px] text-muted-foreground">
-              {user.shop_name && <>{user.shop_name} · </>}{memberSince(user)}
-            </span>
-            <span className="font-mono text-[12.5px] text-muted-foreground">{handle(user)}</span>
+    <SettingsShell>
+      <section id="shop" className={cn(BOX, "scroll-mt-6")} aria-labelledby="shop-title">
+        <div className={BOX_HEAD}>
+          <div className="flex flex-col gap-0.5">
+            <h2 id="shop-title" className={BOX_TITLE}>Shop</h2>
+            <span className={BOX_SUB}>Printed at the top of the packing slips.</span>
           </div>
         </div>
-        <DetailsForm user={user} className="p-5" />
+        <ShopForm shopName={me.user.shop_name} className="p-5" />
       </section>
 
       <section id="markets" className={cn(BOX, "scroll-mt-6")} aria-labelledby="markets-title">
@@ -148,7 +121,7 @@ function Profile({ me }: { me: Me }) {
         <ListingDefaults />
       </section>
 
-    </AccountShell>
+    </SettingsShell>
   );
 }
 
@@ -318,48 +291,29 @@ function ThemeControl({ className }: { className?: string }) {
   );
 }
 
-function DetailsForm({ user, className }: { user: Me["user"]; className?: string }) {
-  const [fields, setFields] = useState({
-    first_name: user.first_name, last_name: user.last_name, email: user.email,
-    shop_name: user.shop_name,
-  });
+/** The shop name, the only detail of the user that is printed (packing slips): sent alone, the others are kept. */
+function ShopForm({ shopName, className }: { shopName: string; className?: string }) {
+  const [shop, setShop] = useState(shopName);
   const save = useAction(updateProfile);
   const errors = (name: string) => fieldErrors(save.error, name);
-  const set = (name: keyof typeof fields) => (e: { target: { value: string } }) => setFields({ ...fields, [name]: e.target.value });
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    save.mutate(fields);
+    save.mutate({ shop_name: shop });
   }
 
   return (
-    <form method="post" aria-label="Personal details" noValidate onSubmit={submit}
+    <form method="post" aria-label="Shop details" noValidate onSubmit={submit}
       className={cn("m-0 flex flex-col gap-4", className)}>
       <Errors errors={errors("non_field_errors")} />
       <div className={FORM_GRID}>
-        <Field label="First name" id="id_profile-first_name" errors={errors("first_name")}>
-          <Input type="text" name="first_name" id="id_profile-first_name" maxLength={150} value={fields.first_name}
-            onChange={set("first_name")} />
-        </Field>
-        <Field label="Last name" id="id_profile-last_name" errors={errors("last_name")}>
-          <Input type="text" name="last_name" id="id_profile-last_name" maxLength={150} value={fields.last_name}
-            onChange={set("last_name")} />
-        </Field>
-        <Field label="Email address" id="id_profile-email" errors={errors("email")} wide>
-          <Input type="email" name="email" id="id_profile-email" maxLength={254} value={fields.email} onChange={set("email")} />
-        </Field>
         <Field label="Shop name" id="id_profile-shop_name" errors={errors("shop_name")}>
           <Input type="text" name="shop_name" id="id_profile-shop_name" maxLength={120} autoComplete="organization"
-            value={fields.shop_name} onChange={set("shop_name")} />
+            value={shop} onChange={(e) => setShop(e.target.value)} />
         </Field>
-        <div className="col-span-full flex flex-col gap-1.5">
-          <Label htmlFor="username">Username</Label>
-          <Input type="text" id="username" value={user.username} readOnly aria-describedby="username-help" />
-          <span className="text-xs text-muted-foreground" id="username-help">Used to sign in. Ask an administrator to change it.</span>
-        </div>
       </div>
       <div className="flex justify-end">
-        <Button type="submit" variant="primary" disabled={save.isPending}>Save details</Button>
+        <Button type="submit" variant="primary" disabled={save.isPending}>Save</Button>
       </div>
     </form>
   );

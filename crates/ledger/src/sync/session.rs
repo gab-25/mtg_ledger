@@ -2,8 +2,6 @@
 //! after it. A freshly loaded page carries a fresh Cloudflare clearance; a request challenged mid-run gets the window
 //! reloaded and is repeated once (`RecoveringAgent`). When the user must act (log in, a check that needs a human, a
 //! page that doesn't load) the window is kept and brought to the front.
-//!
-//! Port of `markets/session.ts`, `markets/cloudflare.ts` and the agent connection of `markets/tab.ts`.
 
 use std::future::Future;
 use std::sync::Arc;
