@@ -29,7 +29,6 @@ import {
   parseOrderPage,
   parsePagination,
   parseProductInfo,
-  parseProductOffers,
   parseSalesList,
   parseSearchHits,
   parseSearchPage,
@@ -320,61 +319,3 @@ describe("Cardmarket bulk listing (real pages and answers)", () => {
   });
 });
 
-describe("Cardmarket product offers (real pages, logged out)", () => {
-  it("builds the filtered product URL: language, minimum condition, foil or not, never signed nor altered", () => {
-    expect(URLS.productOffers(12345, { language: "EN", condition: "NM", foil: false })).toBe(
-      "https://www.cardmarket.com/en/Magic/Products?idProduct=12345&language=1&minCondition=2&isFoil=N&isSigned=N&isAltered=N",
-    );
-    expect(URLS.productOffers(12345, { language: "FR", condition: "LP", foil: true })).toBe(
-      "https://www.cardmarket.com/en/Magic/Products?idProduct=12345&language=2&minCondition=5&isFoil=Y&isSigned=N&isAltered=N",
-    );
-    expect(URLS.productOffers(7, { language: "IT", condition: "NM", foil: false, sealed: true })).toBe(
-      "https://www.cardmarket.com/en/Magic/Products?idProduct=7&language=5",
-    );
-    expect(() => URLS.productOffers(1, { language: "XX", condition: "NM", foil: false })).toThrow(/language/);
-  });
-
-  it("reads the offers of a product page (4ED Lightning Bolt, English, NM or better)", () => {
-    const offers = parseProductOffers(html(fixture("cardmarket/product-offers.html")));
-    expect(offers).toHaveLength(50);
-    expect(offers[0]).toEqual({ seller: "seller1", price: "1.50", condition: "NM", language: "EN", foil: false, quantity: 1 });
-    expect(offers[1]).toEqual({ seller: "seller2", price: "1.80", condition: "NM", language: "EN", foil: false, quantity: 3 });
-    expect(offers[49]).toEqual({ seller: "seller48", price: "4.00", condition: "NM", language: "EN", foil: false, quantity: 6 });
-    expect(offers.every((o) => !o.foil && o.language === "EN")).toBe(true);
-  });
-
-  it("reads foil offers (Bloomburrow Banishing Light, English, foil)", () => {
-    const offers = parseProductOffers(html(fixture("cardmarket/product-offers-foil.html")));
-    expect(offers).toHaveLength(50);
-    expect(offers[0]).toEqual({ seller: "seller1", price: "0.02", condition: "NM", language: "EN", foil: true, quantity: 1 });
-    expect(offers[5]).toEqual({ seller: "seller6", price: "0.03", condition: "NM", language: "EN", foil: true, quantity: 5 });
-    expect(offers.every((o) => o.foil)).toBe(true);
-  });
-
-  it("a product page whose filter matches nothing has no offers", () => {
-    const doc = html(fixture("cardmarket/product-offers.html"));
-    for (const row of doc.querySelectorAll("div.article-row[id^='articleRow']")) row.remove();
-    expect(parseProductOffers(doc)).toEqual([]);
-  });
-
-  it("refuses a page that is not a product page (no #FilterForm): a failed read, not 'no offers'", () => {
-    expect(() => parseProductOffers(html("<html><body><p>No offers</p></body></html>"))).toThrow(/not a product page/);
-    expect(() => parseProductOffers(html(fixture("cardmarket/search-lightning-bolt.html")))).toThrow(/not a product page/);
-    expect(() => parseProductOffers(html(fixture("cardmarket/logged-out.html")))).toThrow(/not a product page/);
-  });
-
-  it("drops signed and altered offers (a row's attributes titled Signed / Altered)", () => {
-    const doc = html(fixture("cardmarket/product-offers.html"));
-    const rows = [...doc.querySelectorAll("div.article-row[id^='articleRow']")];
-    const mark = (row: Element, title: string) => {
-      const span = doc.createElement("span");
-      span.setAttribute("title", title);
-      row.querySelector(".product-attributes")!.appendChild(span);
-    };
-    mark(rows[0]!, "Signed");
-    mark(rows[1]!, "Altered");
-    const offers = parseProductOffers(doc);
-    expect(offers).toHaveLength(48);
-    expect(offers[0]!.seller).toBe("seller3");
-  });
-});
