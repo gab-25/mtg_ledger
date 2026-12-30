@@ -256,7 +256,7 @@ fn share(edges: &Gray, s: P, e: P, t0: f64, t1: f64) -> Option<f64> {
             }
         }
     }
-    (inside >= 6).then(|| hits as f64 / inside as f64)
+    (inside >= 6).then_some(hits as f64 / inside as f64)
 }
 
 /// Whether the edge from `start` is still there in the last 15% before `end`.
