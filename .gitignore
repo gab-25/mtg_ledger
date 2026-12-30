@@ -25,7 +25,6 @@ rustc-ice-*.txt
 
 # Superpowers documents (not versioned)
 docs/superpowers/
-spikes/
 .superpowers/
 ui/node_modules/
 ui/dist/
