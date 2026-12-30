@@ -69,7 +69,7 @@ describe("OrderDetailPage", () => {
     const unknown = screen.getByRole("checkbox", { name: "Picked Unknown" }).closest("li")!;
     expect(unknown).toHaveTextContent(/^—1× Unknown—$/);
     expect(within(panel).getByText("Total to you").parentElement).toHaveTextContent("Total to you€12.34");
-    expect(document.title).toBe("Order #c5 · CardLedger");
+    expect(document.title).toBe("Order #c5 · MTG Ledger");
   });
 
   it("each pick-list line starts with its storage location", async () => {

@@ -82,7 +82,7 @@ describe("CollectionPage", () => {
     expect(screen.getByRole("link", { name: "Import CSV" })).toHaveAttribute("href", "/mtg/inventory?import=1");
     expect(screen.getByRole("link", { name: "Scan batch" })).toHaveAttribute("href", "/mtg/scan");
     expect(screen.getByRole("link", { name: "Add stock" })).toHaveAttribute("href", "/mtg/catalog");
-    expect(document.title).toBe("Inventory · CardLedger");
+    expect(document.title).toBe("Inventory · MTG Ledger");
   });
 
   it("the views tabs show their counts and keep the filters, dropping the page", async () => {

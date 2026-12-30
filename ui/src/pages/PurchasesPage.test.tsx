@@ -86,7 +86,7 @@ describe("PurchasesPage", () => {
   it("shows the figures, the tabs and the lots", async () => {
     renderPage("/mtg/purchases");
     expect(await screen.findByRole("heading", { level: 1, name: "Purchases" })).toBeInTheDocument();
-    expect(document.title).toBe("Purchases · CardLedger");
+    expect(document.title).toBe("Purchases · MTG Ledger");
     expect(api.getPurchases).toHaveBeenCalledWith(new URLSearchParams("tab=all"));
     expect(screen.getByRole("link", { name: "+ New purchase" })).toHaveAttribute("href", "/mtg/purchases?purchase=new");
     expect(screen.queryByText("Buylist prices")).toBeNull();

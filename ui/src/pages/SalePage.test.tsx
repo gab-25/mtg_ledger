@@ -93,7 +93,7 @@ describe("SalePage", () => {
     expect(edit).toHaveAttribute("href", "/mtg/sale?sell=7");
     expect(screen.getByRole("link", { name: "All" })).toHaveAttribute("aria-current", "true");
     expect(screen.getByText("Showing 1 listing")).toBeInTheDocument();
-    expect(document.title).toBe("Listings · CardLedger");
+    expect(document.title).toBe("Listings · MTG Ledger");
   });
 
   it("filters by status and shows foil and copies", async () => {

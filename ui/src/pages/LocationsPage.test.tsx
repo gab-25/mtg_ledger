@@ -23,7 +23,7 @@ describe("LocationsPage", () => {
   it("lists the locations: capacity, used, free with a bar warning when almost full, note", async () => {
     renderPage("/mtg/locations");
     expect(await screen.findByRole("heading", { name: "Locations" })).toBeInTheDocument();
-    expect(document.title).toBe("Locations · CardLedger");
+    expect(document.title).toBe("Locations · MTG Ledger");
     expect(screen.getByRole("link", { name: "A2·19" })).toHaveAttribute("href", `/mtg/inventory?location=${encodeURIComponent("A2·19")}`);
     const a2 = within(rowOf("A2·19"));
     expect(a2.getByRole("spinbutton", { name: "Capacity of A2·19" })).toHaveValue(100);

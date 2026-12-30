@@ -9,7 +9,7 @@
   "tag": null,
   "graded": false,
   "skip_autopricer": false,
-  "user_data_field": "cardledger:test",
+  "user_data_field": "mtgledger:test",
   "one_day_ready_uid": null,
   "game_id": 1,
   "category_id": 1,

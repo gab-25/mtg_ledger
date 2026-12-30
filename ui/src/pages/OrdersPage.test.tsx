@@ -98,7 +98,7 @@ describe("OrdersPage", () => {
       [["Picking 1/3", "info"], ["Packed", "ok"], ["Issue", "bad"], ["To pack", "off"]]);
     expect(screen.getByRole("complementary", { name: "Order detail" })).toHaveTextContent("Select an order to see its pick list.");
     expect(screen.queryByRole("region", { name: "Selected orders" })).not.toBeInTheDocument();
-    expect(document.title).toBe("Orders · CardLedger");
+    expect(document.title).toBe("Orders · MTG Ledger");
   });
 
   it("selecting orders shows the bulk bar: print slips and pick list in a new tab, ship the shippable ones", async () => {

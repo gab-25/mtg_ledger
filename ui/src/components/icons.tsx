@@ -19,10 +19,10 @@ export const Logo = ({ size = 30 }: { size?: number }) => (
   </svg>
 );
 
-/** The name next to the mark: "Card" bold, "Ledger" regular. */
+/** The name next to the mark: "MTG" bold, "Ledger" regular. */
 export const Wordmark = ({ className }: { className?: string }) => (
   <span className={className} style={{ letterSpacing: "-.01em" }}>
-    <span className="font-bold">Card</span>
+    <span className="font-bold">MTG</span>{" "}
     <span className="font-normal">Ledger</span>
   </span>
 );

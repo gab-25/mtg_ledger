@@ -111,7 +111,7 @@ fn did_not_answer(market: MarketCode) -> String {
 
 fn not_loaded(market: MarketCode) -> String {
     format!(
-        "The CardLedger agent is not loaded in the {} tab.",
+        "The MTG Ledger agent is not loaded in the {} tab.",
         site(market).name
     )
 }
@@ -570,7 +570,7 @@ mod tests {
         assert_eq!(agent_global(MarketCode::Ct), "__cardledgerCtAgent");
         assert_eq!(
             not_loaded(MarketCode::Ct),
-            "The CardLedger agent is not loaded in the CardTrader tab."
+            "The MTG Ledger agent is not loaded in the CardTrader tab."
         );
     }
 }

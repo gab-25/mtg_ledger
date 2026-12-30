@@ -22,7 +22,7 @@ describe("Layout", () => {
     const nav = await screen.findByRole("navigation", { name: "Main navigation" });
     const links = within(nav).getAllByRole("link").map((a) => a.textContent);
     expect(links.slice(0, 12)).toEqual([
-      "CardLedger", "Overview", "Inventory48,212 copies", "Catalog", "Listings20,246 live listings", "Reports",
+      "MTG Ledger", "Overview", "Inventory48,212 copies", "Catalog", "Listings20,246 live listings", "Reports",
       "Orders2 orders to pack", "Shipments4 shipment problems", "Repricing rules", "Purchases", "Locations",
       "Sync3 changes to publish",
     ]);
@@ -116,7 +116,7 @@ describe("Layout", () => {
     expect(within(ct).getByLabelText("CardTrader")).toHaveTextContent("CT");
     expect(within(nav).getByText("Cardmarket sync error").parentElement).toHaveAttribute("data-status", "error");
     expect(within(nav).queryByText(/Price guide/)).toBeNull();
-    expect(within(nav).getByText(`CardLedger · v${__UI_VERSION__}`)).toBeInTheDocument();
+    expect(within(nav).getByText(`MTG Ledger · v${__UI_VERSION__}`)).toBeInTheDocument();
     expect(__UI_VERSION__).toMatch(/^\d+\.\d+\.\d+$/);
     expect(within(nav).queryByText(/API/)).toBeNull();
   });
@@ -185,7 +185,7 @@ describe("Layout", () => {
       ["Overview", "/pokemon/overview"], ["Inventory", "/pokemon/inventory"], ["Catalog", "/pokemon/catalog"], ["Listings", "/pokemon/sale"],
       ["Orders", "/pokemon/orders"], ["Shipments", "/pokemon/shipments"], ["Sync", "/pokemon/sync"],
     ]) expect(within(nav).getByRole("link", { name })).toHaveAttribute("href", href);
-    expect(within(nav).getByRole("link", { name: "CardLedger" })).toHaveAttribute("href", "/pokemon/overview");
+    expect(within(nav).getByRole("link", { name: "MTG Ledger" })).toHaveAttribute("href", "/pokemon/overview");
   });
 
   it("the sidebar has the game selector, for every page", async () => {
@@ -213,7 +213,7 @@ describe("Layout", () => {
     renderPage("/mtg/shipments/zzz/nope");
     expect(await screen.findByRole("heading", { name: "Not found" })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Main navigation" })).toBeInTheDocument();
-    await waitFor(() => expect(document.title).toBe("Not found · CardLedger"));
+    await waitFor(() => expect(document.title).toBe("Not found · MTG Ledger"));
   });
 
 

@@ -69,7 +69,7 @@ describe("SyncPage", () => {
     expect(within(first).getByText("Warning")).toHaveClass("sr-only");
     const failed = screen.getByText("CardTrader: sync failed (401)").closest("li")!;
     expect(failed.querySelector("[data-slot=log-dot]")).toHaveAttribute("data-tone", "error");
-    expect(document.title).toBe("Sync · CardLedger");
+    expect(document.title).toBe("Sync · MTG Ledger");
   });
 
   it("markets not connected, no conflicts, no activity", async () => {

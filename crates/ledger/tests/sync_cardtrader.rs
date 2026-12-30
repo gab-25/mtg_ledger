@@ -187,7 +187,7 @@ fn reconcile_never_reports_back_a_blueprint_that_came_in_the_plan() {
     after.push(row("9", |r| {
         r.row.price = Some("5.00".into());
         r.row.ct_blueprint_id = Some(9002);
-        r.tag = format!("cardledger:{}", create.listing_id);
+        r.tag = format!("mtgledger:{}", create.listing_id);
     }));
     assert_eq!(
         reconcile(
@@ -229,7 +229,7 @@ fn reconcile_finds_created_products_by_their_tag_reporting_the_blueprint_cardtra
             r.row.quantity = Some(2);
             r.row.price = Some("12.50".into());
             r.row.ct_blueprint_id = Some(9002);
-            r.tag = format!("cardledger:{}", create.listing_id);
+            r.tag = format!("mtgledger:{}", create.listing_id);
         }),
     ];
     let mut first = done(create.listing_id, "9");
@@ -619,8 +619,8 @@ async fn reads_the_inventory_imports_creates_per_game_edits_and_deletes_verifies
     let now = json!({
         "1": row("1", |r| { r.row.quantity = Some(2); r.row.price = Some("9.00".into()); }),
         "2": null, "3": null,
-        "8": row("8", |r| { r.row.price = Some("48.00".into()); r.tag = format!("cardledger:{}", create.listing_id); }),
-        "9": row("9", |r| { r.row.price = Some("2.00".into()); r.row.ct_blueprint_id = Some(129150); r.tag = format!("cardledger:{}", poke.listing_id); }),
+        "8": row("8", |r| { r.row.price = Some("48.00".into()); r.tag = format!("mtgledger:{}", create.listing_id); }),
+        "9": row("9", |r| { r.row.price = Some("2.00".into()); r.row.ct_blueprint_id = Some(129150); r.tag = format!("mtgledger:{}", poke.listing_id); }),
     });
     let mut agent = FakeAgent::new()
         .queue("whoami", [whoami("ledgershop")])
@@ -681,7 +681,7 @@ async fn reads_the_inventory_imports_creates_per_game_edits_and_deletes_verifies
     assert!(seen[3]["csv"]
         .as_str()
         .unwrap()
-        .contains(&format!("cardledger:{}", create.listing_id)));
+        .contains(&format!("mtgledger:{}", create.listing_id)));
     assert_eq!(seen[4]["gameId"], 5);
     assert!(seen[4]["csv"]
         .as_str()
@@ -827,8 +827,8 @@ async fn reads_only_the_new_products_of_identical_creates_and_matches_them_by_ta
         row("32", |r| r.row.price = Some("5.00".into())),
     ];
     let now = json!({
-        "31": row("31", |r| { r.row.price = Some("8.00".into()); r.tag = format!("cardledger:{}", b.listing_id); }),
-        "32": row("32", |r| { r.row.price = Some("5.00".into()); r.tag = format!("cardledger:{}", a.listing_id); }),
+        "31": row("31", |r| { r.row.price = Some("8.00".into()); r.tag = format!("mtgledger:{}", b.listing_id); }),
+        "32": row("32", |r| { r.row.price = Some("5.00".into()); r.tag = format!("mtgledger:{}", a.listing_id); }),
     });
     let mut agent = quiet_agent()
         .queue("readInventory", [rows(&[]), rows(&after)])
@@ -2130,7 +2130,7 @@ fn the_import_csv_has_a_header_crlf_ends_quoted_values_and_the_listings_tag() {
         csv,
         format!(
             "blueprint_id,mkm_id,expansion_code,collector_number,name,quantity,price,condition,language,foil,user_data_field\r\n\
-             ,576041,mh2,138,\"Jace, \"\"the\"\" Mind Sculptor\",2,12.50,Near Mint,it,true,cardledger:{}\r\n",
+             ,576041,mh2,138,\"Jace, \"\"the\"\" Mind Sculptor\",2,12.50,Near Mint,it,true,mtgledger:{}\r\n",
             c.listing_id
         )
     );

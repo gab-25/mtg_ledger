@@ -64,7 +64,7 @@ fn logged_in_cardtrader(driver: &FakeDriver, listing: i64) {
                     json!([{
                         "market_listing_id": "777", "ct_blueprint_id": 9001, "name": "Ragavan, Nimble Pilferer",
                         "set_code": "MH2", "collector_number": "138", "condition": "NM", "language": "EN",
-                        "foil": false, "quantity": 1, "price": "5.00", "tag": format!("cardledger:{listing}"),
+                        "foil": false, "quantity": 1, "price": "5.00", "tag": format!("mtgledger:{listing}"),
                     }])
                 }
             }

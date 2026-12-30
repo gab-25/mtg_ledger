@@ -47,7 +47,7 @@ describe("CardTrader inventory (real answers)", () => {
 
   it("reads a product's JSON with its tag, and builds the edit panel's body from it", () => {
     const { product } = JSON.parse(fixture("cardtrader/product.json"));
-    expect(toCtStockRow(product)).toMatchObject({ market_listing_id: "474097907", tag: "cardledger:test" });
+    expect(toCtStockRow(product)).toMatchObject({ market_listing_id: "474097907", tag: "mtgledger:test" });
     // the real body of a price change to 98.50 on this product
     expect(editBody(product, { quantity: 1, price: "98.5", condition: "NM", language: "EN", foil: false, comment: "", isProduct: false }, "tok")).toEqual({
       authenticity_token: "tok",
@@ -72,9 +72,9 @@ describe("CardTrader import", () => {
     ]);
     expect(csv.split("\r\n")).toEqual([
       "blueprint_id,mkm_id,expansion_code,collector_number,name,quantity,price,condition,language,foil,user_data_field",
-      ",576041,mh2,138,\"Ragavan, Nimble Pilferer\",2,48.00,Near Mint,jp,true,cardledger:101",
-      "7001,,sv1,025,Pikachu,1,1.50,Slightly Played,kr,false,cardledger:102",
-      ",,mh2,,Modern Horizons 2 Booster Box,3,265.00,,en,,cardledger:103",
+      ",576041,mh2,138,\"Ragavan, Nimble Pilferer\",2,48.00,Near Mint,jp,true,mtgledger:101",
+      "7001,,sv1,025,Pikachu,1,1.50,Slightly Played,kr,false,mtgledger:102",
+      ",,mh2,,Modern Horizons 2 Booster Box,3,265.00,,en,,mtgledger:103",
       "",
     ]);
   });

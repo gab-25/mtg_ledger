@@ -210,7 +210,7 @@ function ImportSteps({ close }: { close: () => void }) {
               <TableHeader>
                 <TableRow>
                   <TableHead scope="col">Column in your file</TableHead>
-                  <TableHead scope="col">CardLedger field</TableHead>
+                  <TableHead scope="col">MTG Ledger field</TableHead>
                   <TableHead scope="col">Sample</TableHead>
                 </TableRow>
               </TableHeader>

@@ -108,7 +108,7 @@ pub const IMPORT_COLUMNS: [&str; 11] = [
     "user_data_field",
 ];
 pub const IMPORT_DELIMITER: char = ',';
-pub const USER_DATA_PREFIX: &str = "cardledger:";
+pub const USER_DATA_PREFIX: &str = "mtgledger:";
 
 pub fn user_data_tag(listing_id: i64) -> String {
     format!("{USER_DATA_PREFIX}{listing_id}")

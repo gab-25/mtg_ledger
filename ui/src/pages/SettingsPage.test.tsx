@@ -59,7 +59,7 @@ describe("SettingsPage", () => {
     expect(within(markets).getByRole("group", { name: "CardTrader connection" })).toBeInTheDocument();
     expect(within(markets).queryByText("Coming soon")).not.toBeInTheDocument();
     expect(within(markets).queryByRole("button", { name: /Connect market/ })).not.toBeInTheDocument();
-    expect(document.title).toBe("Settings · CardLedger");
+    expect(document.title).toBe("Settings · MTG Ledger");
   });
 
   it("chooses the theme: saved in this browser and applied at once", async () => {

@@ -31,7 +31,7 @@ describe("RepricingHistoryPage", () => {
     });
     renderPage("/mtg/repricing/history");
     expect(await screen.findByRole("heading", { level: 1, name: "Repricing history" })).toBeInTheDocument();
-    expect(document.title).toBe("Repricing history · CardLedger");
+    expect(document.title).toBe("Repricing history · MTG Ledger");
     expect(screen.getByRole("link", { name: "← Repricing rules" })).toHaveAttribute("href", "/mtg/repricing");
     const rows = within(screen.getByRole("region", { name: "Runs" })).getAllByRole("row");
     expect(rows[0]).toHaveTextContent("WhenTriggerChangesRaisedLoweredValue deltaBlocked");

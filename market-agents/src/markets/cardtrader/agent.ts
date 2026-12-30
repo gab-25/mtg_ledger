@@ -215,7 +215,7 @@ export class CardTraderAgent {
     if (!file?.name) throw new Error(`No file field in the import form on ${start.url}.`);
     const data = new FormData();
     for (const el of upload.querySelectorAll<HTMLInputElement>("input[type='hidden']")) if (el.name) data.append(el.name, el.value);
-    data.append(file.name, new Blob([csv], { type: "text/csv" }), "cardledger.csv");
+    data.append(file.name, new Blob([csv], { type: "text/csv" }), "mtgledger.csv");
     const draft = await this.page(formAction(upload, start.url), { method: "POST", body: data });
     const map = this.form(draft.doc, SEL.importMapForm, "Import columns", draft.url);
     const importId = /\/product_imports\/(\d+)/.exec(map.getAttribute("action") ?? "")?.[1];

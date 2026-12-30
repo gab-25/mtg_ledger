@@ -54,7 +54,7 @@ describe("ShipmentsPage", () => {
   it("shows the figures, the tabs and the table", async () => {
     renderPage("/mtg/shipments");
     expect(await screen.findByRole("heading", { level: 1, name: "Shipments" })).toBeInTheDocument();
-    expect(document.title).toBe("Shipments · CardLedger");
+    expect(document.title).toBe("Shipments · MTG Ledger");
     expect(api.getShipments).toHaveBeenCalledWith(new URLSearchParams("tab=in_transit"));
     const kpis = screen.getByRole("region", { name: "Shipment figures" });
     expect(kpis).toHaveTextContent("In transit214176 Cardmarket · 38 CardTrader");
