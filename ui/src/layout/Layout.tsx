@@ -155,7 +155,7 @@ function Sidebar({ me, game, nav }: NavProps) {
             </span>
           </PlainLink>
           {markets.map((m) => <MarketRow key={m.code} market={m} />)}
-          {/* The UI's version (package.json, released on its own). */}
+          {/* The app's version (the Cargo workspace's, shared by every part). */}
           <span className="pt-1.5 text-[11px] text-side-muted max-[1099px]:hidden">CardLedger · v{__UI_VERSION__}</span>
         </div>
       </TooltipProvider>

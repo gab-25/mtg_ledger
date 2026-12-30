@@ -1,2 +1,2 @@
-/** The UI's version, `version` of package.json (vite.config.ts `define`). */
+/** The app's version, `[workspace.package] version` of the root Cargo.toml (vite.config.ts `define`). */
 declare const __UI_VERSION__: string;
