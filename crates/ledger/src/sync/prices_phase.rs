@@ -7,8 +7,6 @@
 //! listing for the seller. Some failures stop the phase instead: Cloudflare's check, "not logged in", or the first 3
 //! group reads all failing (something systematic); `read_prices` then hands back the rows and issues already found
 //! with the stop error, and the sync records them before stopping.
-//!
-//! Port of `prices.ts`.
 
 use std::collections::HashMap;
 use std::hash::Hash;

@@ -1,5 +1,4 @@
-//! Turning a CardLedger plan into Cardmarket work, and checking the outcome: pure functions, no page access. Port of
-//! `cardmarket/plan.ts`.
+//! Turning a sync plan into Cardmarket work, and checking the outcome: pure functions, no page access.
 //!
 //! Every change is done with its own page action, then verified against the stock read again from "My Offers": a
 //! create is done when a NEW article (absent before) of the same product, condition, language and foil appears; an

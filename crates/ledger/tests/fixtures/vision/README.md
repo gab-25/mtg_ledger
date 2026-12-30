@@ -1,10 +1,10 @@
 # Fixture golden della visione
 
-Prodotte una volta dal riferimento Python `reference/cardledger_vision` (v0.4.0) con `generate.py`. Sono la verità di
+Prodotte una volta dal riferimento Python `cardledger_vision` (v0.4.0), che non esiste più. Sono la verità di
 confronto dei test del modulo `vision` in Rust (pHash, indice, rilevamento, `recognize`).
 
-Versioni usate: Python 3.15.2, OpenCV (opencv-python-headless) 5.1.0, numpy 2.5.5 (pinnate da
-`reference/cardledger_vision/uv.lock`; sono anche scritte in `expected.json`, chiave `versions`).
+Versioni usate: Python 3.15.2, OpenCV (opencv-python-headless) 5.1.0, numpy 2.5.5 (pinnate dal suo
+`uv.lock`; sono anche scritte in `expected.json`, chiave `versions`).
 
 ## File
 
@@ -49,12 +49,5 @@ Versioni usate: Python 3.15.2, OpenCV (opencv-python-headless) 5.1.0, numpy 2.5.
 
 ## Rigenerare
 
-Da `reference/cardledger_vision` (uv scarica Python e le ruote; le cartelle di cache restano in `.superpowers/`,
-ignorata da git):
-
-    cd reference/cardledger_vision
-    UV_CACHE_DIR=../../.superpowers/uv-cache UV_PYTHON_INSTALL_DIR=../../.superpowers/uv-python \
-      uv run python ../../crates/ledger/tests/fixtures/vision/generate.py
-
-Tutto e' con seed fissi: due esecuzioni producono file identici, tranne `built_at` negli header di `index.bin` e
-`index_open.bin`. Rigenerare solo se cambia il riferimento; i test Rust non devono richiederlo.
+Non si può: il riferimento Python non esiste più, le fixture sono congelate. Un cambiamento voluto del comportamento di
+`vision` aggiorna a mano i valori attesi in `expected.json`.

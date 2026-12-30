@@ -1,6 +1,6 @@
-//! Turning a CardLedger plan into CardTrader work, and checking the outcome: pure functions, no page access. Port of
-//! `cardtrader/plan.ts`; see there for why a created product is recognised the way it is (tag, then a new product of
-//! the same card, then an existing one the import grew).
+//! Turning a sync plan into CardTrader work, and checking the outcome: pure functions, no page access. A
+//! created product is recognised by its tag, then as a new product of the same card, then as an existing one the
+//! import grew.
 
 use std::collections::{HashMap, HashSet};
 

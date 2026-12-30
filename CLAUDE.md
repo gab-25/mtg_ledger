@@ -76,7 +76,5 @@ origin.
 
 ## Porting from CardLedger
 
-Much code is a port, and doc comments name the original ("Port of `TabApi` (`markets/session.ts`)"). The original
-sources live in `reference/` (git-ignored): `cardledger_core` (Django API), `cardledger_ui`, `cardledger_extension`,
-`cardledger_vision`, `cardledger_database`. When behaviour is unclear, check the original there; ported tests keep the
-original test names in their header comment.
+Much code is a port of CardLedger, whose sources no longer exist: the code and its tests are now the only reference
+(ported tests keep the original test names in their header comment).

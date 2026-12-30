@@ -1,6 +1,6 @@
 //! The parts of CardTrader's formats the adapter uses: games, the blueprints and inventory rows the agent answers
-//! with, and the "Sell via spreadsheet" import CSV. Port of the matching parts of `cardtrader/format.ts` (the page
-//! parsers stay in the TypeScript agent).
+//! with, and the "Sell via spreadsheet" import CSV (the page parsers stay in the
+//! TypeScript agent).
 
 use std::ops::Deref;
 

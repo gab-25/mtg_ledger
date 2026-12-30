@@ -1,4 +1,4 @@
-//! Pure: which CardTrader blueprints are a plan item's printing. Port of `cardtrader/lookup.ts`.
+//! Pure: which CardTrader blueprints are a plan item's printing.
 
 use super::format::CtBlueprint;
 use crate::sync::matching::{

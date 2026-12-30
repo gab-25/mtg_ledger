@@ -3,8 +3,6 @@
 //! and removals one by one (direct edit, +/- quantity), list the creates with bulk listing posts of at most 100
 //! articles, read the stock again and verify every change against it (`plan`), then read the Paid and Sent sales and
 //! each of their orders. All requests are sequential and paced by the agent.
-//!
-//! Port of `markets/cardmarket/adapter.ts`.
 
 use std::collections::{HashMap, HashSet};
 

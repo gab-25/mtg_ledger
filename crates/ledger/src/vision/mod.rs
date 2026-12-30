@@ -1,4 +1,4 @@
-//! Card recognition, a pure Rust port of `cardledger_vision`.
+//! Card recognition in pure Rust.
 
 pub mod build;
 pub mod cv;

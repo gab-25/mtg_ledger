@@ -1,7 +1,7 @@
 //! Matching helpers shared by both markets' lookups, the offers a price is read from and the lookup counts.
 //!
-//! Port of `markets/match.ts`, `markets/offers.ts` and `lookups.ts` of the extension. The folding is the extension's
-//! (NFKD without marks, apostrophes unified, lower case), not `text::fold`'s: names must compare as they did there.
+//! The folding is the market agents' (NFKD without marks, apostrophes unified, lower case), not `text::fold`'s: names
+//! must compare as the agents compare them.
 
 use std::collections::HashMap;
 
