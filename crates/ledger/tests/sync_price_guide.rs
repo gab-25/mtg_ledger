@@ -174,3 +174,23 @@ async fn http_error_or_bad_json_is_an_error() {
         assert!(!cache.exists());
     }
 }
+
+// --- final review fixes ----------------------------------------------------------------------------------------------
+
+#[test]
+fn a_trend_that_rounds_to_zero_cents_is_no_trend() {
+    let g =
+        PriceGuide::parse(br#"{"priceGuides":[{"idProduct":1,"trend":0.004,"trend-foil":0.005}]}"#)
+            .unwrap();
+    assert_eq!(g.trend(1, false, false), GuideTrend::NoTrend);
+    assert_eq!(g.trend(1, true, false), price("0.01"));
+}
+
+#[test]
+fn an_entry_without_a_product_id_is_skipped_not_fatal() {
+    let g = PriceGuide::parse(
+        br#"{"priceGuides":[{"idProduct":null,"trend":1},{"trend":2},{"idProduct":3,"trend":3}]}"#,
+    )
+    .unwrap();
+    assert_eq!(g.trend(3, false, false), price("3.00"));
+}

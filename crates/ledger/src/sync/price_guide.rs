@@ -36,8 +36,9 @@ struct File {
 
 #[derive(Deserialize)]
 struct Entry {
-    #[serde(rename = "idProduct")]
-    id_product: i64,
+    /// An entry without one is skipped: one odd row must not cost every price.
+    #[serde(rename = "idProduct", default)]
+    id_product: Option<i64>,
     #[serde(default)]
     trend: Option<f64>,
     #[serde(rename = "trend-foil", default)]
@@ -60,7 +61,7 @@ impl PriceGuide {
             trends: file
                 .price_guides
                 .into_iter()
-                .map(|e| (e.id_product, (e.trend, e.trend_foil)))
+                .filter_map(|e| Some((e.id_product?, (e.trend, e.trend_foil))))
                 .collect(),
         })
     }
@@ -71,15 +72,18 @@ impl PriceGuide {
     }
 
     /// The trend of a listing of `product_id`: `trend-foil` for a foil card, `trend` otherwise (a sealed product has
-    /// no foil trend). Zero or less is no trend: a market price of 0 would send the repricer to its minimum.
+    /// no foil trend). Less than a cent once rounded is no trend: a market price of 0 would send the repricer to its
+    /// minimum.
     pub fn trend(&self, product_id: i64, foil: bool, sealed: bool) -> GuideTrend {
         let Some((trend, trend_foil)) = self.trends.get(&product_id) else {
             return GuideTrend::Missing;
         };
         let value = if foil && !sealed { trend_foil } else { trend };
-        match value {
-            Some(v) if *v > 0.0 => GuideTrend::Price(format!("{v:.2}")),
-            _ => GuideTrend::NoTrend,
+        let cents = value.map(|v| (v * 100.0).round()).unwrap_or(0.0);
+        if cents >= 1.0 {
+            GuideTrend::Price(format!("{:.2}", cents / 100.0))
+        } else {
+            GuideTrend::NoTrend
         }
     }
 }
