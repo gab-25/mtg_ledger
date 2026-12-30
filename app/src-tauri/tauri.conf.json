@@ -1,7 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "MTG Ledger",
-  "version": "0.1.0",
   "identifier": "it.gab25.mtgledger",
   "build": {
     "frontendDist": "../../ui/dist",

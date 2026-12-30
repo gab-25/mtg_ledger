@@ -1,6 +1,5 @@
 {
   "name": "mtg-ledger-market-agents",
-  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "Page agents for cardmarket.com and cardtrader.com, injected by the app into the market windows.",
