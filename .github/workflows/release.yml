@@ -20,13 +20,11 @@ jobs:
     name: Checks
     uses: ./.github/workflows/ci.yml
 
+  # Builds while the checks run: only the publish job waits for both.
   appimage:
     name: AppImage
-    needs: checks
     # The oldest supported Ubuntu: an AppImage runs only on systems with a glibc at least as new as the build's.
     runs-on: ubuntu-22.04
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v6
 
@@ -52,28 +50,36 @@ jobs:
             ui/package-lock.json
             market-agents/package-lock.json
 
-      - name: Install the Tauri CLI
-        run: cargo install tauri-cli --version "^2" --locked
-
       # beforeBuildCommand installs and builds market-agents and builds the UI, but does not install the UI's packages.
       - name: Install UI packages
         run: npm --prefix ui ci
 
       - name: Build the AppImage
         working-directory: app/src-tauri
-        run: cargo tauri build --bundles appimage
+        # The npm package ships the prebuilt CLI: no `cargo install tauri-cli` to compile.
+        run: npx --yes @tauri-apps/cli@^2 build --bundles appimage
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: mtg-ledger-appimage
           path: target/release/bundle/appimage/*.AppImage
           if-no-files-found: error
 
-      # Only a tag push publishes: a manual run just leaves the artifact above.
-      - name: Publish the GitHub release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+  # Only a tag push publishes, and only once the checks pass: a manual run just leaves the artifact.
+  publish:
+    name: Publish
+    needs: [checks, appimage]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
         with:
-          files: target/release/bundle/appimage/*.AppImage
+          name: mtg-ledger-appimage
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: "*.AppImage"
           generate_release_notes: true
           fail_on_unmatched_files: true
