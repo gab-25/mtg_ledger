@@ -13,7 +13,6 @@ import { render } from "@testing-library/react";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import * as account from "../api/account";
 import type { Me } from "../api/account";
-import { GAMES } from "./fixtures";
 import { NotificationsProvider } from "../notifications";
 import { makeQueryClient } from "../queryClient";
 import { createAppRouter, routerOptions, setUpRouter } from "../router";
@@ -35,19 +34,6 @@ export function me(counts: Partial<Me["counts"]> = {}, user: Partial<Me["user"]>
 
 export function mockMe(value: Me = me()) {
   vi.mocked(account.getMe).mockResolvedValue(value);
-}
-
-/**
- * GET /api/games/ answers GAMES (the game route needs it); any other fetch goes on to the real one. Page tests mock
- * their own api modules, so they never reach it.
- */
-export function stubGames() {
-  const real = globalThis.fetch;
-  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
-    String(input).endsWith("/api/games/")
-      ? Promise.resolve(new Response(JSON.stringify(GAMES), { headers: { "Content-Type": "application/json" } }))
-      : real(input, init),
-  );
 }
 
 /** What renders beside the routes, inside the router (`InnerWrap` stays the same component). */
@@ -77,7 +63,6 @@ function renderRouter(router: AnyRouter, beside?: ReactNode) {
  * but outside the root route, so outside NotificationsProvider (no `<Messages />` or `useNotify` there).
  */
 export function renderPage(path: string, extra?: ReactNode) {
-  stubGames();
   return renderRouter(createAppRouter(createMemoryHistory({ initialEntries: [path] })), extra);
 }
 
@@ -103,7 +88,7 @@ export function renderWithRouter(ui: ReactNode, path = "/") {
 }
 
 /**
- * A few pages by TanStack path (`/$game/scan/$uuid`), starting at `path`: their components read the params. They
+ * A few pages by TanStack path (`/scan/$uuid`), starting at `path`: their components read the params. They
  * render after the router's first load (`findBy…`).
  */
 export function renderWithRoutes(routes: Record<string, ReactNode>, path: string) {

@@ -287,7 +287,7 @@ async fn export_of_an_empty_collection_is_the_header() {
         .app
         .clone()
         .oneshot(
-            Request::get("/api/collection/export/?game=mtg")
+            Request::get("/api/collection/export/")
                 .header(header::COOKIE, &h.cookie)
                 .body(Body::empty())
                 .unwrap(),
@@ -492,19 +492,6 @@ async fn a_larger_file_than_the_default_limit_is_accepted() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-}
-
-#[tokio::test]
-async fn import_stays_in_magic() {
-    let h = harness().await;
-    let (status, _) = upload_to(
-        &h,
-        "/api/collection/import/?game=pokemon",
-        Some(b"name,set,number\nRagavan,MH2,138\n"),
-    )
-    .await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-    assert!(owned(&h).is_empty());
 }
 
 #[tokio::test]

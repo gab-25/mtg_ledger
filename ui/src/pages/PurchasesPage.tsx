@@ -23,7 +23,6 @@ import { Label } from "@/components/ui/label";
 import { NUM } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import { dateLong, euro, intcomma, pluralize } from "../format";
-import { useShownGame } from "../game";
 import { DIALOG_STATE, useDialogParam } from "../hooks/useDialogParam";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useMe } from "../hooks/useMe";
@@ -70,9 +69,9 @@ export default function PurchasesPage() {
 
 const SUBTITLE = "Collections, buylist buys and restocks: what you paid, and how far along they are.";
 
-const route = getRouteApi("/_app/$game/purchases");
+const route = getRouteApi("/_app/purchases");
 /** Where the page's links start from: `to="."` is the Purchases with another query. */
-const FROM = "/$game/purchases";
+const FROM = "/purchases";
 
 function DesktopPurchases() {
   const search = route.useSearch();
@@ -226,7 +225,6 @@ function LotAside({ id, onDeleted }: { id: number; onDeleted: () => void }) {
 }
 
 function LotDetailView({ lot, onDeleted }: { lot: LotDetail; onDeleted: () => void }) {
-  const game = useShownGame();
   const save = useAction((changes: Parameters<typeof updatePurchase>[1]) => updatePurchase(lot.id, changes));
   const remove = useAction(() => deletePurchase(lot.id));
   const [listing, setListing] = useState(false);
@@ -269,7 +267,7 @@ function LotDetailView({ lot, onDeleted }: { lot: LotDetail; onDeleted: () => vo
       <div className="flex flex-col gap-2 p-4">
         <div className="flex gap-2">
           <Button asChild className="min-h-10 flex-1 text-[13px]">
-            <PlainLink to="/$game/inventory" params={{ game }} search={{ lot: lot.code }}>Open lot</PlainLink>
+            <PlainLink to="/inventory" search={{ lot: lot.code }}>Open lot</PlainLink>
           </Button>
           <Button variant="primary" className="min-h-10 flex-1 text-[13px]" disabled={lot.unlisted === 0 || busy}
             aria-expanded={listing} onClick={() => setListing((o) => !o)}>

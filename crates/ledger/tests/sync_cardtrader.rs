@@ -63,12 +63,11 @@ fn ids(set: HashSet<i64>) -> Vec<i64> {
 // ---- splitPlan --------------------------------------------------------------------------------------------------
 
 #[test]
-fn split_plan_groups_creates_by_game_refuses_variants_and_skips_never_published_deletes() {
+fn split_plan_keeps_creates_refuses_variants_and_skips_never_published_deletes() {
     let by_cm = change(|_| {});
     let by_set = change(|c| {
         c.item.cm_product_id = None;
-        c.item.game = "pokemon".into();
-        c.item.set_code = "SV1".into();
+        c.item.set_code = "DMU".into();
     });
     let no_set = change(|c| {
         c.item.cm_product_id = None;
@@ -78,11 +77,6 @@ fn split_plan_groups_creates_by_game_refuses_variants_and_skips_never_published_
     let variant_known = change(|c| {
         c.item.variant = "etched".into();
         c.item.ct_blueprint_id = Some(6);
-    });
-    let unknown_game = change(|c| {
-        c.item.cm_product_id = None;
-        c.item.ct_blueprint_id = Some(5);
-        c.item.game = "nope".into();
     });
     let by_blueprint = change(|c| {
         c.item.cm_product_id = None;
@@ -105,30 +99,20 @@ fn split_plan_groups_creates_by_game_refuses_variants_and_skips_never_published_
         no_set.clone(),
         variant.clone(),
         variant_known.clone(),
-        unknown_game.clone(),
         by_blueprint.clone(),
         update.clone(),
         never_published.clone(),
         remove.clone(),
     ]);
-    let creates: Vec<(i64, Vec<i64>)> = out
-        .creates
-        .iter()
-        .map(|(g, cs)| (*g, cs.iter().map(|c| c.listing_id).collect()))
-        .collect();
+    let creates: Vec<i64> = out.creates.iter().map(|c| c.listing_id).collect();
     assert_eq!(
         creates,
         vec![
-            (
-                1,
-                vec![
-                    by_cm.listing_id,
-                    no_set.listing_id,
-                    variant_known.listing_id,
-                    by_blueprint.listing_id
-                ]
-            ),
-            (5, vec![by_set.listing_id]),
+            by_cm.listing_id,
+            by_set.listing_id,
+            no_set.listing_id,
+            variant_known.listing_id,
+            by_blueprint.listing_id
         ]
     );
     assert_eq!(out.updates, vec![update]);
@@ -143,7 +127,6 @@ fn split_plan_groups_creates_by_game_refuses_variants_and_skips_never_published_
         out.failed,
         vec![
             failed(variant.listing_id, &no_certain_ct("variant")),
-            failed(unknown_game.listing_id, GAME_UNKNOWN),
             ChangeResult {
                 listing_id: never_published.listing_id,
                 ok: true,
@@ -255,7 +238,6 @@ fn reconcile_falls_back_to_a_new_product_of_the_same_card_when_the_export_has_no
         c.quantity = 1;
         c.price = "1.5".into();
         c.item.cm_product_id = None;
-        c.item.game = "pokemon".into();
         c.item.set_code = "SV1".into();
         c.item.collector_number = "025".into();
         c.item.name = "Pikachu".into();
@@ -518,7 +500,7 @@ fn reads_the_new_products_a_single_create_could_be_when_several_fit_it() {
 fn plan(changes: Vec<PlanChange>) -> Plan {
     Plan {
         market: MarketCode::Ct,
-        games: None,
+        has_listings: false,
         changes,
         unpriced: None,
         fees_wanted: None,
@@ -560,7 +542,7 @@ fn cmds_of(agent: &FakeAgent) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn reads_the_inventory_imports_creates_per_game_edits_and_deletes_verifies_then_reads_paid_and_sent_orders(
+async fn reads_the_inventory_imports_creates_edits_and_deletes_verifies_then_reads_paid_and_sent_orders(
 ) {
     let edit1 = CtEditBase {
         blueprint_id: 9001,
@@ -591,7 +573,6 @@ async fn reads_the_inventory_imports_creates_per_game_edits_and_deletes_verifies
         c.quantity = 1;
         c.price = "2".into();
         c.item.cm_product_id = None;
-        c.item.game = "pokemon".into();
         c.item.name = "Pikachu".into();
         c.item.set_code = "ssh".into();
         c.item.collector_number = "65".into();
@@ -626,7 +607,7 @@ async fn reads_the_inventory_imports_creates_per_game_edits_and_deletes_verifies
         .queue("whoami", [whoami("ledgershop")])
         .queue("readInventory", [rows(&before), rows(&after)])
         .queue("findBlueprints", [ok(blueprints_answer())])
-        .queue("importProducts", [import_ok(), import_ok()])
+        .queue("importProducts", [import_ok()])
         .queue("updateProduct", [ok(Value::Null)])
         .queue("deleteProduct", [ok(Value::Null), ok(Value::Null)])
         .queue("readProducts", [ok(now)])
@@ -659,7 +640,6 @@ async fn reads_the_inventory_imports_creates_per_game_edits_and_deletes_verifies
             "readInventory",
             "findBlueprints",
             "importProducts",
-            "importProducts",
             "updateProduct",
             "deleteProduct",
             "deleteProduct",
@@ -675,42 +655,29 @@ async fn reads_the_inventory_imports_creates_per_game_edits_and_deletes_verifies
     let seen = &agent.seen;
     assert_eq!(
         seen[2],
-        json!({"cmd": "findBlueprints", "gameId": 5, "game": "pokemon", "names": ["pikachu"]})
+        json!({"cmd": "findBlueprints", "names": ["pikachu"]})
     );
-    assert_eq!(seen[3]["gameId"], 1);
-    assert!(seen[3]["csv"]
-        .as_str()
-        .unwrap()
-        .contains(&format!("mtgledger:{}", create.listing_id)));
-    assert_eq!(seen[4]["gameId"], 5);
-    assert!(seen[4]["csv"]
-        .as_str()
-        .unwrap()
-        .split('\n')
-        .nth(1)
-        .unwrap()
-        .starts_with("129150,"));
-    assert_eq!(seen[5]["productId"], "1");
-    assert_eq!(seen[5]["blueprintId"], 9001);
-    assert_eq!(seen[5]["quantity"], 2);
-    assert_eq!(seen[5]["price"], "9");
-    assert_eq!(seen[5]["comment"], "c");
-    assert_eq!(seen[5]["language"], "EN");
-    assert_eq!(seen[5]["current"], serde_json::to_value(&edit1).unwrap());
+    let csv: Vec<&str> = seen[3]["csv"].as_str().unwrap().split('\n').collect();
+    assert!(csv[1].contains(&format!("mtgledger:{}", create.listing_id)));
+    assert!(csv[2].starts_with("129150,"));
+    assert_eq!(seen[4]["productId"], "1");
+    assert_eq!(seen[4]["blueprintId"], 9001);
+    assert_eq!(seen[4]["quantity"], 2);
+    assert_eq!(seen[4]["price"], "9");
+    assert_eq!(seen[4]["comment"], "c");
+    assert_eq!(seen[4]["language"], "EN");
+    assert_eq!(seen[4]["current"], serde_json::to_value(&edit1).unwrap());
     assert_eq!(
-        seen[6..8],
+        seen[5..7],
         [
             json!({"cmd": "deleteProduct", "productId": "2", "blueprintId": 9001}),
             json!({"cmd": "deleteProduct", "productId": "3", "blueprintId": 9100}),
         ]
     );
-    assert_eq!(seen[1], json!({"cmd": "readInventory", "gameIds": [1, 5]}));
+    assert_eq!(seen[1], json!({"cmd": "readInventory"}));
+    assert_eq!(seen[7], json!({"cmd": "readInventory", "settle": true}));
     assert_eq!(
         seen[8],
-        json!({"cmd": "readInventory", "gameIds": [1, 5], "settle": true})
-    );
-    assert_eq!(
-        seen[9],
         json!({"cmd": "readProducts", "productIds": ["1", "2", "3"]})
     );
     assert_eq!(out.handle.as_deref(), Some("ledgershop"));
@@ -880,9 +847,9 @@ async fn reads_the_inventory_again_while_it_lags_behind_the_import() {
     assert_eq!(
         reads,
         [
-            json!({"cmd": "readInventory", "gameIds": [1]}),
-            json!({"cmd": "readInventory", "gameIds": [1], "settle": true}),
-            json!({"cmd": "readInventory", "gameIds": [1], "settle": true}),
+            json!({"cmd": "readInventory"}),
+            json!({"cmd": "readInventory", "settle": true}),
+            json!({"cmd": "readInventory", "settle": true}),
         ]
     );
     assert!(!cmds_of(&agent).contains(&"readProducts".to_owned()));
@@ -922,56 +889,37 @@ async fn gives_up_after_a_bounded_number_of_rereads_and_fails_what_never_showed_
 }
 
 #[tokio::test]
-async fn reads_the_inventory_of_every_game_the_user_has_listings_of_also_with_nothing_to_push_in_it(
-) {
-    // A Lorcana create must not hide the Magic listings: each game's stock is read and reported.
-    let lorcana = change(|c| {
-        c.price = "1".into();
-        c.item.ct_blueprint_id = Some(7001);
-        c.item.game = "lorcana".into();
-    });
+async fn reads_the_inventory_when_the_user_has_listings_also_with_nothing_to_push() {
     let magic = plain("1");
-    let second = row("2", |r| {
-        r.row.ct_blueprint_id = Some(7001);
-        r.row.price = Some("1.00".into());
-    });
-    let mut agent = quiet_agent().queue(
-        "readInventory",
-        [rows(std::slice::from_ref(&magic)), rows(&[magic, second])],
-    );
-    let mut p = plan(vec![lorcana]);
-    p.games = Some(vec!["lorcana".into(), "mtg".into(), "unknown".into()]);
+    let mut agent = quiet_agent().queue("readInventory", [rows(std::slice::from_ref(&magic))]);
+    let mut p = plan(vec![]);
+    p.has_listings = true;
     let (result, out) = run_with(&mut agent, &p).await;
     result.unwrap();
-    let games: Vec<Value> = agent
+    let reads: Vec<&Value> = agent
         .seen
         .iter()
         .filter(|r| r["cmd"] == "readInventory")
-        .map(|r| r["gameIds"].clone())
         .collect();
-    assert_eq!(games, [json!([1, 18]), json!([1, 18])]);
+    assert_eq!(reads, [&json!({"cmd": "readInventory"})]);
     let stock: Vec<String> = out
         .stock
         .unwrap()
         .into_iter()
         .map(|r| r.market_listing_id)
         .collect();
-    assert_eq!(stock, ["1", "2"]);
+    assert_eq!(stock, ["1"]);
 }
 
 #[tokio::test]
-async fn only_reads_the_inventory_once_with_nothing_to_push_and_keeps_an_actions_error_on_its_failure(
-) {
+async fn reads_no_inventory_without_listings_nor_changes_and_keeps_an_actions_error_on_its_failure()
+{
     let mut quiet = FakeAgent::new()
         .queue("whoami", [whoami("S")])
-        .queue("readInventory", [rows(&[])])
         .func("listOrders", no_orders());
     let (result, _) = run_with(&mut quiet, &plan(vec![])).await;
     result.unwrap();
-    assert_eq!(
-        cmds_of(&quiet),
-        ["whoami", "readInventory", "listOrders", "listOrders"]
-    );
+    assert_eq!(cmds_of(&quiet), ["whoami", "listOrders", "listOrders"]);
 
     let c = change(|c| c.item.ct_blueprint_id = Some(9001));
     let mut broken = FakeAgent::new()
@@ -997,7 +945,6 @@ async fn lists_nothing_on_a_doubtful_blueprint_and_fails_the_creates_when_the_bl
 ) {
     let boxed = change(|c| {
         c.item.cm_product_id = None;
-        c.item.game = "pokemon".into();
         c.item.kind = "sealed".into();
         c.item.name = "Evolving Skies Booster Box".into();
         c.item.set_code = "evs".into();
@@ -1024,7 +971,6 @@ async fn lists_nothing_on_a_doubtful_blueprint_and_fails_the_creates_when_the_bl
 
     let pika = change(|c| {
         c.item.cm_product_id = None;
-        c.item.game = "pokemon".into();
         c.item.name = "Pikachu".into();
         c.item.set_code = "ssh".into();
         c.item.collector_number = "65".into();
@@ -1051,7 +997,6 @@ async fn lists_nothing_on_a_doubtful_blueprint_and_fails_the_creates_when_the_bl
 async fn variants_fail_before_any_lookup() {
     let v = change(|c| {
         c.item.cm_product_id = None;
-        c.item.game = "pokemon".into();
         c.item.name = "Pikachu".into();
         c.item.variant = "reverse".into();
     });
@@ -1114,16 +1059,15 @@ async fn marks_shipped_on_the_order_page() {
 
 // ---- resolveCtBlueprints ----------------------------------------------------------------------------------------
 
-fn pokemon(f: impl FnOnce(&mut PlanItem)) -> PlanItem {
+fn no_ids(f: impl FnOnce(&mut PlanItem)) -> PlanItem {
     item(|i| {
         i.cm_product_id = None;
-        i.game = "pokemon".into();
         f(i);
     })
 }
 
 fn pikachu_ssh() -> PlanItem {
-    pokemon(|i| {
+    no_ids(|i| {
         i.name = "Pikachu".into();
         i.set_code = "ssh".into();
         i.collector_number = "65".into();
@@ -1131,7 +1075,7 @@ fn pikachu_ssh() -> PlanItem {
 }
 
 fn booster_box() -> PlanItem {
-    pokemon(|i| {
+    no_ids(|i| {
         i.kind = "sealed".into();
         i.name = "Evolving Skies Booster Box".into();
         i.set_code = "evs".into();
@@ -1141,7 +1085,7 @@ fn booster_box() -> PlanItem {
 }
 
 #[tokio::test]
-async fn finds_the_blueprints_of_a_batch_with_one_download_for_the_game_a_known_one_is_kept() {
+async fn finds_the_blueprints_of_a_batch_with_one_download_a_known_one_is_kept() {
     let pika = pikachu_ssh();
     let again = {
         let mut i = pikachu_ssh();
@@ -1149,21 +1093,18 @@ async fn finds_the_blueprints_of_a_batch_with_one_download_for_the_game_a_known_
         i.foil = true;
         i
     };
-    let known = pokemon(|i| i.ct_blueprint_id = Some(9001));
+    let known = no_ids(|i| i.ct_blueprint_id = Some(9001));
     let boxed = booster_box();
     let mut agent = FakeAgent::new().queue("findBlueprints", [ok(blueprints_answer())]);
     let found = resolve_blueprints(
         &mut agent,
-        5,
         &[pika.clone(), again.clone(), known.clone(), boxed.clone()],
     )
     .await
     .unwrap();
     assert_eq!(
         agent.seen,
-        [
-            json!({"cmd": "findBlueprints", "gameId": 5, "game": "pokemon", "names": ["pikachu", "evolving skies booster box"]})
-        ]
+        [json!({"cmd": "findBlueprints", "names": ["pikachu", "evolving skies booster box"]})]
     );
     let hit = |id: i64, learned: bool| CtBlueprintLookup::Found {
         blueprint_id: id,
@@ -1182,7 +1123,7 @@ async fn finds_the_blueprints_of_a_batch_with_one_download_for_the_game_a_known_
 async fn downloads_nothing_when_every_item_has_its_blueprint_and_reports_unavailable_blueprints() {
     let known = item(|i| i.ct_blueprint_id = Some(9001));
     let mut quiet = FakeAgent::new();
-    let found = resolve_blueprints(&mut quiet, 1, std::slice::from_ref(&known))
+    let found = resolve_blueprints(&mut quiet, std::slice::from_ref(&known))
         .await
         .unwrap();
     assert_eq!(
@@ -1196,7 +1137,7 @@ async fn downloads_nothing_when_every_item_has_its_blueprint_and_reports_unavail
 
     let pika = pikachu_ssh();
     let mut down = FakeAgent::new().queue("findBlueprints", [fail("CardTrader answered 503")]);
-    let found = resolve_blueprints(&mut down, 5, std::slice::from_ref(&pika))
+    let found = resolve_blueprints(&mut down, std::slice::from_ref(&pika))
         .await
         .unwrap();
     assert_eq!(
@@ -1284,7 +1225,6 @@ fn the_names_a_row_can_match_for_one_set_lookup_per_row() {
 
 fn pick(f: impl FnOnce(&mut PlanItem)) -> Certain<CtBlueprint> {
     let mut i = item(|i| {
-        i.game = "pokemon".into();
         i.name = "Pikachu".into();
     });
     f(&mut i);
@@ -1326,7 +1266,6 @@ fn plain_rows_carry_only_their_own_number() {
     let rows = blueprints();
     let by = |id: i64| rows.iter().find(|r| r.rid == id).unwrap().clone();
     let pika = item(|i| {
-        i.game = "pokemon".into();
         i.name = "Pikachu".into();
     });
     assert!(is_plain_ct_row(&by(129150), &pika)); // Pikachu - 65/202, cn 065/202
@@ -1342,25 +1281,6 @@ fn plain_rows_carry_only_their_own_number() {
         cn: Some("065/202".into()),
     };
     assert!(!is_plain_ct_row(&other, &pika)); // not its own number
-}
-
-#[test]
-fn yugioh_a_segment_equal_to_the_items_rarity_is_plain() {
-    let dm = item(|i| {
-        i.game = "yugioh".into();
-        i.name = "Dark Magician".into();
-        i.rarity = "Ultra Rare".into();
-    });
-    let bp = |rid, n: &str| CtBlueprint {
-        rid,
-        n: n.into(),
-        c: 1,
-        xx: None,
-        x: None,
-        cn: Some("LOB-EN005".into()),
-    };
-    assert!(is_plain_ct_row(&bp(1, "Dark Magician - Ultra Rare"), &dm));
-    assert!(!is_plain_ct_row(&bp(2, "Dark Magician - Secret Rare"), &dm));
 }
 
 #[test]
@@ -1393,9 +1313,10 @@ fn by_expansion_code_by_expansion_name_by_number() {
 
 #[test]
 fn stamped_variants_never_match_a_plain_item_nor_send_it_to_another_set() {
+    // by the set's name only: rule (c), any row of the name with the number, takes the expansion of the set code
     assert_eq!(
         rid(&pick(|i| {
-            i.set_code = "30c".into();
+            i.set_code = "x".into();
             i.set_name = "30th Celebration".into();
             i.collector_number = "58".into();
         })),
@@ -1424,38 +1345,9 @@ fn one_number_in_several_expansions_is_several() {
 }
 
 #[test]
-fn no_rule_d_for_yugioh() {
-    let ygo = vec![CtBlueprint {
-        rid: 9,
-        n: "Dark Magician".into(),
-        c: 1,
-        xx: Some("lob".into()),
-        x: Some("Legend of Blue Eyes".into()),
-        cn: Some("LOB-EN005".into()),
-    }];
-    let dm = |f: &dyn Fn(&mut PlanItem)| {
-        let mut i = item(|i| {
-            i.game = "yugioh".into();
-            i.name = "Dark Magician".into();
-            i.collector_number = "LOB-EN005".into();
-        });
-        f(&mut i);
-        pick_ct_blueprint(&i, &ygo, &[1])
-    };
-    assert_eq!(rid(&dm(&|i| i.set_code = "lob".into())), "9");
-    assert_eq!(
-        rid(&dm(&|i| {
-            i.set_code = "x".into();
-            i.set_name = "y".into();
-        })),
-        "none found"
-    );
-}
-
-#[test]
 fn sealed_name_plus_expansion_18_boosters_ties() {
     let sealed = |name: &str| {
-        let i = pokemon(|i| {
+        let i = no_ids(|i| {
             i.kind = "sealed".into();
             i.name = name.into();
             i.set_code = "evs".into();
@@ -1546,7 +1438,6 @@ fn mtg_rows() -> Vec<CtBlueprint> {
 
 fn card(f: impl FnOnce(&mut PlanItem)) -> Certain<CtBlueprint> {
     let mut i = item(|i| {
-        i.game = "mtg".into();
         i.set_name = "Star Trek".into();
     });
     f(&mut i);
@@ -1596,7 +1487,7 @@ fn magic_an_alternate_name_after_the_cards_in_its_own_set() {
 }
 
 #[test]
-fn magic_never_for_a_variant_nor_outside_magic() {
+fn magic_never_for_a_variant() {
     assert_eq!(
         rid(&card(|i| {
             i.name = "Kirk, Commanding Officer".into();
@@ -1604,17 +1495,6 @@ fn magic_never_for_a_variant_nor_outside_magic() {
             i.collector_number = "355".into();
             i.variant = "etched".into();
         })),
-        "none found"
-    );
-    let lorcana = item(|i| {
-        i.game = "lorcana".into();
-        i.name = "Kirk, Commanding Officer".into();
-        i.set_code = "trk".into();
-        i.set_name = "Star Trek".into();
-        i.collector_number = "355".into();
-    });
-    assert_eq!(
-        rid(&pick_ct_blueprint(&lorcana, &mtg_rows(), &[1])),
         "none found"
     );
 }
@@ -1687,22 +1567,9 @@ fn number_key_is_cores_number_key() {
 }
 
 #[test]
-fn yugioh_numbers_match_full_codes_and_short_numbers() {
-    assert_eq!(ygo_number_keys("LOB-EN001"), ["LOB-EN001", "1"]);
-    assert!(number_matches("yugioh", "LC01-EN005", "LC01-005"));
-    assert!(number_matches("yugioh", "DUPO-EN101", "101"));
-    assert!(number_matches("yugioh", "YGLD-ENC09", "C09"));
-    assert!(number_matches("yugioh", "LED6-EN000", "000"));
-    assert!(!number_matches("yugioh", "YGLD-ENC09", "B02"));
-    assert!(number_matches("mtg", "149", "0149"));
-    assert!(!number_matches("mtg", "162", ""));
-}
-
-#[test]
-fn same_rarity_ignores_case_and_spaces() {
-    assert!(same_rarity("Ultra Rare", "ultrarare"));
-    assert!(!same_rarity("Ultra Rare", "Ultra Parallel Rare"));
-    assert!(!same_rarity("", ""));
+fn numbers_match_by_their_key() {
+    assert!(number_matches("149", "0149"));
+    assert!(!number_matches("162", ""));
 }
 
 #[test]
@@ -1712,16 +1579,6 @@ fn same_words_compares_word_sets_ignoring_order_case_accents_and_punctuation() {
     assert!(same_words("Poké-Ball Rare", "rare poke ball"));
     assert!(!same_words("Ultra Rare", "Ultra Rare Holo"));
     assert!(!same_words("", ""));
-}
-
-#[test]
-fn has_variant_never_for_yugioh() {
-    assert!(has_variant(&item(|i| i.variant = "etched".into())));
-    assert!(!has_variant(&item(|i| i.variant = "  ".into())));
-    assert!(!has_variant(&item(|i| {
-        i.game = "yugioh".into();
-        i.variant = "Ultra Rare".into();
-    })));
 }
 
 #[test]
@@ -1927,17 +1784,13 @@ async fn reads_a_blueprint_once_for_every_condition_language_and_foil_of_it() {
 }
 
 #[tokio::test]
-async fn finds_a_missing_blueprint_and_leaves_out_unknown_games_failed_reads_and_unfound_items() {
+async fn finds_a_missing_blueprint_and_leaves_out_failed_reads_and_unfound_items() {
     let learned = price_item(2001, |p| {
-        p.item = pokemon(|i| {
+        p.item = no_ids(|i| {
             i.name = "Pikachu".into();
             i.set_code = "ssh".into();
             i.collector_number = "65".into();
         })
-    });
-    let unknown_game = price_item(2002, |p| {
-        p.item.ct_blueprint_id = Some(5);
-        p.item.game = "nogame".into();
     });
     let failing = price_item(2003, |p| p.item.ct_blueprint_id = Some(6));
     let unfound = price_item(2004, |p| p.item = booster_box());
@@ -1953,7 +1806,7 @@ async fn finds_a_missing_blueprint_and_leaves_out_unknown_games_failed_reads_and
     let out = read_prices(
         MarketCode::Ct,
         &mut agent,
-        &needed(vec![learned, unknown_game, failing, unfound]),
+        &needed(vec![learned, failing, unfound]),
         Some("CtShop"),
     )
     .await
@@ -1970,10 +1823,6 @@ async fn finds_a_missing_blueprint_and_leaves_out_unknown_games_failed_reads_and
     assert_eq!(
         why,
         [
-            (
-                2002,
-                "game not known on CardTrader (CT_GAMES in cardtrader/format.ts)"
-            ),
             (2003, "offers unreadable (refused)"),
             (
                 2004,
@@ -1981,13 +1830,13 @@ async fn finds_a_missing_blueprint_and_leaves_out_unknown_games_failed_reads_and
             ),
         ]
     );
-    assert!(!out.unresolved[2].candidates.as_ref().unwrap().is_empty());
+    assert!(!out.unresolved[1].candidates.as_ref().unwrap().is_empty());
     assert!(out.unresolved[0].candidates.is_none());
-    // two came with their blueprint, one was looked up now, one could not be
+    // one came with its blueprint, one was looked up now, one could not be
     assert_eq!(
         out.lookups,
         LookupCount {
-            known: 2,
+            known: 1,
             found: 1,
             missing: 1
         }

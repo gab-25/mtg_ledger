@@ -295,8 +295,7 @@ async fn edit_and_delete_item() {
             &data["quantity"],
             &data["printing"],
             &data["number"],
-            &data["kind"],
-            &data["game"]
+            &data["kind"]
         ),
         (
             &json!("Thoughtseize"),
@@ -304,8 +303,7 @@ async fn edit_and_delete_item() {
             &json!(2),
             &json!(THOUGHTSEIZE),
             &json!("107"),
-            &json!("card"),
-            &json!("mtg")
+            &json!("card")
         )
     );
     assert_eq!(data["has_listing"], json!(false));

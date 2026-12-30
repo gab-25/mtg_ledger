@@ -2,7 +2,7 @@
 //! sale by set and what needs attention.
 //!
 //! Orders count as in the reports (`reports::counted_orders`): for the share of their value in the lines linked to
-//! the game, canceled and merged ones left out. Revenue is the orders' total x that share. Periods: `7d`/`30d`
+//! a listing, canceled and merged ones left out. Revenue is the orders' total x that share. Periods: `7d`/`30d`
 //! (rolling, the previous one right before) and `qtd`/`ytd` (from the start of the quarter / year in Rome, the
 //! previous one the same span from the start of the previous quarter / year).
 
@@ -43,10 +43,6 @@ struct Filters {
 
 fn parse_filters(params: &HashMap<String, String>) -> std::result::Result<Filters, ApiError> {
     let get = |k: &str| params.get(k).map_or("", |v| v.trim());
-    let game = get("game");
-    if !game.is_empty() && game != "mtg" {
-        return Err(invalid("game", format!("Unknown game '{game}'.")));
-    }
     let market = get("market");
     if !market.is_empty() && market != "cm" && market != "ct" {
         return Err(invalid("market", "cm, ct or empty.".into()));
@@ -133,7 +129,7 @@ impl Window {
         Ok(Window { orders })
     }
 
-    /// The orders that count: those with a share of the game's lines.
+    /// The orders that count: those with a share of lines linked to a listing.
     fn counted(&self) -> impl Iterator<Item = &Counted> {
         self.orders.iter().filter(|o| !o.share.is_zero())
     }
@@ -296,7 +292,7 @@ fn order_alert(conn: &Connection, market: Option<&str>, today: NaiveDate) -> Res
         "kind": "orders_to_pack",
         "title": format!("{} to pack", plural(rows.len() as i128, "order", None)),
         "sub": parts.join(" · "),
-        "href": "/mtg/orders?tab=to_pack",
+        "href": "/orders?tab=to_pack",
         "tone": if overdue > 0 { "danger" } else { "warn" },
     })))
 }
@@ -329,7 +325,7 @@ fn collection_alerts(conn: &Connection) -> Result<Vec<Value>> {
             "kind": "below_market",
             "title": format!("{} below market", plural(below.len() as i128, "listing", None)),
             "sub": format!("avg −{avg:.1}% · €{} under market", money(dec(euro))),
-            "href": "/mtg/sale?below_market=1", "tone": "warn",
+            "href": "/sale?below_market=1", "tone": "warn",
         }));
     }
 
@@ -357,7 +353,7 @@ fn collection_alerts(conn: &Connection) -> Result<Vec<Value>> {
         }
         alerts.push(json!({
             "kind": "not_listed", "title": format!("{} not listed", plural(copies, "copy", Some("copies"))),
-            "sub": sub, "href": "/mtg/inventory?view=not_listed", "tone": "info",
+            "sub": sub, "href": "/inventory?view=not_listed", "tone": "info",
         }));
     }
 
@@ -374,7 +370,7 @@ fn collection_alerts(conn: &Connection) -> Result<Vec<Value>> {
             "kind": "stale",
             "title": format!("{} unsold for {STALE_DAYS}+ days", plural(stale.len() as i128, "item", None)),
             "sub": plural(copies, "copy", Some("copies")),
-            "href": "/mtg/inventory?view=stale", "tone": "info",
+            "href": "/inventory?view=stale", "tone": "info",
         }));
     }
     Ok(alerts)
@@ -398,9 +394,9 @@ fn location_alert(conn: &Connection) -> Result<Option<Value>> {
         return Ok(None);
     };
     let href = if full.len() == 1 {
-        format!("/mtg/inventory?location={first}")
+        format!("/inventory?location={first}")
     } else {
-        "/mtg/locations".to_owned()
+        "/locations".to_owned()
     };
     Ok(Some(json!({
         "kind": "locations_full",

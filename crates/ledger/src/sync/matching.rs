@@ -38,63 +38,11 @@ pub fn number_key(value: &str) -> String {
     v.chars().skip(keep).collect()
 }
 
-/// Region letters of a Yu-Gi-Oh! code ("LOB-EN001"), dropped when a digit (after an optional letter) follows.
-const REGIONS: [&str; 15] = [
-    "EN", "FR", "DE", "IT", "SP", "PT", "JP", "JA", "KR", "AE", "E", "F", "G", "I", "S",
-];
-
-fn strip_region(tail: &str) -> String {
-    let region_then_digit = |rest: &str| {
-        let mut it = rest.chars();
-        match it.next() {
-            Some(c) if c.is_ascii_digit() => true,
-            Some(c) if c.is_ascii_uppercase() => it.next().is_some_and(|d| d.is_ascii_digit()),
-            _ => false,
-        }
-    };
-    // the regex alternation is ordered (EN before E ... P last): the first alternative that fits wins
-    for region in REGIONS.iter().chain(std::iter::once(&"P")) {
-        if let Some(rest) = tail.strip_prefix(region) {
-            if region_then_digit(rest) {
-                return rest.to_owned();
-            }
-        }
-    }
-    tail.to_owned()
-}
-
-pub fn ygo_number_keys(value: &str) -> Vec<String> {
-    let mut keys = vec![number_key(value)];
-    if let Some(dash) = value.rfind('-') {
-        let tail: String = value[dash + 1..].trim().replace(' ', "").to_uppercase();
-        keys.push(number_key(&strip_region(&tail)));
-    }
-    let mut out: Vec<String> = Vec::new();
-    for k in keys {
-        if !k.is_empty() && !out.contains(&k) {
-            out.push(k);
-        }
-    }
-    out
-}
-
-pub fn number_matches(game: &str, item_number: &str, row_number: &str) -> bool {
-    if game == "yugioh" {
-        let row = ygo_number_keys(row_number);
-        return ygo_number_keys(item_number).iter().any(|k| row.contains(k));
-    }
+/// Same collector number, as `number_key`s; a blank one matches nothing.
+pub fn number_matches(item_number: &str, row_number: &str) -> bool {
     let a = number_key(item_number);
     let b = number_key(row_number);
     !a.is_empty() && !b.is_empty() && a == b
-}
-
-fn squash(value: &str) -> String {
-    value.to_lowercase().split_whitespace().collect()
-}
-
-pub fn same_rarity(a: &str, b: &str) -> bool {
-    let x = squash(a);
-    !x.is_empty() && x == squash(b)
 }
 
 fn words(value: &str) -> Vec<String> {
@@ -115,7 +63,7 @@ pub fn same_words(a: &str, b: &str) -> bool {
 }
 
 pub fn has_variant(item: &PlanItem) -> bool {
-    !item.variant.trim().is_empty() && item.game != "yugioh"
+    !item.variant.trim().is_empty()
 }
 
 /// A lookup that found one row for certain (`rule`: the tier, from 1), or why not (with the closest rows, if any).

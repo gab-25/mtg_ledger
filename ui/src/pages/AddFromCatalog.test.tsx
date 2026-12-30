@@ -44,7 +44,7 @@ const listChoice = (dialog: HTMLElement, market: string) =>
   within(dialog).getByRole("checkbox", { name: `List on ${market}` }).closest("label")!;
 
 async function open(printing: Printing = UGIN, onAdded = vi.fn()) {
-  render(<Providers path="/mtg/catalog"><AddFromCatalog printing={printing} onAdded={onAdded} /></Providers>);
+  render(<Providers path="/catalog"><AddFromCatalog printing={printing} onAdded={onAdded} /></Providers>);
   await userEvent.click(screen.getByRole("button", { name: "Add" }));
   return screen.findByRole("dialog", { name: "Add stock" });
 }

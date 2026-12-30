@@ -115,15 +115,11 @@ fn row<'a>(body: &'a Value, name: &str) -> &'a Value {
 // ---- pages ----
 
 #[tokio::test]
-async fn requires_login_and_a_known_game() {
+async fn requires_login() {
     let h = harness().await;
     let (status, _) = h.get_raw("/api/collection/", false).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
-    let (status, _) = h.get_raw("/api/collection/?game=pokemon", true).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-    let (status, _) = h.get_raw("/api/choices/?game=pokemon", true).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-    assert_eq!(h.collection("game=mtg").await["count"], 0);
+    assert_eq!(h.collection("").await["count"], 0);
 }
 
 #[tokio::test]

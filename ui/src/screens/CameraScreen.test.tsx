@@ -47,37 +47,30 @@ function Href() {
   return <span data-testid="href">{useLocation().href}</span>;
 }
 
-function renderCamera(path = "/mtg/scan/s1/") {
+function renderCamera(path = "/scan/s1/") {
   return renderWithRoutes({
-    "/$game/scan/$uuid/": <><CameraScreen /><Loc /></>,
-    "/$game/scan/$uuid/review": <p>review page</p>,
-    "/$game/inventory": <><p>collection page</p><Loc /></>,
+    "/scan/$uuid/": <><CameraScreen /><Loc /></>,
+    "/scan/$uuid/review": <p>review page</p>,
+    "/inventory": <><p>collection page</p><Loc /></>,
   }, path);
 }
 
 const added = (over = {}) => ({ result: "added" as const, message: "Added · 1 copy", line: line(), count: 1, ...over });
 
 describe("CameraScreen", () => {
-  it("leaves a saved session for its game's collection, replacing the page", async () => {
-    vi.mocked(api.getSession).mockResolvedValue({ session: session({ status: "saved", game: "pokemon" }) });
-    renderCamera("/mtg/scan/s1");
+  it("leaves a saved session for the collection, replacing the page", async () => {
+    vi.mocked(api.getSession).mockResolvedValue({ session: session({ status: "saved" }) });
+    renderCamera("/scan/s1");
     expect(await screen.findByText("collection page")).toBeInTheDocument();
-    expect(screen.getByTestId("loc")).toHaveTextContent("/pokemon/inventory");
+    expect(screen.getByTestId("loc")).toHaveTextContent("/inventory");
     expect(api.getSetup).not.toHaveBeenCalled();
   });
 
 
-  it("goes to the game of the session", async () => {
-    vi.mocked(api.getSession).mockResolvedValue({ session: session({ game: "pokemon" }) });
-    renderCamera("/mtg/scan/s1");
-    await vi.waitFor(() => expect(screen.getByTestId("loc")).toHaveTextContent("/pokemon/scan/s1"));
-    expect(api.getSetup).toHaveBeenCalledWith("pokemon");
-  });
-
-  it("asks the setup of the game of the URL", async () => {
-    vi.mocked(api.getSession).mockResolvedValue({ session: session({ game: "lorcana" }) });
-    renderCamera("/lorcana/scan/s1");
-    await vi.waitFor(() => expect(api.getSetup).toHaveBeenCalledWith("lorcana"));
+  it("asks the setup after the session", async () => {
+    vi.mocked(api.getSession).mockResolvedValue({ session: session() });
+    renderCamera("/scan/s1");
+    await vi.waitFor(() => expect(api.getSetup).toHaveBeenCalledWith());
   });
 
   it("starts the webcam at once, with no phone hand-off", async () => {
@@ -401,7 +394,7 @@ describe("CameraScreen", () => {
           sharpRange: [2.9, 3.6], motionRange: [0.8, 2.1] },
       };
     });
-    renderCamera("/mtg/scan/s1/?debug=1");
+    renderCamera("/scan/s1/?debug=1");
     expect(await screen.findByTestId("debug")).toHaveTextContent("steadying");
     expect(screen.getByTestId("debug")).toHaveTextContent("edges 0.120");
     expect(screen.getByTestId("debug")).toHaveTextContent("change 31.5 bg Infinity");
@@ -414,22 +407,21 @@ describe("CameraScreen", () => {
       autoscan = opts;
       return { phase: "steadying", manual: vi.fn(), done, retake, metrics: { edges: 0.12, sharpness: 3.4, motion: 1.5, present: true, sharp: true, still: true, change: 1, fromBackground: 1, sharpRange: [2.9, 3.6], motionRange: [0.8, 2.1] } };
     });
-    renderPage("/mtg/scan/s1?debug=2&x=1", <Href />);
-    await vi.waitFor(() => expect(api.getSetup).toHaveBeenCalledWith("mtg"));
+    renderPage("/scan/s1?debug=2&x=1", <Href />);
+    await vi.waitFor(() => expect(api.getSetup).toHaveBeenCalled());
     expect(await screen.findByRole("link", { name: "Close and review" })).toBeInTheDocument();
     expect(screen.queryByTestId("debug")).not.toBeInTheDocument();
     expect(autoscan.debug).toBe(false);
-    await vi.waitFor(() => expect(screen.getByTestId("href").textContent).toBe("/mtg/scan/s1"));
+    await vi.waitFor(() => expect(screen.getByTestId("href").textContent).toBe("/scan/s1"));
   });
 
-  it("on the real route, ?debug=1 shows the metrics and stays through the game redirect", async () => {
-    vi.mocked(api.getSession).mockResolvedValue({ session: session({ game: "pokemon" }) });
+  it("on the real route, ?debug=1 shows the metrics and stays in the URL", async () => {
     vi.mocked(useAutoscan).mockImplementation((opts) => {
       autoscan = opts;
       return { phase: "steadying", manual: vi.fn(), done, retake, metrics: { edges: 0.12, sharpness: 3.4, motion: 1.5, present: true, sharp: true, still: true, change: 1, fromBackground: 1, sharpRange: [2.9, 3.6], motionRange: [0.8, 2.1] } };
     });
-    renderPage("/mtg/scan/s1?debug=1", <Href />);
-    await vi.waitFor(() => expect(screen.getByTestId("href").textContent).toBe("/pokemon/scan/s1?debug=1"));
+    renderPage("/scan/s1?debug=1", <Href />);
+    await vi.waitFor(() => expect(screen.getByTestId("href").textContent).toBe("/scan/s1?debug=1"));
     expect(await screen.findByTestId("debug")).toHaveTextContent("steadying");
     expect(autoscan.debug).toBe(true);
   });

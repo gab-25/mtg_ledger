@@ -41,7 +41,7 @@ function results(over: Partial<CatalogSearch> = {}): CatalogSearch {
   };
 }
 
-const lastParams = () => vi.mocked(api.searchCatalog).mock.lastCall![1].toString();
+const lastParams = () => vi.mocked(api.searchCatalog).mock.lastCall![0].toString();
 
 beforeEach(() => {
   mockMe();
@@ -64,19 +64,11 @@ async function openAdd(name: string) {
 }
 
 describe("CatalogPage", () => {
-  it("asks for the game of the URL", async () => {
-    vi.mocked(api.searchCatalog).mockResolvedValue({ searched: false, filters: filters({ q: "" }) });
-    renderPage("/pokemon/catalog");
-    await screen.findByRole("heading", { name: "Catalog" });
-    expect(vi.mocked(api.searchCatalog).mock.lastCall![0]).toBe("pokemon");
-    expect(api.getCategories).toHaveBeenCalledWith("pokemon");
-  });
-
   it("before searching shows the hint and no table", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue({ searched: false, filters: filters({ q: "" }) });
-    renderPage("/mtg/catalog/");
+    renderPage("/catalog/");
     expect(await screen.findByRole("heading", { name: "Catalog" })).toBeInTheDocument();
-    const hint = screen.getByText(/every printing of the game, cards and sealed products — by name/i);
+    const hint = screen.getByText(/every printing, cards and sealed products — by name/i);
     expect(hint).not.toHaveTextContent(/Cardmarket|price/i);
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Clear all" })).not.toBeInTheDocument();
@@ -88,18 +80,18 @@ describe("CatalogPage", () => {
       ...results({ count: 120, num_pages: 3 }), searched: false,
       filters: filters({ q: "" }),
     });
-    renderPage("/mtg/catalog/");
+    renderPage("/catalog/");
     const table = await screen.findByRole("table");
     expect(within(table).getByText("Ugin, the Spirit Dragon")).toBeInTheDocument();
     expect(screen.getByText("Latest releases")).toBeInTheDocument();
     expect(screen.getByText(/Showing 2 of 120 printings/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Next" })).toHaveAttribute("href", "/mtg/catalog?page=2");
+    expect(screen.getByRole("link", { name: "Next" })).toHaveAttribute("href", "/catalog?page=2");
     expect(screen.queryByRole("button", { name: "Clear all" })).not.toBeInTheDocument();
   });
 
   it("shows the printings without prices", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(results());
-    renderPage("/mtg/catalog/?q=ugin");
+    renderPage("/catalog/?q=ugin");
     const table = await screen.findByRole("table");
     expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(
       ["Printing", "Year", "Rarity", "In stock", "Sold 30d", "Add"],
@@ -125,7 +117,7 @@ describe("CatalogPage", () => {
 
   it("there is no finish filter: an old finish=foil link shows the printings as they are", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(results());
-    renderPage("/mtg/catalog/?q=ugin&finish=foil");
+    renderPage("/catalog/?q=ugin&finish=foil");
     const table = await screen.findByRole("table");
     expect(screen.queryByLabelText("Finish")).not.toBeInTheDocument();
     expect(within(table).queryByText("FOIL")).not.toBeInTheDocument();
@@ -133,7 +125,7 @@ describe("CatalogPage", () => {
 
   it("filters by several rarities from the header", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(results({ rarities: ["Common", "Rare", "Mythic"] }));
-    renderPage("/mtg/catalog/?q=ugin");
+    renderPage("/catalog/?q=ugin");
     const table = await screen.findByRole("table");
     await userEvent.click(within(table).getByRole("button", { name: "Rarity, filter" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Rare" }));
@@ -145,7 +137,7 @@ describe("CatalogPage", () => {
 
   it("the Printing header filters by set and number, In stock by owned and range, Sold 30d by range", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(results());
-    renderPage("/mtg/catalog/?q=ugin");
+    renderPage("/catalog/?q=ugin");
     const table = await screen.findByRole("table");
     await userEvent.click(within(table).getByRole("button", { name: "Printing, sort and filter" }));
     await userEvent.type(screen.getByLabelText("Set"), "m21");
@@ -165,7 +157,7 @@ describe("CatalogPage", () => {
 
   it("the search, type and category stay in the toolbar; Clear all clears every filter", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(results());
-    renderPage("/mtg/catalog/?q=ugin&kind=sealed&set=m21&ordering=name");
+    renderPage("/catalog/?q=ugin&kind=sealed&set=m21&ordering=name");
     await screen.findByRole("table");
     expect(screen.getByLabelText("Search the catalog")).toHaveValue("ugin");
     expect(screen.getByLabelText("Type")).toHaveTextContent("Sealed");
@@ -181,7 +173,7 @@ describe("CatalogPage", () => {
 
   it("sorts from the header menus; the old header links are gone", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(results());
-    renderPage("/mtg/catalog/?q=ugin&page=2");
+    renderPage("/catalog/?q=ugin&page=2");
     const table = await screen.findByRole("table");
     expect(within(table).queryByRole("link", { name: "Printing" })).not.toBeInTheDocument();
     expect(within(table).queryByRole("link", { name: "Year" })).not.toBeInTheDocument();
@@ -194,7 +186,7 @@ describe("CatalogPage", () => {
 
   it("Year sorts newest first as descending: ordering=year is the legacy newest-first link", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(results());
-    renderPage("/mtg/catalog/?q=ugin&ordering=year");
+    renderPage("/catalog/?q=ugin&ordering=year");
     const table = await screen.findByRole("table");
     expect(within(table).getByRole("columnheader", { name: /Year/ })).toHaveAttribute("aria-sort", "descending");
     expect(screen.getByText("2 printings of ugin · sorted by year")).toBeInTheDocument();
@@ -205,16 +197,16 @@ describe("CatalogPage", () => {
 
   it("an invalid ordering, selection or page and an unknown param are ignored, as in the API call and the URL", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(results());
-    renderPage("/mtg/catalog?q=ugin&ordering=x&kind=boh&owned=0&page=abc&zzz=1", <Probe />);
+    renderPage("/catalog?q=ugin&ordering=x&kind=boh&owned=0&page=abc&zzz=1", <Probe />);
     await screen.findByRole("table");
     expect(lastParams()).toBe("q=ugin");
     expect(screen.getByText("2 printings of ugin")).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/mtg\/catalog\?q=ugin$/));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/catalog\?q=ugin$/));
   });
 
   it("an old trend ordering is not named nor marked", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(results());
-    renderPage("/mtg/catalog/?q=ugin&ordering=-trend");
+    renderPage("/catalog/?q=ugin&ordering=-trend");
     const table = await screen.findByRole("table");
     expect(screen.getByText("2 printings of ugin")).toBeInTheDocument();
     expect(within(table).getAllByRole("columnheader").filter((h) => h.hasAttribute("aria-sort"))).toHaveLength(0);
@@ -222,7 +214,7 @@ describe("CatalogPage", () => {
 
   it("a click on a row shows the printing in the detail aside", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(results());
-    renderPage("/mtg/catalog/?q=ugin");
+    renderPage("/catalog/?q=ugin");
     const table = await screen.findByRole("table");
     expect(screen.queryByRole("complementary", { name: "Printing detail" })).not.toBeInTheDocument();
     await userEvent.click(within(table).getByText("DMR · #45 · Showcase", { exact: false }));
@@ -230,7 +222,7 @@ describe("CatalogPage", () => {
     expect(within(aside).getByRole("heading", { name: "Counterspell" })).toBeInTheDocument();
     expect(aside).toHaveTextContent("Dominaria Remastered · DMR #45");
     expect(aside).toHaveTextContent("You hold 2 copies in B1·09, BULK·C4");
-    expect(within(aside).getByRole("link", { name: "View in inventory" })).toHaveAttribute("href", "/mtg/inventory?q=Counterspell&set=dmr");
+    expect(within(aside).getByRole("link", { name: "View in inventory" })).toHaveAttribute("href", "/inventory?q=Counterspell&set=dmr");
     expect(within(table).getAllByRole("row")[2]).toHaveAttribute("aria-selected", "true");
     await userEvent.click(within(aside).getByRole("button", { name: "Add" }));
     expect(await screen.findByRole("dialog", { name: "Add stock" })).toHaveTextContent("Counterspell");
@@ -238,10 +230,10 @@ describe("CatalogPage", () => {
 
   it("the selected printing comes from the URL", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(results());
-    renderPage("/mtg/catalog/?q=ugin&p=mtg%3Am21%3A1");
+    renderPage("/catalog/?q=ugin&p=mtg%3Am21%3A1");
     const aside = await screen.findByRole("complementary", { name: "Printing detail" });
     // The selected printing is the page's, not the API's: the search is sent without it.
-    expect(vi.mocked(api.searchCatalog).mock.calls.map(([, params]) => params.toString())).toEqual(["q=ugin"]);
+    expect(vi.mocked(api.searchCatalog).mock.calls.map(([params]) => params.toString())).toEqual(["q=ugin"]);
     expect(aside).toHaveTextContent("Core Set 2021 · M21 #1 · Mythic");
     expect(aside).not.toHaveTextContent("€");
     expect(aside).not.toHaveTextContent(/trend/i);
@@ -253,7 +245,7 @@ describe("CatalogPage", () => {
 
   it("clicking a product's image shows it enlarged", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(results());
-    renderPage("/mtg/catalog/?q=ugin");
+    renderPage("/catalog/?q=ugin");
     await userEvent.click(await screen.findByRole("button", { name: "Show Ugin, the Spirit Dragon" }));
     const dialog = await screen.findByRole("dialog", { name: "Ugin, the Spirit Dragon" });
     expect(within(dialog).getByRole("img", { name: "Ugin, the Spirit Dragon" })).toHaveAttribute("src", "https://img/ugin.jpg");
@@ -262,7 +254,7 @@ describe("CatalogPage", () => {
 
   it("searches as you type from the third character, keeping the box focused", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(results());
-    renderPage("/mtg/catalog/?q=ugin");
+    renderPage("/catalog/?q=ugin");
     const box = await screen.findByLabelText("Search the catalog");
     await userEvent.clear(box);
     await userEvent.type(box, "co");
@@ -278,10 +270,10 @@ describe("CatalogPage", () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(
       results({ results: [], count: 0, filters: filters({ q: "lightnig bolth" }), suggestion: "Lightning Bolt" }),
     );
-    renderPage("/mtg/catalog/?q=lightnig+bolth");
+    renderPage("/catalog/?q=lightnig+bolth");
     expect(await screen.findByRole("heading", { name: /cards match “lightnig bolth”/ })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Lightning Bolt" })).toHaveAttribute("href", "/mtg/catalog?q=Lightning+Bolt");
-    expect(screen.getByRole("link", { name: "Clear filters" })).toHaveAttribute("href", "/mtg/catalog");
+    expect(screen.getByRole("link", { name: "Lightning Bolt" })).toHaveAttribute("href", "/catalog?q=Lightning+Bolt");
+    expect(screen.getByRole("link", { name: "Clear filters" })).toHaveAttribute("href", "/catalog");
     expect(screen.queryByRole("button", { name: "Report a missing card" })).not.toBeInTheDocument();
   });
 
@@ -289,7 +281,7 @@ describe("CatalogPage", () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(
       results({ results: [], count: 0, filters: filters({ q: "", set: "tm21" }) }),
     );
-    renderPage("/mtg/catalog/?set=tm21&stock_min=5");
+    renderPage("/catalog/?set=tm21&stock_min=5");
     expect(await screen.findByRole("heading", { name: "Nothing matches these criteria." })).toBeInTheDocument();
     expect(screen.queryByText(/Did you mean/)).not.toBeInTheDocument();
     const table = screen.getByRole("table");
@@ -302,28 +294,28 @@ describe("CatalogPage", () => {
 
   it("typing refinements replace the history entry of the first search", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(results());
-    renderPage("/mtg/catalog", <Probe back />);
+    renderPage("/catalog", <Probe back />);
     const box = await screen.findByLabelText("Search the catalog");
     await userEvent.type(box, "ugi");
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("?q=ugi"));
     await userEvent.type(box, "n");
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("?q=ugin"));
     fireEvent.click(screen.getByTestId("back")); // the first search was pushed, the refinement replaced it
-    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/mtg\/catalog$/));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/catalog$/));
   });
 
   it("a filter or sort change drops the selected printing", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(results());
-    renderPage("/mtg/catalog/?q=ugin&p=mtg%3Am21%3A1", <Probe />);
+    renderPage("/catalog/?q=ugin&p=mtg%3Am21%3A1", <Probe />);
     const table = await screen.findByRole("table");
     await userEvent.click(within(table).getByRole("button", { name: "Sold 30d, sort and filter" }));
     await userEvent.click(screen.getByRole("button", { name: "Ascending" }));
-    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/mtg\/catalog\?q=ugin&ordering=sold$/));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/catalog\?q=ugin&ordering=sold$/));
   });
 
   it("a legacy ?rarity=Rare link shows Rare selected in the Rarity menu", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(results({ rarities: ["Common", "Rare", "Mythic"] }));
-    renderPage("/mtg/catalog/?q=ugin&rarity=Rare");
+    renderPage("/catalog/?q=ugin&rarity=Rare");
     const table = await screen.findByRole("table");
     await userEvent.click(within(table).getByRole("button", { name: "Rarity, filtered — filter" }));
     expect(screen.getByRole("checkbox", { name: "Rare" })).toBeChecked();
@@ -334,7 +326,7 @@ describe("CatalogPage", () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(
       results({ results: [], count: 0, filters: filters({ q: "", set: "tm21" }) }),
     );
-    renderPage("/mtg/catalog/?set=tm21");
+    renderPage("/catalog/?set=tm21");
     expect(await screen.findByRole("heading", { name: "Nothing matches these criteria." })).toBeInTheDocument();
     expect(screen.queryByText(/Did you mean/)).not.toBeInTheDocument();
   });
@@ -343,38 +335,38 @@ describe("CatalogPage", () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(
       results({ filters: filters({ q: "", set: "tm21", owned: true }), page: 1, num_pages: 2, count: 60 }),
     );
-    renderPage("/mtg/catalog/?set=tm21&owned=1");
+    renderPage("/catalog/?set=tm21&owned=1");
     const pager = await screen.findByRole("navigation", { name: "Pagination" });
-    expect(within(pager).getByRole("link", { name: "Next" })).toHaveAttribute("href", "/mtg/catalog?set=tm21&owned=1&page=2");
+    expect(within(pager).getByRole("link", { name: "Next" })).toHaveAttribute("href", "/catalog?set=tm21&owned=1&page=2");
   });
 
   it("selects a printing whose id has ':' '/' and '★'", async () => {
-    const id = "pokemon:sv1/2:25★";
-    vi.mocked(api.searchCatalog).mockResolvedValue(results({ results: [printing({ id, name: "Pikachu" })] }));
-    renderPage(`/mtg/catalog/?q=pika&p=${encodeURIComponent(id)}`);
+    const id = "mtg:sv1/2:25★";
+    vi.mocked(api.searchCatalog).mockResolvedValue(results({ results: [printing({ id, name: "Lightning Bolt" })] }));
+    renderPage(`/catalog/?q=bolt&p=${encodeURIComponent(id)}`);
     const aside = await screen.findByRole("complementary", { name: "Printing detail" });
-    expect(within(aside).getByRole("heading", { name: "Pikachu" })).toBeInTheDocument();
+    expect(within(aside).getByRole("heading", { name: "Lightning Bolt" })).toBeInTheDocument();
     const table = screen.getByRole("table");
-    expect(within(table).getByRole("link", { name: "Pikachu" }))
-      .toHaveAttribute("href", "/mtg/catalog?q=pika&p=pokemon%3Asv1%2F2%3A25%E2%98%85");
+    expect(within(table).getByRole("link", { name: "Lightning Bolt" }))
+      .toHaveAttribute("href", "/catalog?q=bolt&p=mtg%3Asv1%2F2%3A25%E2%98%85");
   });
   it("filters by type", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(results());
-    renderPage("/mtg/catalog/?q=ugin");
+    renderPage("/catalog/?q=ugin");
     await screen.findByRole("table");
     await chooseOption(screen.getByLabelText("Type"), "Sealed");
     await vi.waitFor(() => expect(lastParams()).toBe("q=ugin&kind=sealed"));
   });
   it("filters by a category with a space", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(results());
-    renderPage("/mtg/catalog/?q=ugin");
+    renderPage("/catalog/?q=ugin");
     await screen.findByRole("table");
     await chooseOption(screen.getByLabelText("Category"), "Booster Box");
     await vi.waitFor(() => expect(lastParams()).toBe("q=ugin&category=Booster+Box"));
   });
   it("humanizes a category label and keeps its raw value in the URL", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(results());
-    renderPage("/mtg/catalog/?q=ugin");
+    renderPage("/catalog/?q=ugin");
     await screen.findByRole("table");
     await chooseOption(screen.getByLabelText("Category"), "Booster box");
     await vi.waitFor(() => expect(lastParams()).toBe("q=ugin&category=booster_box"));
@@ -382,29 +374,29 @@ describe("CatalogPage", () => {
   it("keeps type and category in the pager", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(
       results({ filters: filters({ q: "ugin", kind: "sealed", category: "Booster Box" }), page: 1, num_pages: 2, count: 60 }));
-    renderPage("/mtg/catalog/?q=ugin&kind=sealed&category=Booster+Box");
+    renderPage("/catalog/?q=ugin&kind=sealed&category=Booster+Box");
     const pager = await screen.findByRole("navigation", { name: "Pagination" });
     expect(within(pager).getByRole("link", { name: "Next" }))
-      .toHaveAttribute("href", "/mtg/catalog?q=ugin&kind=sealed&category=Booster+Box&page=2");
+      .toHaveAttribute("href", "/catalog?q=ugin&kind=sealed&category=Booster+Box&page=2");
     expect(screen.getByLabelText("Type")).toHaveTextContent("Sealed");
     expect(screen.getByLabelText("Category")).toHaveTextContent("Booster Box");
   });
   it("shows the variant next to the number", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(results({ results: [printing({ variant: "borderless" })] }));
-    renderPage("/mtg/catalog/?q=ugin");
+    renderPage("/catalog/?q=ugin");
     expect(await screen.findByText("Core Set 2021 · M21 · #1 · borderless")).toBeInTheDocument();
   });
   it("a sealed printing has no number", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(results({ results: [printing({
       id: "mtg:sealed:m21-booster-box", kind: "sealed", name: "M21 Booster Box", number: "", category: "booster_box", rarity: "" })] }));
-    renderPage("/mtg/catalog/?q=m21");
+    renderPage("/catalog/?q=m21");
     const row = within(await screen.findByRole("table")).getByText("M21 Booster Box").closest("tr")!;
     expect(row).toHaveTextContent("Core Set 2021 · M21");
     expect(row).not.toHaveTextContent("#");
   });
   it("marks a retired printing", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(results({ results: [printing({ in_catalog: false }), printing({ id: "mtg:dmr:45", name: "Counterspell" })] }));
-    renderPage("/mtg/catalog/?q=ugin");
+    renderPage("/catalog/?q=ugin");
     const table = await screen.findByRole("table");
     const retired = within(table).getByText("Ugin, the Spirit Dragon").closest("tr")!;
     expect(within(retired).getByText("Out of catalog")).toHaveAttribute("data-variant", "neutral");
@@ -416,7 +408,7 @@ describe("Adding from the catalog", () => {
   // The dialog itself is covered by AddFromCatalog.test.tsx: here only what the catalog page does with it.
   it("a row's Add opens the dialog for that printing", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(results());
-    renderPage("/mtg/catalog/?q=ugin");
+    renderPage("/catalog/?q=ugin");
     const dialog = await openAdd("Counterspell");
     expect(dialog).toHaveTextContent("Counterspell");
     expect(dialog).not.toHaveTextContent("Ugin, the Spirit Dragon");
@@ -424,7 +416,7 @@ describe("Adding from the catalog", () => {
 
   it("after an add the search box gets the focus, its text kept", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(results());
-    renderPage("/mtg/catalog/?q=ugin");
+    renderPage("/catalog/?q=ugin");
     const dialog = await openAdd("Ugin, the Spirit Dragon");
     await userEvent.click(within(dialog).getByRole("button", { name: /^Add \d+ cop/ }));
     expect(collection.addToCollection).toHaveBeenCalledWith(expect.objectContaining({ printing: "mtg:m21:1" }));
@@ -437,7 +429,7 @@ describe("Adding from the catalog", () => {
 
   it("closing the dialog without adding does not move the focus to the search", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(results());
-    renderPage("/mtg/catalog/?q=ugin");
+    renderPage("/catalog/?q=ugin");
     await openAdd("Ugin, the Spirit Dragon");
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());

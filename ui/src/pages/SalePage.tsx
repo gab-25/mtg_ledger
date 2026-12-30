@@ -26,7 +26,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
 import { euro, intcomma, naturalday, naturaltime, pluralize } from "../format";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
-import { useGame } from "../game";
 import { useMe } from "../hooks/useMe";
 import MarketPrices from "../components/MarketPrices";
 import ListingDialog, { readingsOf } from "./ListingDialog";
@@ -78,9 +77,9 @@ const cardFilters = (sets: string[]): FilterSpec[] => [
   { kind: "enum", param: "foil", label: "Foil", options: [{ value: "1", label: "Foil" }, { value: "0", label: "Non-foil" }] },
 ];
 
-const route = getRouteApi("/_app/$game/sale");
+const route = getRouteApi("/_app/sale");
 /** Where the page's links start from: `to="."` is the Listings with another query. */
-const FROM = "/$game/sale";
+const FROM = "/sale";
 
 /** A listing is an item on a market: the row's key. */
 const keyOf = (r: Pick<SaleRow, "item_id" | "market">) => `${r.item_id}:${r.market}`;
@@ -253,7 +252,7 @@ export function repriceRows(rows: SaleRow[]): RepriceRow[] {
 }
 
 /** The dark bar over the table while listings are selected: Reprice…, Pause, Resume, Delete. */
-function BulkBar({ game, rows, onDone }: { game: string; rows: SaleRow[]; onDone: () => void }) {
+function BulkBar({ rows, onDone }: { rows: SaleRow[]; onDone: () => void }) {
   const [reprice, setReprice] = useState(false);
   const run = useAction((action: BulkListingAction) => bulkByMarket(rows, action));
   const act = (action: BulkListingAction) => run.mutate(action, { onSuccess: onDone });
@@ -271,7 +270,7 @@ function BulkBar({ game, rows, onDone }: { game: string; rows: SaleRow[]; onDone
         <Button size="sm" className={btn} disabled={run.isPending} onClick={() => act("resume")}>Resume</Button>
         <Button size="sm" className={btn} disabled={run.isPending} onClick={confirmDelete}>Delete</Button>
       </div>
-      <RepriceDialog game={game} rows={repriceRows(rows)} open={reprice} close={() => setReprice(false)} onDone={onDone} />
+      <RepriceDialog rows={repriceRows(rows)} open={reprice} close={() => setReprice(false)} onDone={onDone} />
     </div>
   );
 }
@@ -280,7 +279,6 @@ const NO_KEYS: ReadonlySet<string> = new Set();
 
 /** ListingsSyncError: CardTrader failing (or never synced) means these listings aren't kept in sync. */
 function SyncBanner({ market }: { market: MarketStatus | undefined }) {
-  const game = useGame();
   const failed = market?.connected && market.status === "error";
   if (market?.connected && !failed) return null;
   const since = failed && market.last_sync ? ` Last sync ${naturaltime(market.last_sync)}.` : "";
@@ -304,7 +302,7 @@ function SyncBanner({ market }: { market: MarketStatus | undefined }) {
         )}
       </span>
       <PlainLink
-        to="/$game/settings" params={{ game }} hash="markets"
+        to="/settings" hash="markets"
         className={cn(
           "inline-flex h-9 items-center rounded-md px-3.5 font-semibold no-underline",
           failed ? "bg-danger text-primary-foreground hover:text-primary-foreground"
@@ -320,27 +318,26 @@ function SyncBanner({ market }: { market: MarketStatus | undefined }) {
 /** Listings (was ledger/sale.html): what is on sale on Cardmarket and CardTrader. */
 export default function SalePage() {
   useDocumentTitle("Listings");
-  const game = useGame();
   const search = route.useSearch();
   const { sell: _sell, ...filters } = search;
   const params = toParams(filters);
   const markets = parseList(search.market);
   const market = markets.length === 1 ? (markets[0] as Market) : ""; // per-market KPIs only for exactly one market
   const query = useQuery({
-    queryKey: ["listings", game, params.toString()], queryFn: () => getListings(game, params),
-    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === game ? prev : undefined),
+    queryKey: ["listings", params.toString()], queryFn: () => getListings(params),
+    placeholderData: (prev) => prev,
   });
   const me = useMe();
   const { open } = useDialogParam("sell");
   const q = search.q ?? "";
   const searchBox = useSearchBox(q);
-  // The selected listings belong to one list (game and filters): another list starts with none.
-  const listKey = `${game}|${params.toString()}`;
+  // The selected listings belong to one list (the filters): another list starts with none.
+  const listKey = params.toString();
   const [selection, setSelection] = useState<{ key: string; ids: ReadonlySet<string> }>({ key: "", ids: NO_KEYS });
   const selected = selection.key === listKey ? selection.ids : NO_KEYS;
   // The sets offered are those of every listing (the unfiltered list, as the Overview caches it), so a filter
   // never narrows its own options; plus the ones selected, as set codes (a legacy link may have them lower-case).
-  const every = useQuery({ queryKey: ["listings", game, ""], queryFn: () => getListings(game, new URLSearchParams()) });
+  const every = useQuery({ queryKey: ["listings", ""], queryFn: () => getListings(new URLSearchParams()) });
   const allRows = every.data?.results;
   const sets = useMemo(
     () => [...new Set([...(allRows ?? []).map((r) => r.set_code), ...parseList(search.set).map((s) => s.toUpperCase())])].sort(),
@@ -359,7 +356,7 @@ export default function SalePage() {
   const { below_market: _below, ...listFilters } = Object.fromEntries(params);
   const filtered = hasColumnFilters(listFilters);
   const empty = search.below_market && !filtered ? "No listing is priced under its market price."
-    : filtered || search.below_market ? "No listings match these filters." : <>No listings yet. Press “Sell” on a card of your <PlainLink to="/$game/inventory" params={{ game }}>inventory</PlainLink>.</>;
+    : filtered || search.below_market ? "No listings match these filters." : <>No listings yet. Press “Sell” on a card of your <PlainLink to="/inventory">inventory</PlainLink>.</>;
   const setSelected = (ids: ReadonlySet<string>) => setSelection({ key: listKey, ids });
   const sel: Selection = {
     selected,
@@ -401,7 +398,7 @@ export default function SalePage() {
       {me.data && <SyncBanner market={cardtrader} />}
 
       <section aria-label="Cards for sale" className="flex flex-col gap-2">
-        {selectedRows.length > 0 && <BulkBar game={game} rows={selectedRows} onDone={() => setSelected(NO_KEYS)} />}
+        {selectedRows.length > 0 && <BulkBar rows={selectedRows} onDone={() => setSelected(NO_KEYS)} />}
         <div className="overflow-auto rounded-lg border border-line bg-card">
           <DataTable className="min-w-[860px]" framed={false} columns={columns(open, rows, sel, sets)} data={rows}
             getRowId={keyOf} empty={empty} extraChips={extraChips} />

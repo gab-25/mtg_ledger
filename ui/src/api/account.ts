@@ -22,9 +22,9 @@ export type Me = {
     /** Listings to publish still waiting for a price, left out of the sync (absent from older servers). */
     unpriced?: number;
     orders_to_ship: number;
-    /** Copies in the collection (of the game when `?game=` is sent). */
+    /** Copies in the collection. */
     copies: number;
-    /** Published listings (of the game when `?game=` is sent). */
+    /** Published listings. */
     live_listings: number;
     /** Orders to pack or being picked, every market. */
     orders_to_pack: number;
@@ -61,8 +61,7 @@ export type SellerSettings = {
   price_rounding: string;
 };
 
-/** Without a game the pending changes count every game. */
-export const getMe = (game?: string) => request<Me>("GET", `me/${game ? `?game=${encodeURIComponent(game)}` : ""}`);
+export const getMe = () => request<Me>("GET", "me/");
 
 export const updateProfile = (data: { first_name?: string; last_name?: string; email?: string; shop_name?: string }) =>
   request<Done>("PUT", "account/profile/", data);

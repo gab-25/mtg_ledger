@@ -1,9 +1,7 @@
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { META } from "@/lib/styles";
-import { useParams } from "@tanstack/react-router";
 import { PlainLink } from "@/router/PlainLink";
-import { lastGame } from "../game";
 import { Logo, Wordmark } from "./icons";
 import { cn } from "@/lib/utils";
 
@@ -23,16 +21,15 @@ export function PageHead({ eyebrow, title, meta, actions }: { eyebrow?: ReactNod
 
 /** The top of every non-camera screen: app name and the way back to cardledger_core (no sidebar). */
 export default function Header({ eyebrow, title, actions }: { eyebrow?: ReactNode; title: ReactNode; actions?: ReactNode }) {
-  const game = useParams({ strict: false }).game ?? lastGame();
   return (
     <>
       <nav className="flex items-center justify-between gap-3" aria-label="Main navigation">
-        <PlainLink className="flex items-center gap-3 text-foreground no-underline hover:text-foreground" to="/$game" params={{ game }}>
+        <PlainLink className="flex items-center gap-3 text-foreground no-underline hover:text-foreground" to="/overview">
           <Logo />
           <Wordmark className="text-xl" />
         </PlainLink>
         <Button asChild variant="ghost" size="sm">
-          <PlainLink to="/$game/inventory" params={{ game }}>
+          <PlainLink to="/inventory">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
               <path d="M15 18l-6-6 6-6" />
             </svg>

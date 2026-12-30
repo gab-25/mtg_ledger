@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::format::{ct_game, user_data_tag, CtStockRow, USER_DATA_PREFIX};
+use super::format::{user_data_tag, CtStockRow, USER_DATA_PREFIX};
 use crate::sync::matching::has_variant;
 use crate::sync::types::{ChangeResult, PlanAction, PlanChange};
 use crate::text::normalize_number;
@@ -13,13 +13,11 @@ pub fn no_certain_ct(reason: &str) -> String {
     format!("no certain CardTrader blueprint ({reason})")
 }
 
-pub const GAME_UNKNOWN: &str = "game not known on CardTrader (CT_GAMES in cardtrader/format.ts)";
-
 /// The changes CardTrader can take.
 #[derive(Debug, Default)]
 pub struct CtWork {
-    /// Creates, by CardTrader game id, in the order the games first appear (one import per game).
-    pub creates: Vec<(i64, Vec<PlanChange>)>,
+    /// Creates, in plan order (one import).
+    pub creates: Vec<PlanChange>,
     pub updates: Vec<PlanChange>,
     pub deletes: Vec<PlanChange>,
     /// What fails (or is trivially done) right away.
@@ -56,19 +54,12 @@ pub fn split_plan(changes: &[PlanChange]) -> CtWork {
             out.updates.push(change.clone());
             continue;
         }
-        let Some(game_id) = ct_game(&item.game) else {
-            out.failed.push(failed(change.listing_id, GAME_UNKNOWN));
-            continue;
-        };
         if item.ct_blueprint_id.is_none_or(|b| b == 0) && has_variant(item) {
             out.failed
                 .push(failed(change.listing_id, &no_certain_ct("variant")));
             continue;
         }
-        match out.creates.iter_mut().find(|(g, _)| *g == game_id) {
-            Some((_, list)) => list.push(change.clone()),
-            None => out.creates.push((game_id, vec![change.clone()])),
-        }
+        out.creates.push(change.clone());
     }
     out
 }

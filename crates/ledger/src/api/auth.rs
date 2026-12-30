@@ -101,7 +101,7 @@ pub async fn launch(
     let Some(session) = session else {
         return ApiError::NotAuthenticated.into_response();
     };
-    let mut res = (StatusCode::FOUND, [(LOCATION, "/mtg/overview")]).into_response();
+    let mut res = (StatusCode::FOUND, [(LOCATION, "/overview")]).into_response();
     let h = res.headers_mut();
     h.append(
         SET_COOKIE,

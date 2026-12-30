@@ -30,9 +30,9 @@ fn hex(h: &[u8; 32]) -> String {
     h.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn header(game: &str) -> Header {
+fn header() -> Header {
     Header {
-        game: game.into(),
+        game: "mtg".into(),
         built_at: "t".into(),
         catalog_sha256: "x".into(),
         confirm_only: false,
@@ -93,13 +93,13 @@ fn roundtrip() {
 
 #[test]
 fn empty_index_and_determinism() {
-    let data = encode(&header("mtg"), &[]).unwrap();
+    let data = encode(&header(), &[]).unwrap();
     let idx = Index::load(&data).unwrap();
     assert!(idx.is_empty() && idx.hashes.is_empty());
     let e = [entry(1, Some([0; 32]))];
     assert_eq!(
-        encode(&header("mtg"), &e).unwrap(),
-        encode(&header("mtg"), &e).unwrap()
+        encode(&header(), &e).unwrap(),
+        encode(&header(), &e).unwrap()
     );
 }
 
@@ -111,7 +111,7 @@ fn unicode_strings() {
             ..entry(i, Some([i as u8; 32]))
         })
         .collect();
-    let idx = Index::load(&encode(&header("mtg"), &entries).unwrap()).unwrap();
+    let idx = Index::load(&encode(&header(), &entries).unwrap()).unwrap();
     assert_eq!(idx.names[0], "Limûl1");
     assert_eq!(idx.hashes[4], [5u8; 32]);
 }
@@ -129,7 +129,7 @@ fn rejects_bad_data() {
 
 #[test]
 fn rejects_truncated_and_trailing() {
-    let data = encode(&header("mtg"), &[entry(1, Some([0; 32]))]).unwrap();
+    let data = encode(&header(), &[entry(1, Some([0; 32]))]).unwrap();
     for cut in 0..data.len() {
         assert!(Index::load(&data[..cut]).is_err(), "cut {cut}");
     }
@@ -140,7 +140,7 @@ fn rejects_truncated_and_trailing() {
 }
 
 fn with_strings(strings: &str) -> Vec<u8> {
-    let data = encode(&header("mtg"), &[entry(1, Some([0; 32]))]).unwrap();
+    let data = encode(&header(), &[entry(1, Some([0; 32]))]).unwrap();
     let good = br#"{"ids":["m:s:1"],"names":["A"],"numbers":["1"],"sets":["s"]}"#;
     let at = data.windows(good.len()).position(|w| w == good).unwrap() - 4;
     let mut out = data[..at].to_vec();
@@ -168,9 +168,13 @@ fn rejects_bad_string_arrays() {
 #[test]
 fn blocks_are_8_aligned() {
     for n in [0usize, 1, 3, 1000] {
-        for game in ["mtg", "pokemon", "xxxxxxx"] {
+        for built_at in ["t", "tttttt", "ttttttttttt"] {
             let entries: Vec<Entry> = (0..n).map(|i| entry(i, Some([0; 32]))).collect();
-            let data = encode(&header(game), &entries).unwrap();
+            let h = Header {
+                built_at: built_at.into(),
+                ..header()
+            };
+            let data = encode(&h, &entries).unwrap();
             let header_len = u32::from_le_bytes(data[6..10].try_into().unwrap()) as usize;
             let has_hash_at = 10 + header_len + 4;
             let hashes_at = has_hash_at + n + (8 - n % 8) % 8;
@@ -183,7 +187,7 @@ fn blocks_are_8_aligned() {
 }
 
 fn with_header(raw: &str) -> Vec<u8> {
-    let data = encode(&header("mtg"), &[entry(1, Some([0; 32]))]).unwrap();
+    let data = encode(&header(), &[entry(1, Some([0; 32]))]).unwrap();
     let old = u32::from_le_bytes(data[6..10].try_into().unwrap()) as usize;
     let mut head = raw.as_bytes().to_vec();
     head.extend(vec![b' '; (8 - (14 + head.len()) % 8) % 8]);
@@ -205,14 +209,11 @@ fn unknown_header_keys_are_ignored_and_defaults_fill_missing_ones() {
                 identity_max: 90,
                 ..Thresholds::default()
             },
-            ..header("mtg")
+            ..header()
         }
     );
     let minimal = r#"{"game":"mtg","built_at":"t","catalog_sha256":"x"}"#;
-    assert_eq!(
-        Index::load(&with_header(minimal)).unwrap().header,
-        header("mtg")
-    );
+    assert_eq!(Index::load(&with_header(minimal)).unwrap().header, header());
     assert!(Index::load(&with_header(r#"{"game":"mtg","built_at":"t"}"#)).is_err());
     let bad = r#"{"game":"mtg","built_at":"t","catalog_sha256":"x","thresholds":3}"#;
     assert!(Index::load(&with_header(bad)).is_err());

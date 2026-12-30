@@ -6,12 +6,10 @@ import { HrefLink } from "@/router/HrefLink";
 import { DEFAULT_PERIOD, overviewSearch } from "@/router/schemas";
 import { withFilter } from "@/router/search";
 import { getCollection, type Collection } from "../api/collection";
-import { useGames } from "../api/games";
 import { getOrders, type Orders } from "../api/orders";
 import { getOverview, type Overview, type OverviewAlert, type Period } from "../api/overview";
 import { getListings, type Listings } from "../api/sale";
 import PageState from "../components/PageState";
-import { useGame } from "../game";
 import { TIME_ZONE, euro, intcomma, naturaltime, pluralize } from "../format";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import MarketFilter, { useMarketParam } from "./MarketFilter";
@@ -215,7 +213,7 @@ function RevenueChart({ weeks }: { weeks: Overview["revenue_weeks"] }) {
   );
 }
 
-/** "Value on sale by set": the game's sets worth most on sale at the user's listing prices, as the server ranks them,
+/** "Value on sale by set": the sets worth most on sale at the user's listing prices, as the server ranks them,
  * with a bar each. */
 function StockBySet({ sets }: { sets: Overview["stock_by_set"] }) {
   const max = Math.max(0, ...sets.map((s) => Number(s.value)));
@@ -262,7 +260,7 @@ function PeriodGroup() {
 
 /** The "Needs attention" rows built here from the counters, for a backend that sends no `alerts`. */
 function clientAlerts(
-  game: string, link: (to: ToOptions) => string, collection?: Collection, listings?: Listings, orders?: Orders,
+  link: (to: ToOptions) => string, collection?: Collection, listings?: Listings, orders?: Orders,
 ): ReactNode[] {
   if (!collection || !listings || !orders) return [];
   const stock = collection.stats;
@@ -279,7 +277,7 @@ function clientAlerts(
     ];
     alerts.push(
       <Attention
-        key="ship" href={link({ to: "/$game/shipments", params: { game } })} tone="warn" cta="Pick & pack"
+        key="ship" href={link({ to: "/shipments" })} tone="warn" cta="Pick & pack"
         title={`${intcomma(shipping.to_ship)} order${pluralize(shipping.to_ship)} to pack`}
         sub={sub.join(", ")}
       />,
@@ -288,7 +286,7 @@ function clientAlerts(
   if (stock.below_market) {
     alerts.push(
       <Attention
-        key="below" href={link({ to: "/$game/sale", params: { game }, search: { below_market: "1" } })} tone="danger" cta="Review"
+        key="below" href={link({ to: "/sale", search: { below_market: "1" } })} tone="danger" cta="Review"
         title={`${intcomma(stock.below_market)} listing${pluralize(stock.below_market)} below market`}
         sub="Priced under their market price"
       />,
@@ -297,7 +295,7 @@ function clientAlerts(
   if (sale.to_publish) {
     alerts.push(
       <Attention
-        key="publish" href={link({ to: "/$game/sale", params: { game }, search: { status: "to_publish" } })} tone="warn" cta="Review"
+        key="publish" href={link({ to: "/sale", search: { status: "to_publish" } })} tone="warn" cta="Review"
         title={`${intcomma(sale.to_publish)} listing${pluralize(sale.to_publish)} to publish`}
         sub="Changes not on the markets yet: the next sync publishes them"
       />,
@@ -306,7 +304,7 @@ function clientAlerts(
   if (stock.not_listed) {
     alerts.push(
       <Attention
-        key="unlisted" href={link({ to: "/$game/inventory", params: { game }, search: { view: "not_listed" } })} tone="off" cta="List all"
+        key="unlisted" href={link({ to: "/inventory", search: { view: "not_listed" } })} tone="off" cta="List all"
         title={`${intcomma(stock.not_listed)} SKU${pluralize(stock.not_listed)} not listed`}
         sub="In stock, not for sale on any market"
       />,
@@ -315,7 +313,7 @@ function clientAlerts(
   if (stock.stale) {
     alerts.push(
       <Attention
-        key="stale" href={link({ to: "/$game/inventory", params: { game }, search: { view: "stale" } })} tone="off" cta="See stock"
+        key="stale" href={link({ to: "/inventory", search: { view: "stale" } })} tone="off" cta="See stock"
         title={`${intcomma(stock.stale)} SKU${pluralize(stock.stale)} stale over 90 days`}
         sub="Added over 90 days ago; consider a bulk discount"
       />,
@@ -325,37 +323,34 @@ function clientAlerts(
 }
 
 /**
- * The dashboard: sales of the period (of the game chosen in the layout, one market or all), value on sale by set, and what is
+ * The dashboard: sales of the period (one market or all), value on sale by set, and what is
  * waiting. Market and period are in the URL (`?market=`, `?period=`).
  */
 export default function OverviewPage() {
   useDocumentTitle("Overview");
-  const game = useGame();
   const period = usePeriod();
   const market = useMarketParam();
   const router = useRouter();
   /** The href of a route (canonical: the route's search middlewares apply), for the rows built here. */
   const link = (to: ToOptions) => router.buildLocation(to).href;
-  const { data: games } = useGames();
   const overview = useQuery({
-    queryKey: ["overview", game, period, market],
-    queryFn: () => getOverview(game, { period: period === DEFAULT_PERIOD ? "" : period, market }),
+    queryKey: ["overview", period, market],
+    queryFn: () => getOverview({ period: period === DEFAULT_PERIOD ? "" : period, market }),
   });
   const data = overview.data;
   // Only an older backend needs the counters: for the "Needs attention" rows (no `alerts`) and the stock value tile
   // (no `sell_through`).
   const counters = !!data && (data.alerts === undefined || data.sell_through === undefined);
   const collection = useQuery({
-    queryKey: ["collection", game, NO_FILTERS.toString()], queryFn: () => getCollection(game, NO_FILTERS), enabled: counters,
+    queryKey: ["collection", NO_FILTERS.toString()], queryFn: () => getCollection(NO_FILTERS), enabled: counters,
   });
-  const listings = useQuery({ queryKey: ["listings", game, ""], queryFn: () => getListings(game, new URLSearchParams()), enabled: counters && !data?.alerts });
+  const listings = useQuery({ queryKey: ["listings", ""], queryFn: () => getListings(new URLSearchParams()), enabled: counters && !data?.alerts });
   const orders = useQuery({ queryKey: ["orders", ""], queryFn: () => getOrders(new URLSearchParams()), enabled: counters && !data?.alerts });
 
   const waiting = counters && (!collection.data || (!data?.alerts && (!listings.data || !orders.data)));
   if (!data || waiting) {
     return <PageState error={overview.error ?? collection.error ?? listings.error ?? orders.error} />;
   }
-  const gameName = games?.find((g) => g.slug === game)?.name ?? game;
   const periodInfo = PERIODS.find((p) => p.value === period)!;
 
   const revenue = data.revenue !== undefined ? data.revenue : data.revenue_30d;
@@ -371,7 +366,7 @@ export default function OverviewPage() {
 
   const alerts = data.alerts
     ? data.alerts.map((a, i) => <Attention key={`${a.kind}-${i}`} href={a.href} tone={a.tone} cta={ctaOf(a.kind)} title={a.title} sub={a.sub} />)
-    : clientAlerts(game, link, collection.data, listings.data, orders.data);
+    : clientAlerts(link, collection.data, listings.data, orders.data);
 
   const stock = collection.data?.stats;
 
@@ -380,7 +375,7 @@ export default function OverviewPage() {
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div className="flex flex-col gap-1">
             <h1 className="m-0 text-[22px] font-semibold tracking-[-.01em]">Overview</h1>
-            <span className="text-[13px] text-muted-foreground"><span>{today()} · </span>{gameName} · EUR</span>
+            <span className="text-[13px] text-muted-foreground"><span>{today()} · </span>EUR</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <MarketFilter />

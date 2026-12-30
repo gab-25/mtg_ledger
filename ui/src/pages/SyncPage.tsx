@@ -22,7 +22,6 @@ import { capfirst, naturalday, time } from "../format";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useMe } from "../hooks/useMe";
 import { MARKETS } from "./MarketFilter";
-import { useShownGame } from "../game";
 
 /** "Today, 18:05" like `{{ d|naturalday|capfirst }}, {{ d|time:"H:i" }}`, or "Never". */
 const when = (iso: string | null) => (iso ? `${capfirst(naturalday(iso))}, ${time(iso)}` : "Never");
@@ -30,7 +29,7 @@ const when = (iso: string | null) => (iso ? `${capfirst(naturalday(iso))}, ${tim
 /** The account section of each market (its anchor on the Account page). */
 const MARKET_ANCHOR: Record<MarketStatus["code"], string> = { cm: "cardmarket", ct: "cardtrader" };
 
-const route = getRouteApi("/_app/$game/sync");
+const route = getRouteApi("/_app/sync");
 
 const SERVICE_FILTER: FilterSpec = {
   kind: "enum", param: "service", label: "Service", options: MARKET_CODES.map((value) => ({ value, label: marketName(value) })),
@@ -38,7 +37,6 @@ const SERVICE_FILTER: FilterSpec = {
 
 /** ledger/sync.html: the markets (synced from here, by the app), the conflicts the sync found and the log. */
 export default function SyncPage() {
-  const game = useShownGame();
   useDocumentTitle("Sync");
   const search = route.useSearch();
   const params = toParams(search);
@@ -113,7 +111,7 @@ export default function SyncPage() {
         <p className={cn(HINT, "m-0")} data-slot="unpriced">
           {unpriced} listing{unpriced === 1 ? "" : "s"} to publish {unpriced === 1 ? "has" : "have"} no price yet: left out of the sync until the market price is read or you set one.
           {" "}
-          <PlainLink to="/$game/sale" params={{ game }} className="underline">See why in Listings</PlainLink>
+          <PlainLink to="/sale" className="underline">See why in Listings</PlainLink>
         </p>
       )}
 
@@ -139,7 +137,7 @@ export default function SyncPage() {
               </dl>
               <SyncPanel market={m.code} />
               <div className="flex flex-wrap items-center gap-2.5">
-                <Button asChild variant="ghost"><PlainLink to="/$game/settings" params={{ game }} hash={MARKET_ANCHOR[m.code]}>Settings</PlainLink></Button>
+                <Button asChild variant="ghost"><PlainLink to="/settings" hash={MARKET_ANCHOR[m.code]}>Settings</PlainLink></Button>
               </div>
               </article>
             </Card>

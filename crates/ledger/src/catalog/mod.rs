@@ -53,8 +53,8 @@ pub struct Row {
 }
 
 /// The id of a printing: `mtg:lea:161`, with `:variant` appended when there is one.
-pub fn row_id(game: &str, set_code: &str, number: &str, variant: &str) -> String {
-    let mut id = format!("{game}:{}:{number}", set_code.to_lowercase());
+pub fn row_id(set_code: &str, number: &str, variant: &str) -> String {
+    let mut id = format!("mtg:{}:{number}", set_code.to_lowercase());
     if !variant.is_empty() {
         id.push(':');
         id.push_str(variant);

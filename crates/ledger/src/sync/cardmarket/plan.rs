@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::format::{game_path, BulkRow, BULK_MAX_AMOUNT, BULK_MAX_ROWS};
+use super::format::{BulkRow, BULK_MAX_AMOUNT, BULK_MAX_ROWS};
 use super::lookup::cm_refusal;
 use crate::sync::cardtrader::plan::same_price as same_price_opt;
 use crate::sync::types::{ChangeResult, PlanAction, PlanChange, StockRow};
@@ -22,12 +22,6 @@ pub const HELD_IDENTICAL: &str =
     "identical to another listing of this sync: listed by a later sync";
 pub const MERGED: &str = "merged into an existing Cardmarket article";
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct GameWork {
-    pub game: String,
-    pub changes: Vec<PlanChange>,
-}
-
 fn failed(listing_id: i64, error: &str) -> ChangeResult {
     ChangeResult {
         listing_id,
@@ -41,17 +35,13 @@ fn has_product(change: &PlanChange) -> bool {
     change.item.cm_product_id.is_some_and(|p| p != 0)
 }
 
-/// Changes grouped by game; the ones Cardmarket can't take fail right away. A change without a Cardmarket product id
+/// The changes to work on; the ones Cardmarket can't take fail right away. A change without a Cardmarket product id
 /// stays when its item has a name and a set code (the adapter finds the product of a create, or takes an update's from
 /// its stock row), except a create of a variant, never matched automatically.
-pub fn split_plan(changes: &[PlanChange]) -> (Vec<GameWork>, Vec<ChangeResult>) {
-    let mut work: Vec<GameWork> = Vec::new();
+pub fn split_plan(changes: &[PlanChange]) -> (Vec<PlanChange>, Vec<ChangeResult>) {
+    let mut work: Vec<PlanChange> = Vec::new();
     let mut out_failed: Vec<ChangeResult> = Vec::new();
     for change in changes {
-        if let Err(e) = game_path(&change.item.game) {
-            out_failed.push(failed(change.listing_id, &e.to_string()));
-            continue;
-        }
         if change.action != PlanAction::Delete && !has_product(change) {
             if change.item.name.is_empty() || change.item.set_code.is_empty() {
                 out_failed.push(failed(
@@ -79,13 +69,7 @@ pub fn split_plan(changes: &[PlanChange]) -> (Vec<GameWork>, Vec<ChangeResult>) 
             });
             continue;
         }
-        match work.iter_mut().find(|w| w.game == change.item.game) {
-            Some(w) => w.changes.push(change.clone()),
-            None => work.push(GameWork {
-                game: change.item.game.clone(),
-                changes: vec![change.clone()],
-            }),
-        }
+        work.push(change.clone());
     }
     (work, out_failed)
 }
@@ -115,7 +99,7 @@ fn same_article(a: &PlanChange, b: &PlanChange) -> bool {
         && same_price(&a.price, &b.price)
 }
 
-/// The creates of one game (each with its Cardmarket product) cut in bulk listing batches of at most `BULK_MAX_ROWS`, in
+/// The creates (each with its Cardmarket product) cut in bulk listing batches of at most `BULK_MAX_ROWS`, in
 /// plan order; a create identical to an earlier one of the run is held for a later sync.
 pub fn plan_batches(creates: &[PlanChange]) -> (Vec<Vec<PlanChange>>, Vec<ChangeResult>) {
     let mut kept: Vec<PlanChange> = Vec::new();
@@ -171,7 +155,7 @@ fn shows(row: &StockRow) -> String {
     )
 }
 
-/// Results of the changes of one game, comparing the stock before and after the work. `notes`: per listing id, a message
+/// Results of the changes, comparing the stock before and after the work. `notes`: per listing id, a message
 /// to add to its failure (e.g. what Cardmarket answered to its action). `assigned`: the articles the bulk answers
 /// named, per create.
 pub fn reconcile(

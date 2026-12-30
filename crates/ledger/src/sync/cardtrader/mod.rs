@@ -7,7 +7,7 @@ pub mod format;
 pub mod lookup;
 pub mod plan;
 
-pub use adapter::{inventory_games, resolve_blueprints, run, ship, CtBlueprintLookup};
+pub use adapter::{reads_inventory, resolve_blueprints, run, ship, CtBlueprintLookup};
 
 pub const NOT_LOGGED_IN: &str =
     "Not logged in to CardTrader: log in in the CardTrader window and try again.";

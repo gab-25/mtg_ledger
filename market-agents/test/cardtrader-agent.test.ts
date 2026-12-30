@@ -51,27 +51,10 @@ describe("CardTrader agent", () => {
       "GET /en-EU/users/ledgershop.json?game=1&page=1": { body: JSON.stringify({ ...first, products_last_page_reached: false }), type: "application/json" },
       "GET /en-EU/users/ledgershop.json?game=1&page=2": { body: JSON.stringify({ ...first, products: [{ ...first.products[0], id: 2 }] }), type: "application/json" },
     });
-    const out = await agent.handle({ cmd: "readInventory", gameIds: [1] });
+    const out = await agent.handle({ cmd: "readInventory" });
     expect(out.ok && (out.value as Array<{ market_listing_id: string }>).map((r) => r.market_listing_id)).toEqual(["474097907", "2"]);
     expect(paths()).toEqual(["GET /en-EU/users/ledgershop.json?game=1&page=1", "GET /en-EU/users/ledgershop.json?game=1&page=2"]);
     expect(requests[1]!.at - requests[0]!.at).toBeGreaterThanOrEqual(MIN_REQUEST_GAP_MS);
-  });
-
-  it("reads the inventory one game at a time (My items answers one game per request)", async () => {
-    const first = JSON.parse(fixture("cardtrader/inventory-page.json"));
-    const { agent, paths } = site({
-      "GET /en-EU/users/ledgershop.json?game=1&page=1": json("inventory-page.json"),
-      "GET /en-EU/users/ledgershop.json?game=18&page=1": { body: JSON.stringify({ ...first, products: [{ ...first.products[0], id: 7, game_id: 18 }] }), type: "application/json" },
-    });
-    const out = await agent.handle({ cmd: "readInventory", gameIds: [1, 18, 1] });
-    expect(out.ok && (out.value as Array<{ market_listing_id: string }>).map((r) => r.market_listing_id)).toEqual(["474097907", "7"]);
-    expect(paths()).toEqual(["GET /en-EU/users/ledgershop.json?game=1&page=1", "GET /en-EU/users/ledgershop.json?game=18&page=1"]);
-  });
-
-  it("reads no inventory without a game", async () => {
-    const { agent, requests } = site({});
-    expect(await agent.handle({ cmd: "readInventory", gameIds: [] })).toEqual({ ok: true, value: [] });
-    expect(requests).toHaveLength(0);
   });
 
   it("reads products as they are now, with their tag (null when deleted)", async () => {
@@ -82,7 +65,7 @@ describe("CardTrader agent", () => {
 
   it("waits for the inventory index to settle when asked", async () => {
     const { agent, requests, clock } = site({ "GET /en-EU/users/ledgershop.json?game=1&page=1": json("inventory-page.json") });
-    await agent.handle({ cmd: "readInventory", gameIds: [1], settle: true });
+    await agent.handle({ cmd: "readInventory", settle: true });
     expect(requests[0]!.at).toBeGreaterThanOrEqual(INDEX_SETTLE_MS);
     expect(clock()).toBeGreaterThan(0);
   });
@@ -94,7 +77,7 @@ describe("CardTrader agent", () => {
       "POST /en-EU/product_imports/9474248": page("import-processing.html"),
       "GET /en-EU/product_imports/9474248": [page("import-processing.html"), page("import-result.html")],
     });
-    expect(await agent.handle({ cmd: "importProducts", gameId: 5, columns: ["mkm_id", "quantity"], csv: "mkm_id,quantity\r\n1,1\r\n" })).toEqual({
+    expect(await agent.handle({ cmd: "importProducts", columns: ["mkm_id", "quantity"], csv: "mkm_id,quantity\r\n1,1\r\n" })).toEqual({
       ok: true, value: { message: "1 rows, 0 with errors, 0 with warnings, 1 items created", errors: 0 },
     });
     expect(paths()).toEqual([
@@ -106,7 +89,7 @@ describe("CardTrader agent", () => {
     expect(await (upload.get("product_import[csv]") as File).text()).toBe("mkm_id,quantity\r\n1,1\r\n");
     const mapping = form(requests[2]!.body);
     expect(mapping.get("_method")).toBe("patch");
-    expect(mapping.get("product_import[game_id]")).toBe("5");
+    expect(mapping.get("product_import[game_id]")).toBe("1");
     expect(mapping.get("product_import[replace_stock]")).toBe("false");
     expect(mapping.getAll("product_import[csv_column_names][]")).toEqual(["mkm_id", "quantity"]);
     expect(requests[3]!.at - requests[2]!.at).toBeGreaterThanOrEqual(IMPORT_POLL_GAP_MS);
@@ -159,7 +142,7 @@ describe("CardTrader agent", () => {
     const { agent } = site({
       "GET /en-EU/users/ledgershop.json?game=1&page=1": { body: "<title>Just a moment...</title>", status: 403, headers: { "cf-mitigated": "challenge" } },
     });
-    expect(await agent.handle({ cmd: "readInventory", gameIds: [1] })).toEqual({
+    expect(await agent.handle({ cmd: "readInventory" })).toEqual({
       ok: false, error: "CardTrader asks you to confirm you're human: complete the check in the CardTrader tab, then sync again.",
     });
   });
@@ -227,28 +210,31 @@ describe("CardTrader agent", () => {
     });
   });
 
-  it("downloads a game's blueprints once and returns only the named cards", async () => {
+  it("downloads Magic's blueprints once and returns only the named cards, with the singles categories", async () => {
     const big = JSON.stringify([...JSON.parse(fixture("cardtrader/manasearch-blueprints.json")),
       ...Array.from({ length: 80_000 }, (_, i) => ({ rid: 1_000_000 + i, n: `Filler ${i} - ${i}/999`, c: 73, xx: "zz", x: "Filler", cn: String(i) }))]);
-    const { agent, paths } = site({ "GET /en-EU/manasearch/5/blueprints.json?pool_items_locale=en": { body: big, type: "application/json" } });
-    const out = await agent.handle({ cmd: "findBlueprints", gameId: 5, game: "pokemon", names: ["pikachu", "evolving skies booster box"] });
+    const { agent, paths } = site({
+      "GET /en-EU/manasearch/1/blueprints.json?pool_items_locale=en": { body: big, type: "application/json" },
+      "GET /en-EU/manasearch/1/categories.json?pool_items_locale=en": json("manasearch-categories.json"),
+    });
+    const out = await agent.handle({ cmd: "findBlueprints", names: ["pikachu", "evolving skies booster box"] });
     expect(out.ok && (out.value as { rows: CtBlueprint[] }).rows.map((r) => r.rid).sort()).toEqual([111205, 111384, 118370, 121526, 129150, 161018, 317182, 406713, 413059, 413160, 413202].sort());
-    expect(out.ok && (out.value as { singles: number[] }).singles).toEqual([73]);
-    expect(paths()).toEqual(["GET /en-EU/manasearch/5/blueprints.json?pool_items_locale=en"]);
+    expect(out.ok && (out.value as { singles: number[] }).singles).toEqual([1]);
+    expect(paths()).toEqual(["GET /en-EU/manasearch/1/blueprints.json?pool_items_locale=en", "GET /en-EU/manasearch/1/categories.json?pool_items_locale=en"]);
   });
 
-  it("matches names that contain \" - \" themselves (Lorcana)", async () => {
+  it("matches names that contain \" - \" themselves", async () => {
     const rows = [{ rid: 1, n: "Elsa - Snow Queen - 42/204", c: 1, xx: "tfc", x: "The First Chapter", cn: "42" },
       { rid: 2, n: "Elsa - Spirit of Winter - 42/204", c: 1, xx: "tfc", x: "The First Chapter", cn: "42" }];
-    const { agent } = site({ "GET /en-EU/manasearch/18/blueprints.json?pool_items_locale=en": { body: JSON.stringify(rows), type: "application/json" } });
-    const out = await agent.handle({ cmd: "findBlueprints", gameId: 18, game: "lorcana", names: ["Elsa - Snow Queen"] });
+    const { agent } = site({ "GET /en-EU/manasearch/1/blueprints.json?pool_items_locale=en": { body: JSON.stringify(rows), type: "application/json" } });
+    const out = await agent.handle({ cmd: "findBlueprints", names: ["Elsa - Snow Queen"] });
     expect(out.ok && (out.value as { rows: CtBlueprint[] }).rows.map((r) => r.rid)).toEqual([1]);
   });
 
-  it("asks the categories of a game whose singles category is not known", async () => {
+  it("asks Magic's categories for its singles category", async () => {
     const rows = [{ rid: 1609, n: "Llanowar Elves", c: 1, xx: "dom", x: "Dominaria", cn: "168" }];
     const { agent, requests, paths } = site({ "GET /en-EU/manasearch/1/blueprints.json?pool_items_locale=en": { body: JSON.stringify(rows), type: "application/json" } });
-    const out = await agent.handle({ cmd: "findBlueprints", gameId: 1, game: "mtg", names: ["llanowar elves"] });
+    const out = await agent.handle({ cmd: "findBlueprints", names: ["llanowar elves"] });
     expect(out).toEqual({ ok: true, value: { rows: [{ rid: 1609, n: "Llanowar Elves", c: 1, xx: "dom", x: "Dominaria", cn: "168" }], singles: [] } });
     expect(paths()).toEqual(["GET /en-EU/manasearch/1/blueprints.json?pool_items_locale=en", "GET /en-EU/manasearch/1/categories.json?pool_items_locale=en"]);
     expect(requests[1]!.at - requests[0]!.at).toBeGreaterThanOrEqual(MIN_REQUEST_GAP_MS);
@@ -257,12 +243,12 @@ describe("CardTrader agent", () => {
       "GET /en-EU/manasearch/1/blueprints.json?pool_items_locale=en": { body: JSON.stringify(rows), type: "application/json" },
       "GET /en-EU/manasearch/1/categories.json?pool_items_locale=en": json("manasearch-categories.json"),
     });
-    expect(await known.agent.handle({ cmd: "findBlueprints", gameId: 1, game: "mtg", names: ["llanowar elves"] })).toMatchObject({ ok: true, value: { singles: [1] } });
+    expect(await known.agent.handle({ cmd: "findBlueprints", names: ["llanowar elves"] })).toMatchObject({ ok: true, value: { singles: [1] } });
   });
 
   it("fails on blueprints of an unknown shape", async () => {
-    const { agent } = site({ "GET /en-EU/manasearch/5/blueprints.json?pool_items_locale=en": { body: JSON.stringify({ products: [] }), type: "application/json" } });
-    expect(await agent.handle({ cmd: "findBlueprints", gameId: 5, game: "pokemon", names: ["pikachu"] })).toEqual({ ok: false, error: "CardTrader blueprints have an unknown shape" });
+    const { agent } = site({ "GET /en-EU/manasearch/1/blueprints.json?pool_items_locale=en": { body: JSON.stringify({ products: [] }), type: "application/json" } });
+    expect(await agent.handle({ cmd: "findBlueprints", names: ["pikachu"] })).toEqual({ ok: false, error: "CardTrader blueprints have an unknown shape" });
   });
 
   it("reads the offers of a blueprint with one paced POST carrying the page's CSRF token", async () => {

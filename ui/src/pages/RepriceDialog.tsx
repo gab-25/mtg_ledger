@@ -48,7 +48,6 @@ export const listingOn = (r: Pick<CollectionRow, "listings">, market: Market) =>
 export type RepriceRow = Pick<CollectionRow, "id" | "quantity" | "listing_price" | "listings">;
 
 type Props = {
-  game: string;
   /** The selected items. */
   rows: RepriceRow[];
   open: boolean;
@@ -59,14 +58,14 @@ type Props = {
 
 /** ModalReprice: new prices for the selected items (vs a reference, by a fixed change, or one price), previewed by a
  * server dry run that applies the floors and "hold below cost" like the real run. */
-export default function RepriceDialog({ game, rows, open, close, onDone }: Props) {
+export default function RepriceDialog({ rows, open, close, onDone }: Props) {
   const n = rows.length;
   return (
     <Dialog open={open} onOpenChange={(o) => !o && close()}>
       {open && (
         <DialogContent title={`Reprice ${n} ${pluralize(n, "listing", "listings")}`}
           className="w-[min(760px,calc(100vw-48px))]">
-          <RepriceForm game={game} rows={rows} close={close} onDone={onDone} />
+          <RepriceForm rows={rows} close={close} onDone={onDone} />
         </DialogContent>
       )}
     </Dialog>
@@ -85,7 +84,7 @@ type Params = Omit<AdhocFields, "dry_run">;
 const moves = (r: AdhocPreview["results"][number], markets: Market[]) =>
   markets.some((m) => r.new[m] !== null && r.new[m] !== r.now[m]);
 
-function RepriceForm({ game, rows, close, onDone }: Omit<Props, "open">) {
+function RepriceForm({ rows, close, onDone }: Omit<Props, "open">) {
   const [mode, setMode] = useState<AdhocMode>("market_pct");
   const [value, setValue] = useState(START.market_pct);
   const [unit, setUnit] = useState<"pct" | "eur">("pct");
@@ -101,7 +100,7 @@ function RepriceForm({ game, rows, close, onDone }: Omit<Props, "open">) {
   const shown: Params = JSON.parse(settled);
   const valid = shown.value !== "" && Number.isFinite(Number(shown.value));
   const preview = useQuery({
-    queryKey: ["repricing", "adhoc", game, settled],
+    queryKey: ["repricing", "adhoc", settled],
     queryFn: () => adhocReprice({ ...shown, dry_run: true }),
     enabled: valid,
     placeholderData: keepPreviousData,

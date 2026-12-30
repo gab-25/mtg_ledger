@@ -10,7 +10,6 @@ use serde_json::{json, Map, Value};
 use super::auth::{cookie, csrf_cookie_header, random_token, CSRF_COOKIE};
 use super::collection::{blocking, success};
 use super::errors::ApiError;
-use super::game::GameParam;
 use super::AppState;
 use crate::collection::items::{checkbox, fail, field, keep, text, FieldErrors, REQUIRED};
 use crate::domain::Condition;
@@ -48,9 +47,7 @@ fn account(conn: &Connection) -> rusqlite::Result<Account> {
 }
 
 /// `GET /api/me/`: the single local user, the sidebar counters and the markets' connections.
-pub async fn me(game: GameParam, State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
-    // Magic is the only game: `?game=` is accepted and changes nothing.
-    let _ = game;
+pub async fn me(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
     let (joined, user, counts, markets, last_seen) = blocking(&state, |conn| {
         let imported_at: Option<String> =
             conn.query_row("SELECT imported_at FROM catalog_state", [], |r| r.get(0))?;

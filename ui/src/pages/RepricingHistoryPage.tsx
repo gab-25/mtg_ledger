@@ -18,7 +18,6 @@ import { NUM } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import { dateTime, euro, intcomma } from "../format";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
-import { useGame } from "../game";
 import { MARKETS } from "./MarketFilter";
 
 const TRIGGER: Record<Run["trigger"], string> = { manual: "Run now", sync: "Before sync", adhoc: "Bulk reprice" };
@@ -36,25 +35,23 @@ const TONE_TEXT = "data-[tone=ok]:text-ok data-[tone=bad]:text-danger";
 
 /** A link back to the rules, over a page's title. */
 export function BackToRules({ history = false }: { history?: boolean }) {
-  const game = useGame();
   const cls = "font-sans text-xs font-semibold tracking-[.06em] text-brand uppercase no-underline";
   return history
-    ? <PlainLink to="/$game/repricing/history" params={{ game }} className={cls}>← Repricing history</PlainLink>
-    : <PlainLink to="/$game/repricing" params={{ game }} className={cls}>← Repricing rules</PlainLink>;
+    ? <PlainLink to="/repricing/history" className={cls}>← Repricing history</PlainLink>
+    : <PlainLink to="/repricing" className={cls}>← Repricing rules</PlainLink>;
 }
 
-const historyRoute = getRouteApi("/_app/$game/repricing/history/");
+const historyRoute = getRouteApi("/_app/repricing/history/");
 
 /** Every run of the rules (the last 50): when, what started it and what it changed. */
 export default function RepricingHistoryPage() {
-  const game = useGame();
   useDocumentTitle("Repricing history");
   const search = historyRoute.useSearch();
   const params = toParams(search);
   const runs = useQuery({
     queryKey: ["repricing", "runs", params.toString()], queryFn: () => getRuns(params), placeholderData: (prev) => prev,
   });
-  const columns = useMemo(() => runColumns(game), [game]);
+  const columns = useMemo(() => runColumns(), []);
   if (!runs.data) return <PageState error={runs.error} />;
   const filtered = hasColumnFilters(search);
 
@@ -74,13 +71,13 @@ export default function RepricingHistoryPage() {
 const cell = "py-2.5 text-[13px]";
 const range = (param: string, label: string): FilterSpec => ({ kind: "range", param, label });
 
-const runColumns = (game: string): ColumnDef<Run>[] => [
+const runColumns = (): ColumnDef<Run>[] => [
   {
     id: "started", header: "When",
     meta: { sort: "started", filters: [{ kind: "dates", param: "started", label: "When" }], className: cn(cell, "whitespace-nowrap") },
     cell: ({ row: { original: r } }) => (
       <>
-        <PlainLink to="/$game/repricing/history/$id" params={{ game, id: r.id }} className="font-medium text-foreground no-underline hover:text-brand">
+        <PlainLink to="/repricing/history/$id" params={{ id: r.id }} className="font-medium text-foreground no-underline hover:text-brand">
           {dateTime(r.started_at)}
         </PlainLink>
         {r.dry_run && <span className="ml-2 text-xs text-muted-foreground">dry run</span>}
@@ -117,7 +114,7 @@ const runColumns = (game: string): ColumnDef<Run>[] => [
   },
 ];
 
-const runRoute = getRouteApi("/_app/$game/repricing/history/$id");
+const runRoute = getRouteApi("/_app/repricing/history/$id");
 
 /** One run: its figures and every price it changed, paged. */
 export function RepricingRunPage() {

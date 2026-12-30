@@ -23,13 +23,13 @@ fn quote_plus(s: &str, out: &mut String) {
     }
 }
 
-/// A collection query string without `page` and `game` (and without a leading `?`), blank values dropped, an old
+/// A collection query string without `page` (and without a leading `?`), blank values dropped, an old
 /// `view` key replaced by its current one.
 pub fn clean_query(value: &str) -> String {
     let value = value.trim().trim_start_matches('?');
     let mut out = String::new();
     for (k, v) in url::form_urlencoded::parse(value.as_bytes()) {
-        if v.is_empty() || k == "page" || k == "game" {
+        if v.is_empty() || k == "page" {
             continue;
         }
         let v = if k == "view" {

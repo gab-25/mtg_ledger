@@ -12,16 +12,14 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CODE, EMPTY, HINT, NOTE } from "@/lib/styles";
 import { cn } from "@/lib/utils";
-import { useGame } from "../game";
 import { useDialogParam } from "../hooks/useDialogParam";
 import { intcomma, pluralize } from "../format";
 import { failureOf } from "./ListingDialog";
 import { DIALOG_FOOT } from "./RepriceDialog";
 
-/** The old page `/<game>/cards/import`: the import is now a dialog over the inventory. */
+/** The old page `/cards/import`: the import is now a dialog over the inventory. */
 export default function ImportPage() {
-  const game = useGame();
-  return <Navigate to="/$game/inventory" params={{ game }} search={{ import: 1 }} replace />;
+  return <Navigate to="/inventory" search={{ import: 1 }} replace />;
 }
 
 /** The dialog's query param: `?import=1` (useDialogParam takes any name whose value is a number). */
@@ -126,13 +124,12 @@ function Steps({ current }: { current: Step }) {
 }
 
 function ImportSteps({ close }: { close: () => void }) {
-  const game = useGame();
   const columns = useQuery({ queryKey: ["import-columns"], queryFn: getImportColumns });
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [readError, setReadError] = useState("");
   const [done, setDone] = useState<Msg[] | null>(null);
-  const upload = useAction(() => importCsv(game, file), { navigates: true });
+  const upload = useAction(() => importCsv(file), { navigates: true });
   const step: Step = done ? 3 : preview ? 2 : 1;
 
   if (!columns.data) {
@@ -177,7 +174,7 @@ function ImportSteps({ close }: { close: () => void }) {
           <p className={cn(HINT, "m-0")}>
             Columns: {cols}. Only <code className={CODE}>set</code> is required.
             Rows matching a card, condition, language and foil you have update its quantity; the others are added. The
-            same format is produced by <a href={exportUrl(game)}>Export CSV</a>.
+            same format is produced by <a href={exportUrl()}>Export CSV</a>.
           </p>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="id_file">CSV file</Label>

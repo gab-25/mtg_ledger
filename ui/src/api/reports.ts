@@ -6,8 +6,6 @@ export type ReportParams = {
   /** "YYYY-MM-DD"; both omitted = the last 30 days. */
   from?: string;
   to?: string;
-  /** The game's slug: a report is always of one game. */
-  game: string;
   /** "" (or omitted) for every market. */
   market?: Market | "";
 };
@@ -36,18 +34,17 @@ export type Report = {
   by_market: { market: Market; share_pct: string; net_sales: string; orders: number; fees: string; margin_pct: string | null }[];
   /** The top 50 sets by net sales. */
   by_set: {
-    name: string; code: string; game: string; units: number; net_sales: string; profit: string | null;
+    name: string; code: string; units: number; net_sales: string; profit: string | null;
     margin_pct: string | null; days_to_sell: number | null;
   }[];
   /** ISO 3166 alpha-2 codes ("" when unknown). */
   by_country: { code: string; orders: number; share_pct: string }[];
 };
 
-function reportQuery({ from, to, game, market }: ReportParams): string {
+function reportQuery({ from, to, market }: ReportParams): string {
   const query = new URLSearchParams();
   if (from) query.set("from", from);
   if (to) query.set("to", to);
-  query.set("game", game);
   if (market) query.set("market", market);
   return `?${query}`;
 }

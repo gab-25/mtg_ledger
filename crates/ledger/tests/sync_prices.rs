@@ -180,7 +180,7 @@ fn needed_lists_never_read_then_stale() {
         assert_eq!(first.item.printing_id, COUNTERSPELL);
         assert_eq!(first.item.name, "Counterspell");
         assert_eq!(first.item.set_code, "dmr");
-        assert_eq!(first.item.game, "mtg");
+
         Ok(())
     })
     .unwrap();

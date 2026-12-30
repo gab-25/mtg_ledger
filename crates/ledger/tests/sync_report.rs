@@ -204,7 +204,7 @@ fn plan_item_fields() {
         keys.sort();
         let mut want = vec![
             "id", "printing_id", "name", "set_code", "set_name", "cm_expansion_name", "collector_number", "variant",
-            "rarity", "kind", "game", "cm_product_id", "ct_blueprint_id", "condition", "language", "foil",
+            "rarity", "kind", "cm_product_id", "ct_blueprint_id", "condition", "language", "foil",
         ];
         want.sort();
         assert_eq!(keys, want);
@@ -213,7 +213,7 @@ fn plan_item_fields() {
             json!({
                 "id": counter, "printing_id": COUNTERSPELL, "name": "Counterspell", "set_code": "dmr",
                 "set_name": "Dominaria Remastered", "cm_expansion_name": null, "collector_number": "45",
-                "variant": "", "rarity": "", "kind": "card", "game": "mtg", "cm_product_id": 1201,
+                "variant": "", "rarity": "", "kind": "card", "cm_product_id": 1201,
                 "ct_blueprint_id": null, "condition": "NM", "language": "IT", "foil": false
             })
         );
@@ -335,10 +335,10 @@ fn actions() {
 }
 
 #[test]
-fn plan_names_the_games_to_read() {
+fn plan_says_whether_the_market_has_listings() {
     let db = setup();
     db.with(|c| {
-        assert_eq!(plan(c, Market::CardTrader)?.games, Some(vec![]));
+        assert!(!plan(c, Market::CardTrader)?.has_listings);
         // a listing with nothing to push still makes the agent read the market's stock
         L {
             status: "sold",
@@ -348,8 +348,8 @@ fn plan_names_the_games_to_read() {
         .on(c, item(c, RAGAVAN));
         let p = plan(c, Market::CardTrader)?;
         assert!(p.changes.is_empty());
-        assert_eq!(p.games, Some(vec!["mtg".to_owned()]));
-        assert_eq!(plan(c, Market::Cardmarket)?.games, Some(vec![]));
+        assert!(p.has_listings);
+        assert!(!plan(c, Market::Cardmarket)?.has_listings);
         Ok(())
     })
     .unwrap();

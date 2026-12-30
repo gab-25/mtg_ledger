@@ -38,7 +38,7 @@ beforeEach(() => {
 
 describe("SettingsPage", () => {
   it("shows the shop, the markets and the preferences, no profile", async () => {
-    renderPage("/mtg/settings/");
+    renderPage("/settings/");
     expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
     expect(screen.getByText("How MTG Ledger works with your markets.")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Profile" })).not.toBeInTheDocument();
@@ -64,7 +64,7 @@ describe("SettingsPage", () => {
 
   it("chooses the theme: saved in this browser and applied at once", async () => {
     localStorage.clear();
-    renderPage("/mtg/settings/");
+    renderPage("/settings/");
     const theme = await screen.findByRole("radiogroup", { name: "Theme" });
     expect(within(theme).getByRole("radio", { name: "System" })).toBeChecked();
     await userEvent.click(within(theme).getByRole("radio", { name: "Dark" }));
@@ -81,7 +81,7 @@ describe("SettingsPage", () => {
     vi.mocked(api.updateProfile)
       .mockRejectedValueOnce(new ApiError("x", 400, "invalid", undefined, { shop_name: ["Ensure this field has no more than 120 characters."] }))
       .mockResolvedValueOnce(ok("Profile updated."));
-    renderPage("/mtg/settings/");
+    renderPage("/settings/");
     const shop = await screen.findByLabelText("Shop name");
     expect(screen.queryByLabelText("VAT number")).not.toBeInTheDocument();
     expect(shop).toHaveValue("Northgate Cards");
@@ -98,12 +98,12 @@ describe("SettingsPage", () => {
   });
 
   it("an empty shop name by default", async () => {
-    renderPage("/mtg/settings/");
+    renderPage("/settings/");
     expect(await screen.findByLabelText("Shop name")).toHaveValue("");
   });
 
   it("no security section: no password change and no activity", async () => {
-    renderPage("/mtg/settings/");
+    renderPage("/settings/");
     await screen.findByRole("heading", { level: 1, name: "Settings" });
     expect(screen.queryByRole("region", { name: "Security" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /password/i })).not.toBeInTheDocument();
@@ -112,7 +112,7 @@ describe("SettingsPage", () => {
 
   it("selling switches and defaults are saved when changed", async () => {
     vi.mocked(api.updateSettings).mockResolvedValue(ok("Settings saved."));
-    renderPage("/mtg/settings/");
+    renderPage("/settings/");
     const group = await screen.findByRole("group", { name: "Selling settings" });
     const auto = await within(group).findByRole("switch", { name: "Import paid orders automatically" });
     expect(auto).toHaveAttribute("aria-checked", "true");
@@ -136,7 +136,7 @@ describe("SettingsPage", () => {
 
   it("CardTrader connects like Cardmarket: synced status, no Sync button", async () => {
     mockMe(ctSynced());
-    renderPage("/mtg/settings/");
+    renderPage("/settings/");
     const ct = await screen.findByRole("group", { name: "CardTrader connection" });
     expect(within(ct).getByText("Synced")).toHaveAttribute("data-tone", "ok");
     expect(ct).toHaveTextContent("Last sync 5 minutes ago.");
@@ -147,7 +147,7 @@ describe("SettingsPage", () => {
   it("opening #cardtrader scrolls to the section", async () => {
     const scroll = vi.fn();
     Element.prototype.scrollIntoView = scroll;
-    renderPage("/mtg/settings/#cardtrader");
+    renderPage("/settings/#cardtrader");
     await screen.findByRole("group", { name: "CardTrader connection" });
     await vi.waitFor(() => expect(scroll).toHaveBeenCalled());
     expect(scroll.mock.contexts[0]).toHaveAttribute("id", "cardtrader");
@@ -155,7 +155,7 @@ describe("SettingsPage", () => {
 
   describe("connected markets", () => {
     it("no extension pairing: no pair button, no paired browsers", async () => {
-      renderPage("/mtg/settings/");
+      renderPage("/settings/");
       const markets = await screen.findByRole("region", { name: "Connected markets" });
       expect(within(markets).queryByRole("group", { name: "CardLedger extension" })).not.toBeInTheDocument();
       expect(within(markets).queryByRole("button", { name: /pair|revoke/i })).not.toBeInTheDocument();
@@ -172,7 +172,7 @@ describe("SettingsPage", () => {
           { code: "ct", name: "CardTrader", connected: true, status: "never", last_sync: null, handle: "NorthgateCards" },
         ],
       });
-      renderPage("/mtg/settings/");
+      renderPage("/settings/");
       const markets = await screen.findByRole("region", { name: "Connected markets" });
       const rows = markets.querySelectorAll("div[data-market]");
       expect([...rows].map((r) => r.getAttribute("data-market"))).toEqual(["ct", "cm"]);
@@ -188,7 +188,7 @@ describe("SettingsPage", () => {
   it("one page, no section nav: the anchors scroll to the sections", async () => {
     const scroll = vi.fn();
     Element.prototype.scrollIntoView = scroll;
-    renderPage("/mtg/settings#preferences");
+    renderPage("/settings#preferences");
     expect(await screen.findByRole("region", { name: "Preferences" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Account sections" })).not.toBeInTheDocument();
     await vi.waitFor(() => expect(scroll.mock.contexts.at(-1)).toHaveAttribute("id", "preferences"));
@@ -197,7 +197,7 @@ describe("SettingsPage", () => {
   it("following the same #anchor link again scrolls again", async () => {
     const scroll = vi.fn();
     Element.prototype.scrollIntoView = scroll;
-    renderPage("/mtg/settings", <Link to="/$game/settings" params={{ game: "mtg" }} hash="cardtrader">Go to CardTrader</Link>);
+    renderPage("/settings", <Link to="/settings" hash="cardtrader">Go to CardTrader</Link>);
     const link = await screen.findByRole("link", { name: "Go to CardTrader" });
     await userEvent.click(link);
     await vi.waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));

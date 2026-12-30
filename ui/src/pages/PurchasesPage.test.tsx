@@ -58,7 +58,7 @@ describe("PurchasesPage", () => {
 
   it("sorts by Paid from its header", async () => {
     const user = userEvent.setup();
-    renderPage("/mtg/purchases");
+    renderPage("/purchases");
     await user.click(await screen.findByRole("button", { name: /^Paid, / }));
     await user.click(await screen.findByRole("button", { name: "Descending" }));
     await waitFor(() => expect(api.getPurchases).toHaveBeenLastCalledWith(new URLSearchParams("ordering=-paid&tab=all")));
@@ -66,7 +66,7 @@ describe("PurchasesPage", () => {
 
   it("filters by seller from its header, keeping the tab", async () => {
     const user = userEvent.setup();
-    renderPage("/mtg/purchases?tab=listing&page=2");
+    renderPage("/purchases?tab=listing&page=2");
     await user.click(await screen.findByRole("button", { name: /^Seller, / }));
     await user.type(await screen.findByRole("textbox", { name: "Seller" }), "kev");
     await user.click(screen.getByRole("button", { name: "Apply" }));
@@ -76,7 +76,7 @@ describe("PurchasesPage", () => {
 
   it("no lots for a filter keep the headers and the chips; the tab counts are the response's", async () => {
     vi.mocked(api.getPurchases).mockResolvedValue(page({ results: [], count: 0, num_pages: 1 }));
-    renderPage("/mtg/purchases?status=done");
+    renderPage("/purchases?status=done");
     expect(await screen.findByText("No lots here.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Status, / })).toBeInTheDocument();
     expect(screen.getByText("Status: Done")).toBeInTheDocument();
@@ -84,11 +84,11 @@ describe("PurchasesPage", () => {
   });
 
   it("shows the figures, the tabs and the lots", async () => {
-    renderPage("/mtg/purchases");
+    renderPage("/purchases");
     expect(await screen.findByRole("heading", { level: 1, name: "Purchases" })).toBeInTheDocument();
     expect(document.title).toBe("Purchases · MTG Ledger");
     expect(api.getPurchases).toHaveBeenCalledWith(new URLSearchParams("tab=all"));
-    expect(screen.getByRole("link", { name: "+ New purchase" })).toHaveAttribute("href", "/mtg/purchases?purchase=new");
+    expect(screen.getByRole("link", { name: "+ New purchase" })).toHaveAttribute("href", "/purchases?purchase=new");
     expect(screen.queryByText("Buylist prices")).toBeNull();
 
     const kpis = screen.getByRole("region", { name: "Purchase figures" });
@@ -99,7 +99,7 @@ describe("PurchasesPage", () => {
 
     const tabs = screen.getByRole("navigation", { name: "Lot status" });
     expect(within(tabs).getByRole("link", { name: /All lots/ })).toHaveAttribute("aria-current", "true");
-    expect(within(tabs).getByRole("link", { name: /To grade/ })).toHaveAttribute("href", "/mtg/purchases?tab=to_grade");
+    expect(within(tabs).getByRole("link", { name: /To grade/ })).toHaveAttribute("href", "/purchases?tab=to_grade");
 
     const rows = within(screen.getByRole("region", { name: "Lots" })).getAllByRole("row");
     expect(rows[1]).toHaveTextContent("PL-0412");
@@ -114,7 +114,7 @@ describe("PurchasesPage", () => {
   });
 
   it("selecting a lot shows its detail, progress and attachments", async () => {
-    renderPage("/pokemon/purchases");
+    renderPage("/purchases");
     const rows = within(await screen.findByRole("region", { name: "Lots" })).getAllByRole("row");
     await userEvent.click(rows[1]);
     const aside = screen.getByRole("complementary", { name: "Lot detail" });
@@ -131,11 +131,11 @@ describe("PurchasesPage", () => {
     expect(aside).not.toHaveTextContent(/trend|top card|return/i);
     expect(within(aside).getByRole("link", { name: "receipt.pdf" })).toHaveAttribute("href", "/media/receipt.pdf");
     expect(within(aside).getByRole("textbox", { name: "Notes" })).toHaveValue("Two binders.");
-    expect(within(aside).getByRole("link", { name: "Open lot" })).toHaveAttribute("href", "/pokemon/inventory?lot=PL-0412");
+    expect(within(aside).getByRole("link", { name: "Open lot" })).toHaveAttribute("href", "/inventory?lot=PL-0412");
   });
 
   it("the status select saves the lot; notes save when changed", async () => {
-    renderPage("/mtg/purchases?lot=12");
+    renderPage("/purchases?lot=12");
     const aside = await screen.findByRole("complementary", { name: "Lot detail" });
     const status = await within(aside).findByLabelText("Status");
     expect(status).toHaveTextContent("Listing");
@@ -150,7 +150,7 @@ describe("PurchasesPage", () => {
   });
 
   it("List N cards asks on which markets, then lists the lot", async () => {
-    renderPage("/mtg/purchases?lot=12");
+    renderPage("/purchases?lot=12");
     const aside = await screen.findByRole("complementary", { name: "Lot detail" });
     await userEvent.click(await within(aside).findByRole("button", { name: "List 1,174 cards" }));
     const form = within(aside).getByRole("form", { name: "List the lot" });
@@ -162,13 +162,13 @@ describe("PurchasesPage", () => {
 
   it("List is disabled when every card is listed", async () => {
     vi.mocked(api.getPurchase).mockResolvedValue(detail({ unlisted: 0 }));
-    renderPage("/mtg/purchases?lot=12");
+    renderPage("/purchases?lot=12");
     expect(await screen.findByRole("button", { name: "List 0 cards" })).toBeDisabled();
   });
 
   it("Delete lot asks first; there is no Allocate cost", async () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
-    renderPage("/mtg/purchases?lot=12");
+    renderPage("/purchases?lot=12");
     const remove = await screen.findByRole("button", { name: "Delete lot" });
     expect(screen.queryByRole("button", { name: /Allocate/ })).toBeNull();
     await userEvent.click(remove);
@@ -184,7 +184,7 @@ describe("PurchasesPage", () => {
     vi.mocked(api.getPurchase).mockResolvedValue({
       ...detail(), attachments: [{ id: 6, name: "receipt.pdf", url, uploaded_at: "2026-11-14T10:00:00Z" }],
     });
-    renderPage("/mtg/purchases?lot=12");
+    renderPage("/purchases?lot=12");
     const aside = await screen.findByRole("complementary", { name: "Lot detail" });
     const file = new File(["%PDF"], "receipt.pdf", { type: "application/pdf" });
     await userEvent.upload(await within(aside).findByLabelText("Attachment file"), file);
@@ -194,7 +194,7 @@ describe("PurchasesPage", () => {
 
   it("uploads and removes attachments", async () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
-    renderPage("/mtg/purchases?lot=12");
+    renderPage("/purchases?lot=12");
     const aside = await screen.findByRole("complementary", { name: "Lot detail" });
     const file = new File(["%PDF"], "photo.pdf", { type: "application/pdf" });
     await userEvent.upload(await within(aside).findByLabelText("Attachment file"), file);
@@ -212,18 +212,18 @@ describe("URL", () => {
   });
 
   it("an unknown tab, lot, purchase or param is dropped; the default tab is not written", async () => {
-    renderPage("/mtg/purchases?tab=boh&lot=abc&purchase=zzz&zzz=1", <Probe />);
+    renderPage("/purchases?tab=boh&lot=abc&purchase=zzz&zzz=1", <Probe />);
     await screen.findByRole("heading", { level: 1, name: "Purchases" });
     expect(api.getPurchases).toHaveBeenLastCalledWith(new URLSearchParams("tab=all"));
-    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/mtg\/purchases$/));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/purchases$/));
     expect(screen.queryByRole("dialog")).toBeNull();
     const tabs = screen.getByRole("navigation", { name: "Lot status" });
-    expect(within(tabs).getByRole("link", { name: /All lots/ })).toHaveAttribute("href", "/mtg/purchases");
+    expect(within(tabs).getByRole("link", { name: /All lots/ })).toHaveAttribute("href", "/purchases");
   });
 
   it("?tab=all is the default and leaves the URL", async () => {
-    renderPage("/mtg/purchases?tab=all&page=2", <Probe />);
+    renderPage("/purchases?tab=all&page=2", <Probe />);
     await screen.findByRole("heading", { level: 1, name: "Purchases" });
-    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/mtg\/purchases\?page=2$/));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/purchases\?page=2$/));
   });
 });

@@ -25,7 +25,7 @@ describe("PurchaseDialog", () => {
   });
 
   it("opens from + New purchase and creates the lot, then uploads the files", async () => {
-    renderPage("/mtg/purchases");
+    renderPage("/purchases");
     await userEvent.click(await screen.findByRole("link", { name: "+ New purchase" }));
     const dialog = await screen.findByRole("dialog", { name: "New purchase" });
     expect(await within(dialog).findByText(/Creates lot PL-0420\. Cards get this lot when you add or scan them\./)).toBeInTheDocument();
@@ -62,7 +62,7 @@ describe("PurchaseDialog", () => {
     vi.mocked(api.createPurchase).mockRejectedValue(
       new ApiError("Enter a price.", 400, "invalid", undefined, { price_paid: ["Enter a price."] }),
     );
-    renderPage("/mtg/purchases?purchase=new");
+    renderPage("/purchases?purchase=new");
     const dialog = await screen.findByRole("dialog", { name: "New purchase" });
     await userEvent.type(within(dialog).getByLabelText("Price paid (€)"), "x");
     await userEvent.click(within(dialog).getByRole("button", { name: "Create lot" }));
@@ -72,7 +72,7 @@ describe("PurchaseDialog", () => {
 
   it("a file that fails to upload is said, the lot stays created", async () => {
     vi.mocked(api.uploadAttachment).mockRejectedValue(new Error("File too large"));
-    renderPage("/mtg/purchases?purchase=new");
+    renderPage("/purchases?purchase=new");
     const dialog = await screen.findByRole("dialog", { name: "New purchase" });
     await userEvent.type(within(dialog).getByLabelText("Price paid (€)"), "10");
     await userEvent.upload(within(dialog).getByLabelText("Receipt or photos"), new File(["x"], "big.jpg", { type: "image/jpeg" }));
@@ -82,7 +82,7 @@ describe("PurchaseDialog", () => {
   });
 
   it("Cancel closes it", async () => {
-    renderPage("/mtg/purchases?purchase=new");
+    renderPage("/purchases?purchase=new");
     const dialog = await screen.findByRole("dialog", { name: "New purchase" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

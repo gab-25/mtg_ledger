@@ -18,7 +18,7 @@ describe("Layout", () => {
       { pending_changes: 3, orders_to_ship: 9, orders_to_pack: 2, shipment_problems: 4, copies: 48212, live_listings: 20246 },
       { username: "gab", full_name: "Gabriele Rossi", shop_name: "Northgate Cards" },
     ));
-    renderPage("/mtg/shipments/zzz/nope");
+    renderPage("/shipments/zzz/nope");
     const nav = await screen.findByRole("navigation", { name: "Main navigation" });
     const links = within(nav).getAllByRole("link").map((a) => a.textContent);
     expect(links.slice(0, 12)).toEqual([
@@ -27,19 +27,19 @@ describe("Layout", () => {
       "Sync3 changes to publish",
     ]);
     const orders = within(nav).getByRole("link", { name: /Orders/ });
-    expect(orders).toHaveAttribute("href", "/mtg/orders");
+    expect(orders).toHaveAttribute("href", "/orders");
     expect(within(orders).getByText("2")).toHaveAttribute("data-variant", "gold");
     const shipments = within(nav).getByRole("link", { name: /Shipments/ });
-    expect(shipments).toHaveAttribute("href", "/mtg/shipments");
+    expect(shipments).toHaveAttribute("href", "/shipments");
     expect(within(shipments).getByText("4")).toHaveAttribute("data-variant", "bad");
     expect(within(nav).getByText("3")).toHaveAttribute("data-variant", "warn");
     expect(within(nav).getByText("48,212")).toHaveAttribute("data-variant", "muted");
     expect(within(nav).queryByRole("link", { name: /Gabriele Rossi/ })).toBeNull();
     expect(within(nav).queryByText("GR")).toBeNull();
     const settings = within(nav).getByRole("link", { name: /Settings/ });
-    expect(settings).toHaveAttribute("href", "/mtg/settings");
+    expect(settings).toHaveAttribute("href", "/settings");
     expect(settings).toHaveTextContent("SettingsNorthgate Cards");
-    for (const [name, href] of [["Overview", "/mtg/overview"], ["Catalog", "/mtg/catalog"]]) {
+    for (const [name, href] of [["Overview", "/overview"], ["Catalog", "/catalog"]]) {
       expect(within(nav).getByRole("link", { name })).toHaveAttribute("href", href);
     }
     for (const gone of ["More", "Scan"]) expect(within(nav).queryByRole("link", { name: gone })).toBeNull();
@@ -47,43 +47,43 @@ describe("Layout", () => {
 
   it("Repricing rules shows the rules on out of all of them, and marks its section", async () => {
     mockMe(me({ rules_on: 6, rules_total: 7 }));
-    renderPage("/mtg/repricing/history");
+    renderPage("/repricing/history");
     const nav = await screen.findByRole("navigation", { name: "Main navigation" });
     const rules = within(nav).getByRole("link", { name: /Repricing rules/ });
-    expect(rules).toHaveAttribute("href", "/mtg/repricing");
+    expect(rules).toHaveAttribute("href", "/repricing");
     expect(rules).toHaveTextContent("Repricing rules6/7 rules on");
     expect(within(rules).getByText("6/7", { exact: false })).toHaveAttribute("data-variant", "muted");
     expect(rules).toHaveAttribute("aria-current", "page");
-    expect(section("/mtg/repricing")).toBe("repricing");
-    expect(section("/mtg/repricing/history/3")).toBe("repricing");
+    expect(section("/repricing")).toBe("repricing");
+    expect(section("/repricing/history/3")).toBe("repricing");
   });
 
   it("Purchases shows the lots to process; Purchases, Reports and Storage locations have their sections", async () => {
     mockMe(me({ lots_to_process: 2 }));
-    renderPage("/mtg/shipments/zzz/nope");
+    renderPage("/shipments/zzz/nope");
     const nav = await screen.findByRole("navigation", { name: "Main navigation" });
     const purchases = within(nav).getByRole("link", { name: /Purchases/ });
-    expect(purchases).toHaveAttribute("href", "/mtg/purchases");
+    expect(purchases).toHaveAttribute("href", "/purchases");
     expect(purchases).toHaveTextContent("Purchases2 lots to process");
     expect(within(purchases).getByText("2")).toHaveAttribute("data-variant", "muted");
-    expect(within(nav).getByRole("link", { name: "Reports" })).toHaveAttribute("href", "/mtg/reports");
-    expect(section("/mtg/purchases")).toBe("purchases");
-    expect(section("/mtg/reports")).toBe("reports");
-    expect(section("/mtg/locations")).toBe("locations");
+    expect(within(nav).getByRole("link", { name: "Reports" })).toHaveAttribute("href", "/reports");
+    expect(section("/purchases")).toBe("purchases");
+    expect(section("/reports")).toBe("reports");
+    expect(section("/locations")).toBe("locations");
   });
 
   it("links Storage locations, marked current on its page", async () => {
     mockMe();
-    renderPage("/mtg/locations");
+    renderPage("/locations");
     const nav = await screen.findByRole("navigation", { name: "Main navigation" });
     const link = within(nav).getByRole("link", { name: "Locations" });
-    expect(link).toHaveAttribute("href", "/mtg/locations");
+    expect(link).toHaveAttribute("href", "/locations");
     expect(link).toHaveAttribute("aria-current", "page");
   });
 
   it("on the Overview only its link is current, not the logo", async () => {
     mockMe();
-    renderPage("/mtg/overview");
+    renderPage("/overview");
     const nav = await screen.findByRole("navigation", { name: "Main navigation" });
     const current = within(nav).getAllByRole("link").filter((l) => l.getAttribute("aria-current") === "page");
     expect(current.map((l) => l.textContent)).toEqual([expect.stringMatching(/^Overview/)]);
@@ -91,7 +91,7 @@ describe("Layout", () => {
 
   it("every section has an icon and keeps its name", async () => {
     mockMe();
-    renderPage("/mtg/overview");
+    renderPage("/overview");
     const nav = await screen.findByRole("navigation", { name: "Main navigation" });
     for (const name of ["Overview", "Inventory", "Catalog", "Listings", "Orders", "Shipments", "Repricing rules", "Purchases", "Locations", "Reports", "Sync"]) {
       const link = within(nav).getByRole("link", { name: new RegExp(`^${name}`) });
@@ -107,7 +107,7 @@ describe("Layout", () => {
         { code: "cm", name: "Cardmarket", connected: true, status: "error", last_sync: null, handle: "" },
       ],
     });
-    renderPage("/mtg/catalog");
+    renderPage("/catalog");
     const nav = await screen.findByRole("navigation", { name: "Main navigation" });
     expect(within(nav).getByRole("link", { name: "Settings" })).toHaveTextContent(/^Settings$/);
     expect(within(nav).queryByText(/@gab/)).toBeNull();
@@ -123,20 +123,20 @@ describe("Layout", () => {
 
   it("a marketplace not connected or never synced says so", async () => {
     mockMe(me());
-    const { unmount } = renderPage("/mtg/catalog");
+    const { unmount } = renderPage("/catalog");
     let nav = await screen.findByRole("navigation", { name: "Main navigation" });
     expect(within(nav).getByText("CardTrader not connected")).toBeInTheDocument();
     expect(within(nav).getByText("Cardmarket not connected")).toBeInTheDocument();
     unmount();
     mockMe({ ...me(), markets: [{ code: "ct", name: "CardTrader", connected: true, status: "never", last_sync: null, handle: "" }] });
-    renderPage("/mtg/catalog");
+    renderPage("/catalog");
     nav = await screen.findByRole("navigation", { name: "Main navigation" });
     expect(within(nav).getByText("CardTrader never synced")).toBeInTheDocument();
   });
 
   it("the market rows have no Sync: the markets are synced from the Sync page", async () => {
     mockMe(me());
-    renderPage("/mtg/catalog");
+    renderPage("/catalog");
     const nav = await screen.findByRole("navigation", { name: "Main navigation" });
     expect(within(nav).getByText(/^Cardmarket /)).toBeInTheDocument();
     expect(within(nav).queryByRole("button", { name: /^Sync / })).toBeNull();
@@ -145,7 +145,7 @@ describe("Layout", () => {
 
   it("hides zero counters and marks the current section", async () => {
     mockMe();
-    renderPage("/mtg/sync/");
+    renderPage("/sync/");
     const nav = await screen.findByRole("navigation", { name: "Main navigation" });
     expect(within(nav).getByRole("link", { name: "Sync" })).toHaveAttribute("aria-current", "page");
     expect(within(nav).getByRole("link", { name: "Inventory" })).not.toHaveAttribute("aria-current");
@@ -158,89 +158,68 @@ describe("Layout", () => {
 
   it("the catalog and the item pages mark their section", async () => {
     mockMe();
-    renderPage("/mtg/catalog/?q=x");
+    renderPage("/catalog/?q=x");
     const nav = await screen.findByRole("navigation", { name: "Main navigation" });
     expect(within(nav).getByRole("link", { name: "Catalog" })).toHaveAttribute("aria-current", "page");
-    expect(section("/pokemon/cards/12")).toBe("collection");
-    expect(section("/pokemon/inventory")).toBe("collection");
-    expect(section("/pokemon")).toBe("overview");
-    expect(section("/pokemon/cards/import")).toBe("collection");
-    expect(section("/pokemon/catalog")).toBe("catalog");
-    expect(section("/pokemon/overview")).toBe("overview");
-    expect(section("/pokemon/sale/3")).toBe("sale");
-    expect(section("/mtg/shipments")).toBe("shipments");
-    expect(section("/mtg/orders")).toBe("orders");
-    expect(section("/mtg/orders/4")).toBe("orders");
-    expect(section("/mtg/sync")).toBe("sync");
-    expect(section("/mtg/settings")).toBe("settings");
-    expect(section("/mtg/account")).toBeNull();
-    expect(section("/mtg/more")).toBeNull();
+    expect(section("/cards/12")).toBe("collection");
+    expect(section("/inventory")).toBe("collection");
+    expect(section("/overview")).toBe("overview");
+    expect(section("/cards/import")).toBe("collection");
+    expect(section("/catalog")).toBe("catalog");
+    expect(section("/")).toBe("overview");
+    expect(section("/sale/3")).toBe("sale");
+    expect(section("/shipments")).toBe("shipments");
+    expect(section("/orders")).toBe("orders");
+    expect(section("/orders/4")).toBe("orders");
+    expect(section("/sync")).toBe("sync");
+    expect(section("/settings")).toBe("settings");
+    expect(section("/account")).toBeNull();
+    expect(section("/more")).toBeNull();
   });
 
-  it("the sidebar links carry the game of the page", async () => {
+  it("the sidebar links go to the pages", async () => {
     mockMe();
-    renderPage("/pokemon/catalog");
+    renderPage("/catalog");
     const nav = await screen.findByRole("navigation", { name: "Main navigation" });
     for (const [name, href] of [
-      ["Overview", "/pokemon/overview"], ["Inventory", "/pokemon/inventory"], ["Catalog", "/pokemon/catalog"], ["Listings", "/pokemon/sale"],
-      ["Orders", "/pokemon/orders"], ["Shipments", "/pokemon/shipments"], ["Sync", "/pokemon/sync"],
+      ["Overview", "/overview"], ["Inventory", "/inventory"], ["Catalog", "/catalog"], ["Listings", "/sale"],
+      ["Orders", "/orders"], ["Shipments", "/shipments"], ["Sync", "/sync"],
     ]) expect(within(nav).getByRole("link", { name })).toHaveAttribute("href", href);
-    expect(within(nav).getByRole("link", { name: "MTG Ledger" })).toHaveAttribute("href", "/pokemon/overview");
-  });
-
-  it("the sidebar has the game selector, for every page", async () => {
-    mockMe();
-    renderPage("/mtg/shipments/zzz/nope");
-    const nav = await screen.findByRole("navigation", { name: "Main navigation" });
-    expect(await within(nav).findByRole("combobox", { name: "Game" })).toHaveTextContent("Magic: The Gathering");
-  });
-
-  it("the game selector heads the pages it filters; the pages the same for every game are outside it", async () => {
-    mockMe();
-    renderPage("/mtg/orders");
-    const nav = await screen.findByRole("navigation", { name: "Main navigation" });
-    const group = within(nav).getByRole("group", { name: "Pages of this game" });
-    expect(await within(group).findByRole("combobox", { name: "Game" })).toBeInTheDocument();
-    expect(within(group).getAllByRole("link").map((a) => a.textContent)).toEqual(["Overview", "Inventory", "Catalog", "Listings", "Reports"]);
-    for (const name of ["Orders", "Shipments", "Repricing rules", "Purchases", "Locations", "Sync"]) {
-      expect(within(group).queryByRole("link", { name })).toBeNull();
-      expect(within(nav).getByRole("link", { name })).toBeInTheDocument();
-    }
+    expect(within(nav).getByRole("link", { name: "MTG Ledger" })).toHaveAttribute("href", "/overview");
   });
 
   it("an unknown page is Not found, inside the layout", async () => {
     mockMe();
-    renderPage("/mtg/shipments/zzz/nope");
+    renderPage("/shipments/zzz/nope");
     expect(await screen.findByRole("heading", { name: "Not found" })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Main navigation" })).toBeInTheDocument();
     await waitFor(() => expect(document.title).toBe("Not found · MTG Ledger"));
   });
 
-
   it("has no phone menu nor floating Scan, whatever the width", async () => {
     vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
     mockMe();
-    renderPage("/mtg/overview");
+    renderPage("/overview");
     expect(await screen.findByRole("navigation", { name: "Main navigation" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open menu" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Scan cards" })).not.toBeInTheDocument();
   });
 
-  it("the phone's More screen is gone: /<game>/more is Not found", async () => {
+  it("the phone's More screen is gone: /more is Not found", async () => {
     mockMe();
-    renderPage("/mtg/more");
+    renderPage("/more");
     expect(await screen.findByRole("heading", { name: "Not found" })).toBeInTheDocument();
   });
 
   it("a server error on /api/me/ is shown, not a blank page", async () => {
     vi.mocked(account.getMe).mockRejectedValue(new ApiError("Something went wrong (500) — try again", 500, "server"));
-    renderPage("/mtg/shipments/zzz/nope");
+    renderPage("/shipments/zzz/nope");
     expect(await screen.findByText("Something went wrong (500) — try again")).toHaveAttribute("data-variant", "error");
   });
 
   it("renders nothing until the user is known", () => {
     vi.mocked(account.getMe).mockReturnValue(new Promise(() => {}));
-    renderPage("/mtg/shipments/zzz/nope");
+    renderPage("/shipments/zzz/nope");
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
   });
 });

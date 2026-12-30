@@ -23,10 +23,10 @@ function Loc() {
   return <span data-testid="loc">{useLocation().pathname}</span>;
 }
 
-function renderStart(path = "/mtg/scan") {
+function renderStart(path = "/scan") {
   return renderWithRoutes({
-    "/$game/scan": <StartScreen />,
-    "/$game/scan/$uuid": <><p>camera page</p><Loc /></>,
+    "/scan": <StartScreen />,
+    "/scan/$uuid": <><p>camera page</p><Loc /></>,
   }, path);
 }
 
@@ -36,7 +36,7 @@ describe("StartScreen", () => {
     renderStart();
     expect(await screen.findByLabelText("Expansion")).toHaveTextContent("DMR · Dominaria Remastered");
     expect(screen.getByRole("radio", { name: "EX" })).toBeChecked();
-    expect(screen.getByRole("link", { name: "Collection" })).toHaveAttribute("href", "/mtg/inventory");
+    expect(screen.getByRole("link", { name: "Collection" })).toHaveAttribute("href", "/inventory");
   });
 
   it("starts the session with the chosen language", async () => {
@@ -45,7 +45,7 @@ describe("StartScreen", () => {
     renderStart();
     await userEvent.click(await screen.findByRole("radio", { name: "Italian" }));
     await userEvent.click(screen.getByRole("button", { name: "Start scanning" }));
-    expect(api.startSession).toHaveBeenCalledWith("mtg", null, "NM", "IT", "");
+    expect(api.startSession).toHaveBeenCalledWith(null, "NM", "IT", "");
   });
 
   it("preselects the language of the last session", async () => {
@@ -61,7 +61,7 @@ describe("StartScreen", () => {
     renderStart();
     expect(await screen.findByRole("radio", { name: "English" })).toBeChecked();
     await userEvent.click(screen.getByRole("button", { name: "Start scanning" }));
-    expect(api.startSession).toHaveBeenCalledWith("mtg", null, "NM", "EN", "");
+    expect(api.startSession).toHaveBeenCalledWith(null, "NM", "EN", "");
   });
 
   it("shows the language in the open sessions list", async () => {
@@ -102,7 +102,7 @@ describe("StartScreen", () => {
     await chooseOption(await screen.findByLabelText("Expansion"), "DMR · Dominaria Remastered");
     await userEvent.click(screen.getByRole("radio", { name: "EX" }));
     await userEvent.click(screen.getByRole("button", { name: "Start scanning" }));
-    expect(api.startSession).toHaveBeenCalledWith("mtg", DMR.id, "EX", "EN", "");
+    expect(api.startSession).toHaveBeenCalledWith(DMR.id, "EX", "EN", "");
     expect(await screen.findByText("camera page")).toBeInTheDocument();
   });
 
@@ -112,7 +112,7 @@ describe("StartScreen", () => {
     renderStart();
     await chooseOption(await screen.findByLabelText("Expansion"), "All expansions");
     await userEvent.click(screen.getByRole("button", { name: "Start scanning" }));
-    expect(api.startSession).toHaveBeenCalledWith("mtg", null, "NM", "EN", "");
+    expect(api.startSession).toHaveBeenCalledWith(null, "NM", "EN", "");
   });
 
   it("sends the purchase lot typed with the session", async () => {
@@ -121,7 +121,7 @@ describe("StartScreen", () => {
     renderStart();
     await userEvent.type(await screen.findByLabelText("Purchase lot"), " PL-0415 ");
     await userEvent.click(screen.getByRole("button", { name: "Start scanning" }));
-    expect(api.startSession).toHaveBeenCalledWith("mtg", null, "NM", "EN", "PL-0415");
+    expect(api.startSession).toHaveBeenCalledWith(null, "NM", "EN", "PL-0415");
     expect(await screen.findByText("camera page")).toBeInTheDocument();
   });
 
@@ -159,7 +159,7 @@ describe("StartScreen", () => {
     const [first, second] = within(list).getAllByRole("listitem");
     expect(first).toHaveTextContent("DMR · Dominaria Remastered · NM");
     expect(first).toHaveTextContent("12 cards · started");
-    expect(within(first).getByRole("link", { name: "Resume DMR · Dominaria Remastered · NM" })).toHaveAttribute("href", "/mtg/scan/s1");
+    expect(within(first).getByRole("link", { name: "Resume DMR · Dominaria Remastered · NM" })).toHaveAttribute("href", "/scan/s1");
     expect(within(first).getByRole("link", { name: /Resume/ })).toHaveAttribute("data-variant", "primary");
     expect(second).toHaveTextContent("All expansions · EX");
     expect(second).toHaveTextContent("1 card · started");
@@ -215,17 +215,17 @@ describe("StartScreen", () => {
     expect(within(list).getAllByRole("listitem")).toHaveLength(1);
   });
 
-  it("works in the game of the URL", async () => {
+  it("starts a session and goes to its camera page", async () => {
     vi.mocked(api.getSetup).mockResolvedValue(setup());
-    vi.mocked(api.startSession).mockResolvedValue({ session: session({ uuid: "abc", game: "pokemon" }), warnings: [] });
-    renderStart("/pokemon/scan");
+    vi.mocked(api.startSession).mockResolvedValue({ session: session({ uuid: "abc" }), warnings: [] });
+    renderStart("/scan");
     await screen.findByLabelText("Expansion");
-    expect(api.getSetup).toHaveBeenCalledWith("pokemon");
-    expect(api.listSessions).toHaveBeenCalledWith("pokemon");
+    expect(api.getSetup).toHaveBeenCalledWith();
+    expect(api.listSessions).toHaveBeenCalledWith();
     await userEvent.click(screen.getByRole("button", { name: "Start scanning" }));
-    expect(api.startSession).toHaveBeenCalledWith("pokemon", null, "NM", "EN", "");
+    expect(api.startSession).toHaveBeenCalledWith(null, "NM", "EN", "");
     expect(await screen.findByText("camera page")).toBeInTheDocument();
-    expect(screen.getByTestId("loc")).toHaveTextContent("/pokemon/scan/abc");
+    expect(screen.getByTestId("loc")).toHaveTextContent("/scan/abc");
   });
 
   it("previews the webcam to scan with, and remembers the one chosen", async () => {

@@ -112,7 +112,7 @@ describe("CatalogUpdate", () => {
       searched: false, filters: { q: "", set: "", number: "", kind: "", category: "", owned: false, rarity: "", ordering: "" },
       results: [], count: 0, page: 1, num_pages: 1,
     });
-    renderPage("/mtg/catalog/");
+    renderPage("/catalog/");
     expect(await screen.findByText("The catalog is empty: press Update catalog to download it.")).toBeInTheDocument();
   });
 });

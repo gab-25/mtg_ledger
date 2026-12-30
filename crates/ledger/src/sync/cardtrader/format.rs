@@ -1,4 +1,4 @@
-//! The parts of CardTrader's formats the adapter uses: games, the blueprints and inventory rows the agent answers
+//! The parts of CardTrader's formats the adapter uses: the blueprints and inventory rows the agent answers
 //! with, and the "Sell via spreadsheet" import CSV (the page parsers stay in the
 //! TypeScript agent).
 
@@ -14,30 +14,7 @@ use crate::{Error, Result};
 /// products than were imported, it is read again at most this many more times.
 pub const INVENTORY_REREADS: usize = 4;
 
-/// VERIFIED (2026-11-26): CardTrader's game ids. An import is for one game; slugs not listed can't be created there.
-pub const CT_GAMES: [(&str, i64); 14] = [
-    ("mtg", 1),
-    ("yugioh", 4),
-    ("pokemon", 5),
-    ("fab", 6),
-    ("digimon", 8),
-    ("dbs", 9),
-    ("vanguard", 10),
-    ("onepiece", 15),
-    ("lorcana", 18),
-    ("swu", 20),
-    ("unionarena", 21),
-    ("riftbound", 22),
-    ("gundam", 23),
-    ("sorcery", 24),
-];
-
-/// CardTrader's id of the game with this slug.
-pub fn ct_game(slug: &str) -> Option<i64> {
-    CT_GAMES.iter().find(|(s, _)| *s == slug).map(|(_, id)| *id)
-}
-
-/// One row of a game's blueprints (CardTrader's search file), only the fields the lookup uses.
+/// One row of Magic's blueprints (CardTrader's search file), only the fields the lookup uses.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CtBlueprint {
     pub rid: i64,
@@ -213,7 +190,7 @@ fn write_csv(header: &[&str], rows: &[Vec<String>]) -> String {
     out
 }
 
-/// The import CSV of creates (one game), with its header row.
+/// The import CSV of creates, with its header row.
 pub fn build_import_csv(changes: &[PlanChange]) -> Result<String> {
     let rows = changes.iter().map(import_row).collect::<Result<Vec<_>>>()?;
     Ok(write_csv(&IMPORT_COLUMNS, &rows))

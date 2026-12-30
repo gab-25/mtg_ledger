@@ -9,7 +9,6 @@ use axum::Json;
 use serde_json::{json, Value};
 
 use super::collection::blocking;
-use super::game::GameParam;
 use super::{ApiError, AppState};
 use crate::sale::listings::{self, BulkAction, BulkForm};
 
@@ -23,7 +22,6 @@ fn item_id(id: &str) -> Result<i64, ApiError> {
 
 /// `GET /api/listings/`.
 pub async fn list(
-    _: GameParam,
     State(state): State<AppState>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {

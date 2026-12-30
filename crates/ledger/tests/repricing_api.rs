@@ -380,7 +380,8 @@ async fn condition_validation() {
         json!([{"field": "market", "op": "between", "value": ["1"]}]),
         json!([{"field": "market", "op": "gte", "value": "-1"}]),
         json!([{"field": "listed_days", "op": "between", "value": ["1", "5"]}]),
-        json!([{"field": "game", "op": "in", "value": ["mtg"], "extra": 1}]),
+        json!([{"field": "rarity", "op": "in", "value": ["rare"], "extra": 1}]),
+        json!([{"field": "game", "op": "in", "value": ["mtg"]}]),
         json!([5]),
         json!(5),
     ];

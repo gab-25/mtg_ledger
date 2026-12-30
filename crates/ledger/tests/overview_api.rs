@@ -186,7 +186,7 @@ async fn revenue() {
         let o = fx.order("ct", at(days), total, state);
         fx.line(o, mtg, total, 1);
     }
-    let no_line = fx.order("ct", at(1), 5000, "paid"); // no line of the game: not counted
+    let no_line = fx.order("ct", at(1), 5000, "paid"); // no line with a listing: not counted
     let _ = no_line;
     let d = fx.overview("").await;
     assert_eq!(
@@ -221,7 +221,7 @@ async fn revenue() {
 }
 
 #[tokio::test]
-async fn an_order_counts_for_the_share_of_its_game_lines() {
+async fn an_order_counts_for_the_share_of_its_listed_lines() {
     let mut fx = Fx::new().await;
     let o = fx.order("ct", at(1), 3300, "paid");
     let item = fx.item(SHEOLDRED, 1, None);
@@ -388,12 +388,12 @@ async fn periods() {
 #[tokio::test]
 async fn bad_filters_are_400() {
     let fx = Fx::new().await;
-    for q in ["game=chess", "game=all", "market=zz", "period=90d"] {
+    for q in ["market=zz", "period=90d"] {
         let (status, body) = fx.h.get_raw(&format!("/api/overview/?{q}"), true).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{q}");
         assert!(body.is_object());
     }
-    assert_eq!(fx.overview("game=mtg").await["period"], "30d");
+    assert_eq!(fx.overview("").await["period"], "30d");
 }
 
 #[tokio::test]
@@ -438,21 +438,21 @@ async fn alerts() {
         alerts[0],
         json!({"kind": "orders_to_pack", "title": "1 order to pack",
                "sub": "1 overdue · 0 due today · oldest 10 days",
-               "href": "/mtg/orders?tab=to_pack", "tone": "danger"})
+               "href": "/orders?tab=to_pack", "tone": "danger"})
     );
     assert_eq!(
         alerts[1],
         json!({"kind": "below_market", "title": "2 listings below market",
-               "sub": "avg −20.0% · €6.00 under market", "href": "/mtg/sale?below_market=1", "tone": "warn"})
+               "sub": "avg −20.0% · €6.00 under market", "href": "/sale?below_market=1", "tone": "warn"})
     );
     assert_eq!(alerts[2]["title"], "14 copies not listed");
-    assert_eq!(alerts[2]["href"], "/mtg/inventory?view=not_listed");
+    assert_eq!(alerts[2]["href"], "/inventory?view=not_listed");
     assert_eq!(alerts[3]["title"], "1 item unsold for 90+ days");
     assert_eq!(alerts[3]["sub"], "4 copies");
     assert_eq!(
         alerts[4],
         json!({"kind": "locations_full", "title": "1 location almost full", "sub": "A1 10/10",
-               "href": "/mtg/inventory?location=A1", "tone": "warn"})
+               "href": "/inventory?location=A1", "tone": "warn"})
     );
     // the order alert follows the market filter
     let cm = fx.overview("market=cm").await;

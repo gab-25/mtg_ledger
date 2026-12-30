@@ -27,7 +27,6 @@ export function item(overrides: Partial<PlanItem> = {}): PlanItem {
     rarity: "Mythic",
     cm_product_id: 576041,
     ct_blueprint_id: null,
-    game: "mtg",
     condition: "NM",
     language: "EN",
     foil: false,

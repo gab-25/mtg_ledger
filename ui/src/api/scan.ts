@@ -7,21 +7,20 @@ import type {
 const request = <T,>(method: string, path: string, body?: unknown, signal?: AbortSignal) =>
   apiRequest<T>(method, `scan/${path}`, body, signal);
 
-export const getSetup = (game: string) => request<Setup>("GET", `setup/?${new URLSearchParams({ game })}`);
+export const getSetup = () => request<Setup>("GET", "setup/");
 
 /** `lot`: the code of the purchase lot the session's cards get when saved (left out: none). */
-export const startSession = (game: string, expansionId: number | null, condition: string, language: string, lot?: string) =>
+export const startSession = (expansionId: number | null, condition: string, language: string, lot?: string) =>
   request<{ session: Session; warnings: string[] }>("POST", "sessions/", {
-    game, expansion_id: expansionId, condition, language, ...(lot && { lot }),
+    expansion_id: expansionId, condition, language, ...(lot && { lot }),
   });
 
 /** Change an open session: its purchase lot ("" clears it). */
 export const updateSession = (uuid: string, changes: { lot: string }) =>
   request<{ session: Session }>("PATCH", `sessions/${uuid}/`, changes);
 
-/** The user's open sessions of a game, most recent activity first (at most 10). */
-export const listSessions = (game: string) =>
-  request<{ results: OpenSession[] }>("GET", `sessions/?${new URLSearchParams({ game })}`);
+/** The user's open sessions, most recent activity first (at most 10). */
+export const listSessions = () => request<{ results: OpenSession[] }>("GET", "sessions/");
 
 /** Discard an open session with its cards (204); a saved one answers 409 "closed". */
 export const discardSession = (uuid: string) => request<void>("DELETE", `sessions/${uuid}/`);

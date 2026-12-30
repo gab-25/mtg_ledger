@@ -10,7 +10,6 @@ use serde_json::{json, Value};
 fn facts() -> Facts {
     Facts {
         market: Market::Cardmarket,
-        game: "mtg".into(),
         rarity: "Rare".into(),
         condition: "NM".into(),
         language: "EN".into(),
@@ -79,17 +78,13 @@ fn name_of(rule: &Option<ledger::repricing::engine::RuleRef>) -> &str {
 #[test]
 fn in_fields() {
     let f = Facts {
-        game: "pokemon".into(),
         rarity: "Mythic".into(),
         condition: "LP".into(),
         language: "IT".into(),
         set_code: "MH2".into(),
         ..facts()
     };
-    assert!(condition_matches(
-        &cond("game", "in", json!(["mtg", "pokemon"])),
-        &f
-    ));
+    // `game` is no condition field any more: it never holds
     assert!(!condition_matches(&cond("game", "in", json!(["mtg"])), &f));
     assert!(condition_matches(
         &cond("rarity", "in", json!(["mythic"])),

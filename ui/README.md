@@ -21,9 +21,9 @@ The scan screens use the API under `/api/scan/` — see
 
 ## Structure
 
-- `src/App.tsx` — the routes: the pages of a game live under `/<game>/` (`/mtg/`, `/pokemon/sale`, `/<game>/scan/…`; an item or listing
-  opened under another game's URL moves to its own game), the global ones (`/shipments/…`, `/sync/`, `/account/`,
-  `/login/`) have no prefix
+- `src/routes/` — the routes (TanStack Router file routes): the pages with the sidebar under `_app/` (`/overview`,
+  `/inventory`, `/orders/5`, …), the scan screens (`/scan/…`) and the print views (`/orders/print`, `/orders/pick-list`)
+  without it
 - `src/pages/` — one component per page; `src/layout/` — sidebar with counters and user card
 - `src/api/` — typed client of `/api/`, one module per area (session cookie + Django CSRF; DRF errors
   `{"detail", "code"}` or field messages kept by field; `not_authenticated` → login, `closed` session → Collection;

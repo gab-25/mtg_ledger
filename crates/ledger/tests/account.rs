@@ -85,12 +85,6 @@ async fn me_counts_copies_and_listings() {
     assert_eq!(counts["lots_to_process"], 3);
     assert_eq!(counts["orders_to_ship"], 0);
     assert_eq!(counts["rules_total"], 0);
-    // the Magic game filter is accepted, another game is not found
-    let (status, body) = h.get_raw("/api/me/?game=mtg", true).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["counts"]["copies"], 5);
-    let (status, _) = h.get_raw("/api/me/?game=pokemon", true).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

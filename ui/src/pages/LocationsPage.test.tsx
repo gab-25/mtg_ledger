@@ -21,10 +21,10 @@ const rowOf = (code: string) => screen.getByRole("link", { name: code }).closest
 
 describe("LocationsPage", () => {
   it("lists the locations: capacity, used, free with a bar warning when almost full, note", async () => {
-    renderPage("/mtg/locations");
+    renderPage("/locations");
     expect(await screen.findByRole("heading", { name: "Locations" })).toBeInTheDocument();
     expect(document.title).toBe("Locations · MTG Ledger");
-    expect(screen.getByRole("link", { name: "A2·19" })).toHaveAttribute("href", `/mtg/inventory?location=${encodeURIComponent("A2·19")}`);
+    expect(screen.getByRole("link", { name: "A2·19" })).toHaveAttribute("href", `/inventory?location=${encodeURIComponent("A2·19")}`);
     const a2 = within(rowOf("A2·19"));
     expect(a2.getByRole("spinbutton", { name: "Capacity of A2·19" })).toHaveValue(100);
     expect(a2.getByText("88")).toBeInTheDocument();
@@ -42,7 +42,7 @@ describe("LocationsPage", () => {
 
   it("adds a location", async () => {
     vi.mocked(api.createLocation).mockResolvedValue({ messages: [{ level: "success", text: "Added location C1." }] });
-    renderPage("/mtg/locations");
+    renderPage("/locations");
     const form = await screen.findByRole("form", { name: "Add location" });
     await userEvent.type(within(form).getByLabelText("Code"), " C1 ");
     await userEvent.type(within(form).getByLabelText("Capacity"), "500");
@@ -54,7 +54,7 @@ describe("LocationsPage", () => {
 
   it("shows field errors when adding", async () => {
     vi.mocked(api.createLocation).mockRejectedValue(new ApiError("x", 400, "invalid", undefined, { code: ["You already have this location."] }));
-    renderPage("/mtg/locations");
+    renderPage("/locations");
     const form = await screen.findByRole("form", { name: "Add location" });
     await userEvent.type(within(form).getByLabelText("Code"), "B3");
     await userEvent.click(within(form).getByRole("button", { name: "Add location" }));
@@ -64,7 +64,7 @@ describe("LocationsPage", () => {
   it("edits the capacity in place; a location known only from the items gets created", async () => {
     vi.mocked(api.updateLocation).mockResolvedValue({ messages: [] });
     vi.mocked(api.createLocation).mockResolvedValue({ messages: [] });
-    renderPage("/mtg/locations");
+    renderPage("/locations");
     const capacity = await screen.findByRole("spinbutton", { name: "Capacity of A2·19" });
     await userEvent.clear(capacity);
     await userEvent.type(capacity, "120{Enter}");
@@ -78,7 +78,7 @@ describe("LocationsPage", () => {
   it("deletes after confirming and shows the server's refusal", async () => {
     vi.mocked(api.deleteLocation).mockRejectedValue(new ApiError("B3 still holds 1,940 copies: move them first.", 400, "invalid"));
     vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
-    renderPage("/mtg/locations");
+    renderPage("/locations");
     await userEvent.click(within(await screen.findByRole("table")).getByRole("button", { name: "Delete B3" }));
     expect(window.confirm).toHaveBeenCalledWith("Delete location B3?");
     expect(api.deleteLocation).toHaveBeenCalledWith(2);
@@ -87,7 +87,7 @@ describe("LocationsPage", () => {
 
   it("sorts by Used from its header", async () => {
     const user = userEvent.setup();
-    renderPage("/mtg/locations");
+    renderPage("/locations");
     await user.click(await screen.findByRole("button", { name: /^Used, / }));
     await user.click(await screen.findByRole("button", { name: "Descending" }));
     await waitFor(() => expect(api.getLocations).toHaveBeenLastCalledWith(new URLSearchParams("ordering=-used")));
@@ -95,7 +95,7 @@ describe("LocationsPage", () => {
 
   it("filters by code and by free slots from the headers", async () => {
     const user = userEvent.setup();
-    renderPage("/mtg/locations");
+    renderPage("/locations");
     await user.click(await screen.findByRole("button", { name: /^Location, / }));
     await user.type(await screen.findByRole("textbox", { name: "Location" }), "b");
     await user.click(screen.getByRole("button", { name: "Apply" }));
@@ -109,14 +109,14 @@ describe("LocationsPage", () => {
 
   it("the summary line counts every location, not the filtered rows", async () => {
     vi.mocked(api.getLocations).mockImplementation(async (params) => ({ results: params?.size ? [B3] : [A2, B3, LOOSE] }));
-    renderPage("/mtg/locations?code=b");
+    renderPage("/locations?code=b");
     expect(await screen.findByText("3 locations · 2,035 copies stored")).toBeInTheDocument();
     expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(2);
   });
 
   it("no locations for a filter keep the headers and the chips", async () => {
     vi.mocked(api.getLocations).mockResolvedValue({ results: [] });
-    renderPage("/mtg/locations?note=zzz");
+    renderPage("/locations?note=zzz");
     expect(await screen.findByText("No locations match the filters.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Note, / })).toBeInTheDocument();
     expect(screen.getByText("Note: zzz")).toBeInTheDocument();

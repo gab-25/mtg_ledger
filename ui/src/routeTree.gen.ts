@@ -11,30 +11,28 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteRouteImport } from './routes/_app/route'
-import { Route as AppGameRouteRouteImport } from './routes/_app/$game/route'
+import { Route as AppCatalogRouteImport } from './routes/_app/catalog'
+import { Route as AppInventoryRouteImport } from './routes/_app/inventory'
+import { Route as AppLocationsRouteImport } from './routes/_app/locations'
+import { Route as AppOverviewRouteImport } from './routes/_app/overview'
+import { Route as AppPurchasesRouteImport } from './routes/_app/purchases'
+import { Route as AppReportsRouteImport } from './routes/_app/reports'
+import { Route as AppSaleRouteImport } from './routes/_app/sale'
+import { Route as AppSettingsRouteImport } from './routes/_app/settings'
+import { Route as AppShipmentsRouteImport } from './routes/_app/shipments'
+import { Route as AppSyncRouteImport } from './routes/_app/sync'
 import { Route as OrdersPickListRouteImport } from './routes/orders/pick-list'
 import { Route as OrdersPrintRouteImport } from './routes/orders/print'
-import { Route as GameScanIndexRouteImport } from './routes/$game/scan/index'
-import { Route as AppGameIndexRouteImport } from './routes/_app/$game/index'
-import { Route as AppGameCatalogRouteImport } from './routes/_app/$game/catalog'
-import { Route as AppGameInventoryRouteImport } from './routes/_app/$game/inventory'
-import { Route as AppGameLocationsRouteImport } from './routes/_app/$game/locations'
-import { Route as AppGameOverviewRouteImport } from './routes/_app/$game/overview'
-import { Route as AppGamePurchasesRouteImport } from './routes/_app/$game/purchases'
-import { Route as AppGameReportsRouteImport } from './routes/_app/$game/reports'
-import { Route as AppGameSaleRouteImport } from './routes/_app/$game/sale'
-import { Route as AppGameSettingsRouteImport } from './routes/_app/$game/settings'
-import { Route as AppGameShipmentsRouteImport } from './routes/_app/$game/shipments'
-import { Route as AppGameSyncRouteImport } from './routes/_app/$game/sync'
-import { Route as GameScanUuidIndexRouteImport } from './routes/$game/scan/$uuid/index'
-import { Route as GameScanUuidReviewRouteImport } from './routes/$game/scan/$uuid/review'
-import { Route as AppGameCardsImportRouteImport } from './routes/_app/$game/cards/import'
-import { Route as AppGameOrdersIndexRouteImport } from './routes/_app/$game/orders/index'
-import { Route as AppGameOrdersPkRouteImport } from './routes/_app/$game/orders/$pk'
-import { Route as AppGameRepricingIndexRouteImport } from './routes/_app/$game/repricing/index'
-import { Route as AppGameRepricingPreviewRouteImport } from './routes/_app/$game/repricing/preview'
-import { Route as AppGameRepricingHistoryIndexRouteImport } from './routes/_app/$game/repricing/history/index'
-import { Route as AppGameRepricingHistoryIdRouteImport } from './routes/_app/$game/repricing/history/$id'
+import { Route as ScanIndexRouteImport } from './routes/scan/index'
+import { Route as AppCardsImportRouteImport } from './routes/_app/cards/import'
+import { Route as AppOrdersIndexRouteImport } from './routes/_app/orders/index'
+import { Route as AppOrdersPkRouteImport } from './routes/_app/orders/$pk'
+import { Route as AppRepricingIndexRouteImport } from './routes/_app/repricing/index'
+import { Route as AppRepricingPreviewRouteImport } from './routes/_app/repricing/preview'
+import { Route as ScanUuidIndexRouteImport } from './routes/scan/$uuid/index'
+import { Route as ScanUuidReviewRouteImport } from './routes/scan/$uuid/review'
+import { Route as AppRepricingHistoryIndexRouteImport } from './routes/_app/repricing/history/index'
+import { Route as AppRepricingHistoryIdRouteImport } from './routes/_app/repricing/history/$id'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -45,9 +43,54 @@ const AppRouteRoute = AppRouteRouteImport.update({
   id: '/_app',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AppGameRouteRoute = AppGameRouteRouteImport.update({
-  id: '/$game',
-  path: '/$game',
+const AppCatalogRoute = AppCatalogRouteImport.update({
+  id: '/catalog',
+  path: '/catalog',
+  getParentRoute: () => AppRouteRoute,
+} as any)
+const AppInventoryRoute = AppInventoryRouteImport.update({
+  id: '/inventory',
+  path: '/inventory',
+  getParentRoute: () => AppRouteRoute,
+} as any)
+const AppLocationsRoute = AppLocationsRouteImport.update({
+  id: '/locations',
+  path: '/locations',
+  getParentRoute: () => AppRouteRoute,
+} as any)
+const AppOverviewRoute = AppOverviewRouteImport.update({
+  id: '/overview',
+  path: '/overview',
+  getParentRoute: () => AppRouteRoute,
+} as any)
+const AppPurchasesRoute = AppPurchasesRouteImport.update({
+  id: '/purchases',
+  path: '/purchases',
+  getParentRoute: () => AppRouteRoute,
+} as any)
+const AppReportsRoute = AppReportsRouteImport.update({
+  id: '/reports',
+  path: '/reports',
+  getParentRoute: () => AppRouteRoute,
+} as any)
+const AppSaleRoute = AppSaleRouteImport.update({
+  id: '/sale',
+  path: '/sale',
+  getParentRoute: () => AppRouteRoute,
+} as any)
+const AppSettingsRoute = AppSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => AppRouteRoute,
+} as any)
+const AppShipmentsRoute = AppShipmentsRouteImport.update({
+  id: '/shipments',
+  path: '/shipments',
+  getParentRoute: () => AppRouteRoute,
+} as any)
+const AppSyncRoute = AppSyncRouteImport.update({
+  id: '/sync',
+  path: '/sync',
   getParentRoute: () => AppRouteRoute,
 } as any)
 const OrdersPickListRoute = OrdersPickListRouteImport.update({
@@ -60,278 +103,212 @@ const OrdersPrintRoute = OrdersPrintRouteImport.update({
   path: '/orders/print',
   getParentRoute: () => rootRouteImport,
 } as any)
-const GameScanIndexRoute = GameScanIndexRouteImport.update({
-  id: '/$game/scan/',
-  path: '/$game/scan/',
+const ScanIndexRoute = ScanIndexRouteImport.update({
+  id: '/scan/',
+  path: '/scan/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AppGameIndexRoute = AppGameIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => AppGameRouteRoute,
-} as any)
-const AppGameCatalogRoute = AppGameCatalogRouteImport.update({
-  id: '/catalog',
-  path: '/catalog',
-  getParentRoute: () => AppGameRouteRoute,
-} as any)
-const AppGameInventoryRoute = AppGameInventoryRouteImport.update({
-  id: '/inventory',
-  path: '/inventory',
-  getParentRoute: () => AppGameRouteRoute,
-} as any)
-const AppGameLocationsRoute = AppGameLocationsRouteImport.update({
-  id: '/locations',
-  path: '/locations',
-  getParentRoute: () => AppGameRouteRoute,
-} as any)
-const AppGameOverviewRoute = AppGameOverviewRouteImport.update({
-  id: '/overview',
-  path: '/overview',
-  getParentRoute: () => AppGameRouteRoute,
-} as any)
-const AppGamePurchasesRoute = AppGamePurchasesRouteImport.update({
-  id: '/purchases',
-  path: '/purchases',
-  getParentRoute: () => AppGameRouteRoute,
-} as any)
-const AppGameReportsRoute = AppGameReportsRouteImport.update({
-  id: '/reports',
-  path: '/reports',
-  getParentRoute: () => AppGameRouteRoute,
-} as any)
-const AppGameSaleRoute = AppGameSaleRouteImport.update({
-  id: '/sale',
-  path: '/sale',
-  getParentRoute: () => AppGameRouteRoute,
-} as any)
-const AppGameSettingsRoute = AppGameSettingsRouteImport.update({
-  id: '/settings',
-  path: '/settings',
-  getParentRoute: () => AppGameRouteRoute,
-} as any)
-const AppGameShipmentsRoute = AppGameShipmentsRouteImport.update({
-  id: '/shipments',
-  path: '/shipments',
-  getParentRoute: () => AppGameRouteRoute,
-} as any)
-const AppGameSyncRoute = AppGameSyncRouteImport.update({
-  id: '/sync',
-  path: '/sync',
-  getParentRoute: () => AppGameRouteRoute,
-} as any)
-const GameScanUuidIndexRoute = GameScanUuidIndexRouteImport.update({
-  id: '/$game/scan/$uuid/',
-  path: '/$game/scan/$uuid/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const GameScanUuidReviewRoute = GameScanUuidReviewRouteImport.update({
-  id: '/$game/scan/$uuid/review',
-  path: '/$game/scan/$uuid/review',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AppGameCardsImportRoute = AppGameCardsImportRouteImport.update({
+const AppCardsImportRoute = AppCardsImportRouteImport.update({
   id: '/cards/import',
   path: '/cards/import',
-  getParentRoute: () => AppGameRouteRoute,
+  getParentRoute: () => AppRouteRoute,
 } as any)
-const AppGameOrdersIndexRoute = AppGameOrdersIndexRouteImport.update({
+const AppOrdersIndexRoute = AppOrdersIndexRouteImport.update({
   id: '/orders/',
   path: '/orders/',
-  getParentRoute: () => AppGameRouteRoute,
+  getParentRoute: () => AppRouteRoute,
 } as any)
-const AppGameOrdersPkRoute = AppGameOrdersPkRouteImport.update({
+const AppOrdersPkRoute = AppOrdersPkRouteImport.update({
   id: '/orders/$pk',
   path: '/orders/$pk',
-  getParentRoute: () => AppGameRouteRoute,
+  getParentRoute: () => AppRouteRoute,
 } as any)
-const AppGameRepricingIndexRoute = AppGameRepricingIndexRouteImport.update({
+const AppRepricingIndexRoute = AppRepricingIndexRouteImport.update({
   id: '/repricing/',
   path: '/repricing/',
-  getParentRoute: () => AppGameRouteRoute,
+  getParentRoute: () => AppRouteRoute,
 } as any)
-const AppGameRepricingPreviewRoute = AppGameRepricingPreviewRouteImport.update({
+const AppRepricingPreviewRoute = AppRepricingPreviewRouteImport.update({
   id: '/repricing/preview',
   path: '/repricing/preview',
-  getParentRoute: () => AppGameRouteRoute,
+  getParentRoute: () => AppRouteRoute,
 } as any)
-const AppGameRepricingHistoryIndexRoute =
-  AppGameRepricingHistoryIndexRouteImport.update({
+const ScanUuidIndexRoute = ScanUuidIndexRouteImport.update({
+  id: '/scan/$uuid/',
+  path: '/scan/$uuid/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ScanUuidReviewRoute = ScanUuidReviewRouteImport.update({
+  id: '/scan/$uuid/review',
+  path: '/scan/$uuid/review',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppRepricingHistoryIndexRoute =
+  AppRepricingHistoryIndexRouteImport.update({
     id: '/repricing/history/',
     path: '/repricing/history/',
-    getParentRoute: () => AppGameRouteRoute,
+    getParentRoute: () => AppRouteRoute,
   } as any)
-const AppGameRepricingHistoryIdRoute =
-  AppGameRepricingHistoryIdRouteImport.update({
-    id: '/repricing/history/$id',
-    path: '/repricing/history/$id',
-    getParentRoute: () => AppGameRouteRoute,
-  } as any)
+const AppRepricingHistoryIdRoute = AppRepricingHistoryIdRouteImport.update({
+  id: '/repricing/history/$id',
+  path: '/repricing/history/$id',
+  getParentRoute: () => AppRouteRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/$game': typeof AppGameRouteRouteWithChildren
+  '/catalog': typeof AppCatalogRoute
+  '/inventory': typeof AppInventoryRoute
+  '/locations': typeof AppLocationsRoute
+  '/overview': typeof AppOverviewRoute
+  '/purchases': typeof AppPurchasesRoute
+  '/reports': typeof AppReportsRoute
+  '/sale': typeof AppSaleRoute
+  '/settings': typeof AppSettingsRoute
+  '/shipments': typeof AppShipmentsRoute
+  '/sync': typeof AppSyncRoute
   '/orders/pick-list': typeof OrdersPickListRoute
   '/orders/print': typeof OrdersPrintRoute
-  '/$game/catalog': typeof AppGameCatalogRoute
-  '/$game/inventory': typeof AppGameInventoryRoute
-  '/$game/locations': typeof AppGameLocationsRoute
-  '/$game/overview': typeof AppGameOverviewRoute
-  '/$game/purchases': typeof AppGamePurchasesRoute
-  '/$game/reports': typeof AppGameReportsRoute
-  '/$game/sale': typeof AppGameSaleRoute
-  '/$game/settings': typeof AppGameSettingsRoute
-  '/$game/shipments': typeof AppGameShipmentsRoute
-  '/$game/sync': typeof AppGameSyncRoute
-  '/$game/scan/': typeof GameScanIndexRoute
-  '/$game/': typeof AppGameIndexRoute
-  '/$game/scan/$uuid/review': typeof GameScanUuidReviewRoute
-  '/$game/cards/import': typeof AppGameCardsImportRoute
-  '/$game/orders/$pk': typeof AppGameOrdersPkRoute
-  '/$game/repricing/preview': typeof AppGameRepricingPreviewRoute
-  '/$game/scan/$uuid/': typeof GameScanUuidIndexRoute
-  '/$game/orders/': typeof AppGameOrdersIndexRoute
-  '/$game/repricing/': typeof AppGameRepricingIndexRoute
-  '/$game/repricing/history/$id': typeof AppGameRepricingHistoryIdRoute
-  '/$game/repricing/history/': typeof AppGameRepricingHistoryIndexRoute
+  '/scan/': typeof ScanIndexRoute
+  '/cards/import': typeof AppCardsImportRoute
+  '/orders/$pk': typeof AppOrdersPkRoute
+  '/repricing/preview': typeof AppRepricingPreviewRoute
+  '/scan/$uuid/review': typeof ScanUuidReviewRoute
+  '/orders/': typeof AppOrdersIndexRoute
+  '/repricing/': typeof AppRepricingIndexRoute
+  '/scan/$uuid/': typeof ScanUuidIndexRoute
+  '/repricing/history/$id': typeof AppRepricingHistoryIdRoute
+  '/repricing/history/': typeof AppRepricingHistoryIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/catalog': typeof AppCatalogRoute
+  '/inventory': typeof AppInventoryRoute
+  '/locations': typeof AppLocationsRoute
+  '/overview': typeof AppOverviewRoute
+  '/purchases': typeof AppPurchasesRoute
+  '/reports': typeof AppReportsRoute
+  '/sale': typeof AppSaleRoute
+  '/settings': typeof AppSettingsRoute
+  '/shipments': typeof AppShipmentsRoute
+  '/sync': typeof AppSyncRoute
   '/orders/pick-list': typeof OrdersPickListRoute
   '/orders/print': typeof OrdersPrintRoute
-  '/$game/catalog': typeof AppGameCatalogRoute
-  '/$game/inventory': typeof AppGameInventoryRoute
-  '/$game/locations': typeof AppGameLocationsRoute
-  '/$game/overview': typeof AppGameOverviewRoute
-  '/$game/purchases': typeof AppGamePurchasesRoute
-  '/$game/reports': typeof AppGameReportsRoute
-  '/$game/sale': typeof AppGameSaleRoute
-  '/$game/settings': typeof AppGameSettingsRoute
-  '/$game/shipments': typeof AppGameShipmentsRoute
-  '/$game/sync': typeof AppGameSyncRoute
-  '/$game/scan': typeof GameScanIndexRoute
-  '/$game': typeof AppGameIndexRoute
-  '/$game/scan/$uuid/review': typeof GameScanUuidReviewRoute
-  '/$game/cards/import': typeof AppGameCardsImportRoute
-  '/$game/orders/$pk': typeof AppGameOrdersPkRoute
-  '/$game/repricing/preview': typeof AppGameRepricingPreviewRoute
-  '/$game/scan/$uuid': typeof GameScanUuidIndexRoute
-  '/$game/orders': typeof AppGameOrdersIndexRoute
-  '/$game/repricing': typeof AppGameRepricingIndexRoute
-  '/$game/repricing/history/$id': typeof AppGameRepricingHistoryIdRoute
-  '/$game/repricing/history': typeof AppGameRepricingHistoryIndexRoute
+  '/scan': typeof ScanIndexRoute
+  '/cards/import': typeof AppCardsImportRoute
+  '/orders/$pk': typeof AppOrdersPkRoute
+  '/repricing/preview': typeof AppRepricingPreviewRoute
+  '/scan/$uuid/review': typeof ScanUuidReviewRoute
+  '/orders': typeof AppOrdersIndexRoute
+  '/repricing': typeof AppRepricingIndexRoute
+  '/scan/$uuid': typeof ScanUuidIndexRoute
+  '/repricing/history/$id': typeof AppRepricingHistoryIdRoute
+  '/repricing/history': typeof AppRepricingHistoryIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_app': typeof AppRouteRouteWithChildren
-  '/_app/$game': typeof AppGameRouteRouteWithChildren
+  '/_app/catalog': typeof AppCatalogRoute
+  '/_app/inventory': typeof AppInventoryRoute
+  '/_app/locations': typeof AppLocationsRoute
+  '/_app/overview': typeof AppOverviewRoute
+  '/_app/purchases': typeof AppPurchasesRoute
+  '/_app/reports': typeof AppReportsRoute
+  '/_app/sale': typeof AppSaleRoute
+  '/_app/settings': typeof AppSettingsRoute
+  '/_app/shipments': typeof AppShipmentsRoute
+  '/_app/sync': typeof AppSyncRoute
   '/orders/pick-list': typeof OrdersPickListRoute
   '/orders/print': typeof OrdersPrintRoute
-  '/_app/$game/catalog': typeof AppGameCatalogRoute
-  '/_app/$game/inventory': typeof AppGameInventoryRoute
-  '/_app/$game/locations': typeof AppGameLocationsRoute
-  '/_app/$game/overview': typeof AppGameOverviewRoute
-  '/_app/$game/purchases': typeof AppGamePurchasesRoute
-  '/_app/$game/reports': typeof AppGameReportsRoute
-  '/_app/$game/sale': typeof AppGameSaleRoute
-  '/_app/$game/settings': typeof AppGameSettingsRoute
-  '/_app/$game/shipments': typeof AppGameShipmentsRoute
-  '/_app/$game/sync': typeof AppGameSyncRoute
-  '/$game/scan/': typeof GameScanIndexRoute
-  '/_app/$game/': typeof AppGameIndexRoute
-  '/$game/scan/$uuid/review': typeof GameScanUuidReviewRoute
-  '/_app/$game/cards/import': typeof AppGameCardsImportRoute
-  '/_app/$game/orders/$pk': typeof AppGameOrdersPkRoute
-  '/_app/$game/repricing/preview': typeof AppGameRepricingPreviewRoute
-  '/$game/scan/$uuid/': typeof GameScanUuidIndexRoute
-  '/_app/$game/orders/': typeof AppGameOrdersIndexRoute
-  '/_app/$game/repricing/': typeof AppGameRepricingIndexRoute
-  '/_app/$game/repricing/history/$id': typeof AppGameRepricingHistoryIdRoute
-  '/_app/$game/repricing/history/': typeof AppGameRepricingHistoryIndexRoute
+  '/scan/': typeof ScanIndexRoute
+  '/_app/cards/import': typeof AppCardsImportRoute
+  '/_app/orders/$pk': typeof AppOrdersPkRoute
+  '/_app/repricing/preview': typeof AppRepricingPreviewRoute
+  '/scan/$uuid/review': typeof ScanUuidReviewRoute
+  '/_app/orders/': typeof AppOrdersIndexRoute
+  '/_app/repricing/': typeof AppRepricingIndexRoute
+  '/scan/$uuid/': typeof ScanUuidIndexRoute
+  '/_app/repricing/history/$id': typeof AppRepricingHistoryIdRoute
+  '/_app/repricing/history/': typeof AppRepricingHistoryIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/$game'
+    | '/catalog'
+    | '/inventory'
+    | '/locations'
+    | '/overview'
+    | '/purchases'
+    | '/reports'
+    | '/sale'
+    | '/settings'
+    | '/shipments'
+    | '/sync'
     | '/orders/pick-list'
     | '/orders/print'
-    | '/$game/catalog'
-    | '/$game/inventory'
-    | '/$game/locations'
-    | '/$game/overview'
-    | '/$game/purchases'
-    | '/$game/reports'
-    | '/$game/sale'
-    | '/$game/settings'
-    | '/$game/shipments'
-    | '/$game/sync'
-    | '/$game/scan/'
-    | '/$game/'
-    | '/$game/scan/$uuid/review'
-    | '/$game/cards/import'
-    | '/$game/orders/$pk'
-    | '/$game/repricing/preview'
-    | '/$game/scan/$uuid/'
-    | '/$game/orders/'
-    | '/$game/repricing/'
-    | '/$game/repricing/history/$id'
-    | '/$game/repricing/history/'
+    | '/scan/'
+    | '/cards/import'
+    | '/orders/$pk'
+    | '/repricing/preview'
+    | '/scan/$uuid/review'
+    | '/orders/'
+    | '/repricing/'
+    | '/scan/$uuid/'
+    | '/repricing/history/$id'
+    | '/repricing/history/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/catalog'
+    | '/inventory'
+    | '/locations'
+    | '/overview'
+    | '/purchases'
+    | '/reports'
+    | '/sale'
+    | '/settings'
+    | '/shipments'
+    | '/sync'
     | '/orders/pick-list'
     | '/orders/print'
-    | '/$game/catalog'
-    | '/$game/inventory'
-    | '/$game/locations'
-    | '/$game/overview'
-    | '/$game/purchases'
-    | '/$game/reports'
-    | '/$game/sale'
-    | '/$game/settings'
-    | '/$game/shipments'
-    | '/$game/sync'
-    | '/$game/scan'
-    | '/$game'
-    | '/$game/scan/$uuid/review'
-    | '/$game/cards/import'
-    | '/$game/orders/$pk'
-    | '/$game/repricing/preview'
-    | '/$game/scan/$uuid'
-    | '/$game/orders'
-    | '/$game/repricing'
-    | '/$game/repricing/history/$id'
-    | '/$game/repricing/history'
+    | '/scan'
+    | '/cards/import'
+    | '/orders/$pk'
+    | '/repricing/preview'
+    | '/scan/$uuid/review'
+    | '/orders'
+    | '/repricing'
+    | '/scan/$uuid'
+    | '/repricing/history/$id'
+    | '/repricing/history'
   id:
     | '__root__'
     | '/'
     | '/_app'
-    | '/_app/$game'
+    | '/_app/catalog'
+    | '/_app/inventory'
+    | '/_app/locations'
+    | '/_app/overview'
+    | '/_app/purchases'
+    | '/_app/reports'
+    | '/_app/sale'
+    | '/_app/settings'
+    | '/_app/shipments'
+    | '/_app/sync'
     | '/orders/pick-list'
     | '/orders/print'
-    | '/_app/$game/catalog'
-    | '/_app/$game/inventory'
-    | '/_app/$game/locations'
-    | '/_app/$game/overview'
-    | '/_app/$game/purchases'
-    | '/_app/$game/reports'
-    | '/_app/$game/sale'
-    | '/_app/$game/settings'
-    | '/_app/$game/shipments'
-    | '/_app/$game/sync'
-    | '/$game/scan/'
-    | '/_app/$game/'
-    | '/$game/scan/$uuid/review'
-    | '/_app/$game/cards/import'
-    | '/_app/$game/orders/$pk'
-    | '/_app/$game/repricing/preview'
-    | '/$game/scan/$uuid/'
-    | '/_app/$game/orders/'
-    | '/_app/$game/repricing/'
-    | '/_app/$game/repricing/history/$id'
-    | '/_app/$game/repricing/history/'
+    | '/scan/'
+    | '/_app/cards/import'
+    | '/_app/orders/$pk'
+    | '/_app/repricing/preview'
+    | '/scan/$uuid/review'
+    | '/_app/orders/'
+    | '/_app/repricing/'
+    | '/scan/$uuid/'
+    | '/_app/repricing/history/$id'
+    | '/_app/repricing/history/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -339,9 +316,9 @@ export interface RootRouteChildren {
   AppRouteRoute: typeof AppRouteRouteWithChildren
   OrdersPickListRoute: typeof OrdersPickListRoute
   OrdersPrintRoute: typeof OrdersPrintRoute
-  GameScanIndexRoute: typeof GameScanIndexRoute
-  GameScanUuidReviewRoute: typeof GameScanUuidReviewRoute
-  GameScanUuidIndexRoute: typeof GameScanUuidIndexRoute
+  ScanIndexRoute: typeof ScanIndexRoute
+  ScanUuidReviewRoute: typeof ScanUuidReviewRoute
+  ScanUuidIndexRoute: typeof ScanUuidIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -360,11 +337,74 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_app/$game': {
-      id: '/_app/$game'
-      path: '/$game'
-      fullPath: '/$game'
-      preLoaderRoute: typeof AppGameRouteRouteImport
+    '/_app/catalog': {
+      id: '/_app/catalog'
+      path: '/catalog'
+      fullPath: '/catalog'
+      preLoaderRoute: typeof AppCatalogRouteImport
+      parentRoute: typeof AppRouteRoute
+    }
+    '/_app/inventory': {
+      id: '/_app/inventory'
+      path: '/inventory'
+      fullPath: '/inventory'
+      preLoaderRoute: typeof AppInventoryRouteImport
+      parentRoute: typeof AppRouteRoute
+    }
+    '/_app/locations': {
+      id: '/_app/locations'
+      path: '/locations'
+      fullPath: '/locations'
+      preLoaderRoute: typeof AppLocationsRouteImport
+      parentRoute: typeof AppRouteRoute
+    }
+    '/_app/overview': {
+      id: '/_app/overview'
+      path: '/overview'
+      fullPath: '/overview'
+      preLoaderRoute: typeof AppOverviewRouteImport
+      parentRoute: typeof AppRouteRoute
+    }
+    '/_app/purchases': {
+      id: '/_app/purchases'
+      path: '/purchases'
+      fullPath: '/purchases'
+      preLoaderRoute: typeof AppPurchasesRouteImport
+      parentRoute: typeof AppRouteRoute
+    }
+    '/_app/reports': {
+      id: '/_app/reports'
+      path: '/reports'
+      fullPath: '/reports'
+      preLoaderRoute: typeof AppReportsRouteImport
+      parentRoute: typeof AppRouteRoute
+    }
+    '/_app/sale': {
+      id: '/_app/sale'
+      path: '/sale'
+      fullPath: '/sale'
+      preLoaderRoute: typeof AppSaleRouteImport
+      parentRoute: typeof AppRouteRoute
+    }
+    '/_app/settings': {
+      id: '/_app/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof AppSettingsRouteImport
+      parentRoute: typeof AppRouteRoute
+    }
+    '/_app/shipments': {
+      id: '/_app/shipments'
+      path: '/shipments'
+      fullPath: '/shipments'
+      preLoaderRoute: typeof AppShipmentsRouteImport
+      parentRoute: typeof AppRouteRoute
+    }
+    '/_app/sync': {
+      id: '/_app/sync'
+      path: '/sync'
+      fullPath: '/sync'
+      preLoaderRoute: typeof AppSyncRouteImport
       parentRoute: typeof AppRouteRoute
     }
     '/orders/pick-list': {
@@ -381,208 +421,117 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrdersPrintRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/$game/scan/': {
-      id: '/$game/scan/'
-      path: '/$game/scan'
-      fullPath: '/$game/scan/'
-      preLoaderRoute: typeof GameScanIndexRouteImport
+    '/scan/': {
+      id: '/scan/'
+      path: '/scan'
+      fullPath: '/scan/'
+      preLoaderRoute: typeof ScanIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_app/$game/': {
-      id: '/_app/$game/'
-      path: '/'
-      fullPath: '/$game/'
-      preLoaderRoute: typeof AppGameIndexRouteImport
-      parentRoute: typeof AppGameRouteRoute
-    }
-    '/_app/$game/catalog': {
-      id: '/_app/$game/catalog'
-      path: '/catalog'
-      fullPath: '/$game/catalog'
-      preLoaderRoute: typeof AppGameCatalogRouteImport
-      parentRoute: typeof AppGameRouteRoute
-    }
-    '/_app/$game/inventory': {
-      id: '/_app/$game/inventory'
-      path: '/inventory'
-      fullPath: '/$game/inventory'
-      preLoaderRoute: typeof AppGameInventoryRouteImport
-      parentRoute: typeof AppGameRouteRoute
-    }
-    '/_app/$game/locations': {
-      id: '/_app/$game/locations'
-      path: '/locations'
-      fullPath: '/$game/locations'
-      preLoaderRoute: typeof AppGameLocationsRouteImport
-      parentRoute: typeof AppGameRouteRoute
-    }
-    '/_app/$game/overview': {
-      id: '/_app/$game/overview'
-      path: '/overview'
-      fullPath: '/$game/overview'
-      preLoaderRoute: typeof AppGameOverviewRouteImport
-      parentRoute: typeof AppGameRouteRoute
-    }
-    '/_app/$game/purchases': {
-      id: '/_app/$game/purchases'
-      path: '/purchases'
-      fullPath: '/$game/purchases'
-      preLoaderRoute: typeof AppGamePurchasesRouteImport
-      parentRoute: typeof AppGameRouteRoute
-    }
-    '/_app/$game/reports': {
-      id: '/_app/$game/reports'
-      path: '/reports'
-      fullPath: '/$game/reports'
-      preLoaderRoute: typeof AppGameReportsRouteImport
-      parentRoute: typeof AppGameRouteRoute
-    }
-    '/_app/$game/sale': {
-      id: '/_app/$game/sale'
-      path: '/sale'
-      fullPath: '/$game/sale'
-      preLoaderRoute: typeof AppGameSaleRouteImport
-      parentRoute: typeof AppGameRouteRoute
-    }
-    '/_app/$game/settings': {
-      id: '/_app/$game/settings'
-      path: '/settings'
-      fullPath: '/$game/settings'
-      preLoaderRoute: typeof AppGameSettingsRouteImport
-      parentRoute: typeof AppGameRouteRoute
-    }
-    '/_app/$game/shipments': {
-      id: '/_app/$game/shipments'
-      path: '/shipments'
-      fullPath: '/$game/shipments'
-      preLoaderRoute: typeof AppGameShipmentsRouteImport
-      parentRoute: typeof AppGameRouteRoute
-    }
-    '/_app/$game/sync': {
-      id: '/_app/$game/sync'
-      path: '/sync'
-      fullPath: '/$game/sync'
-      preLoaderRoute: typeof AppGameSyncRouteImport
-      parentRoute: typeof AppGameRouteRoute
-    }
-    '/$game/scan/$uuid/': {
-      id: '/$game/scan/$uuid/'
-      path: '/$game/scan/$uuid'
-      fullPath: '/$game/scan/$uuid/'
-      preLoaderRoute: typeof GameScanUuidIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/$game/scan/$uuid/review': {
-      id: '/$game/scan/$uuid/review'
-      path: '/$game/scan/$uuid/review'
-      fullPath: '/$game/scan/$uuid/review'
-      preLoaderRoute: typeof GameScanUuidReviewRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/_app/$game/cards/import': {
-      id: '/_app/$game/cards/import'
+    '/_app/cards/import': {
+      id: '/_app/cards/import'
       path: '/cards/import'
-      fullPath: '/$game/cards/import'
-      preLoaderRoute: typeof AppGameCardsImportRouteImport
-      parentRoute: typeof AppGameRouteRoute
+      fullPath: '/cards/import'
+      preLoaderRoute: typeof AppCardsImportRouteImport
+      parentRoute: typeof AppRouteRoute
     }
-    '/_app/$game/orders/': {
-      id: '/_app/$game/orders/'
+    '/_app/orders/': {
+      id: '/_app/orders/'
       path: '/orders'
-      fullPath: '/$game/orders/'
-      preLoaderRoute: typeof AppGameOrdersIndexRouteImport
-      parentRoute: typeof AppGameRouteRoute
+      fullPath: '/orders/'
+      preLoaderRoute: typeof AppOrdersIndexRouteImport
+      parentRoute: typeof AppRouteRoute
     }
-    '/_app/$game/orders/$pk': {
-      id: '/_app/$game/orders/$pk'
+    '/_app/orders/$pk': {
+      id: '/_app/orders/$pk'
       path: '/orders/$pk'
-      fullPath: '/$game/orders/$pk'
-      preLoaderRoute: typeof AppGameOrdersPkRouteImport
-      parentRoute: typeof AppGameRouteRoute
+      fullPath: '/orders/$pk'
+      preLoaderRoute: typeof AppOrdersPkRouteImport
+      parentRoute: typeof AppRouteRoute
     }
-    '/_app/$game/repricing/': {
-      id: '/_app/$game/repricing/'
+    '/_app/repricing/': {
+      id: '/_app/repricing/'
       path: '/repricing'
-      fullPath: '/$game/repricing/'
-      preLoaderRoute: typeof AppGameRepricingIndexRouteImport
-      parentRoute: typeof AppGameRouteRoute
+      fullPath: '/repricing/'
+      preLoaderRoute: typeof AppRepricingIndexRouteImport
+      parentRoute: typeof AppRouteRoute
     }
-    '/_app/$game/repricing/preview': {
-      id: '/_app/$game/repricing/preview'
+    '/_app/repricing/preview': {
+      id: '/_app/repricing/preview'
       path: '/repricing/preview'
-      fullPath: '/$game/repricing/preview'
-      preLoaderRoute: typeof AppGameRepricingPreviewRouteImport
-      parentRoute: typeof AppGameRouteRoute
+      fullPath: '/repricing/preview'
+      preLoaderRoute: typeof AppRepricingPreviewRouteImport
+      parentRoute: typeof AppRouteRoute
     }
-    '/_app/$game/repricing/history/': {
-      id: '/_app/$game/repricing/history/'
+    '/scan/$uuid/': {
+      id: '/scan/$uuid/'
+      path: '/scan/$uuid'
+      fullPath: '/scan/$uuid/'
+      preLoaderRoute: typeof ScanUuidIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/scan/$uuid/review': {
+      id: '/scan/$uuid/review'
+      path: '/scan/$uuid/review'
+      fullPath: '/scan/$uuid/review'
+      preLoaderRoute: typeof ScanUuidReviewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_app/repricing/history/': {
+      id: '/_app/repricing/history/'
       path: '/repricing/history'
-      fullPath: '/$game/repricing/history/'
-      preLoaderRoute: typeof AppGameRepricingHistoryIndexRouteImport
-      parentRoute: typeof AppGameRouteRoute
+      fullPath: '/repricing/history/'
+      preLoaderRoute: typeof AppRepricingHistoryIndexRouteImport
+      parentRoute: typeof AppRouteRoute
     }
-    '/_app/$game/repricing/history/$id': {
-      id: '/_app/$game/repricing/history/$id'
+    '/_app/repricing/history/$id': {
+      id: '/_app/repricing/history/$id'
       path: '/repricing/history/$id'
-      fullPath: '/$game/repricing/history/$id'
-      preLoaderRoute: typeof AppGameRepricingHistoryIdRouteImport
-      parentRoute: typeof AppGameRouteRoute
+      fullPath: '/repricing/history/$id'
+      preLoaderRoute: typeof AppRepricingHistoryIdRouteImport
+      parentRoute: typeof AppRouteRoute
     }
   }
 }
 
-interface AppGameRouteRouteChildren {
-  AppGameCatalogRoute: typeof AppGameCatalogRoute
-  AppGameInventoryRoute: typeof AppGameInventoryRoute
-  AppGameLocationsRoute: typeof AppGameLocationsRoute
-  AppGameOverviewRoute: typeof AppGameOverviewRoute
-  AppGamePurchasesRoute: typeof AppGamePurchasesRoute
-  AppGameReportsRoute: typeof AppGameReportsRoute
-  AppGameSaleRoute: typeof AppGameSaleRoute
-  AppGameSettingsRoute: typeof AppGameSettingsRoute
-  AppGameShipmentsRoute: typeof AppGameShipmentsRoute
-  AppGameSyncRoute: typeof AppGameSyncRoute
-  AppGameIndexRoute: typeof AppGameIndexRoute
-  AppGameCardsImportRoute: typeof AppGameCardsImportRoute
-  AppGameOrdersPkRoute: typeof AppGameOrdersPkRoute
-  AppGameRepricingPreviewRoute: typeof AppGameRepricingPreviewRoute
-  AppGameOrdersIndexRoute: typeof AppGameOrdersIndexRoute
-  AppGameRepricingIndexRoute: typeof AppGameRepricingIndexRoute
-  AppGameRepricingHistoryIdRoute: typeof AppGameRepricingHistoryIdRoute
-  AppGameRepricingHistoryIndexRoute: typeof AppGameRepricingHistoryIndexRoute
-}
-
-const AppGameRouteRouteChildren: AppGameRouteRouteChildren = {
-  AppGameCatalogRoute: AppGameCatalogRoute,
-  AppGameInventoryRoute: AppGameInventoryRoute,
-  AppGameLocationsRoute: AppGameLocationsRoute,
-  AppGameOverviewRoute: AppGameOverviewRoute,
-  AppGamePurchasesRoute: AppGamePurchasesRoute,
-  AppGameReportsRoute: AppGameReportsRoute,
-  AppGameSaleRoute: AppGameSaleRoute,
-  AppGameSettingsRoute: AppGameSettingsRoute,
-  AppGameShipmentsRoute: AppGameShipmentsRoute,
-  AppGameSyncRoute: AppGameSyncRoute,
-  AppGameIndexRoute: AppGameIndexRoute,
-  AppGameCardsImportRoute: AppGameCardsImportRoute,
-  AppGameOrdersPkRoute: AppGameOrdersPkRoute,
-  AppGameRepricingPreviewRoute: AppGameRepricingPreviewRoute,
-  AppGameOrdersIndexRoute: AppGameOrdersIndexRoute,
-  AppGameRepricingIndexRoute: AppGameRepricingIndexRoute,
-  AppGameRepricingHistoryIdRoute: AppGameRepricingHistoryIdRoute,
-  AppGameRepricingHistoryIndexRoute: AppGameRepricingHistoryIndexRoute,
-}
-
-const AppGameRouteRouteWithChildren = AppGameRouteRoute._addFileChildren(
-  AppGameRouteRouteChildren,
-)
-
 interface AppRouteRouteChildren {
-  AppGameRouteRoute: typeof AppGameRouteRouteWithChildren
+  AppCatalogRoute: typeof AppCatalogRoute
+  AppInventoryRoute: typeof AppInventoryRoute
+  AppLocationsRoute: typeof AppLocationsRoute
+  AppOverviewRoute: typeof AppOverviewRoute
+  AppPurchasesRoute: typeof AppPurchasesRoute
+  AppReportsRoute: typeof AppReportsRoute
+  AppSaleRoute: typeof AppSaleRoute
+  AppSettingsRoute: typeof AppSettingsRoute
+  AppShipmentsRoute: typeof AppShipmentsRoute
+  AppSyncRoute: typeof AppSyncRoute
+  AppCardsImportRoute: typeof AppCardsImportRoute
+  AppOrdersPkRoute: typeof AppOrdersPkRoute
+  AppRepricingPreviewRoute: typeof AppRepricingPreviewRoute
+  AppOrdersIndexRoute: typeof AppOrdersIndexRoute
+  AppRepricingIndexRoute: typeof AppRepricingIndexRoute
+  AppRepricingHistoryIdRoute: typeof AppRepricingHistoryIdRoute
+  AppRepricingHistoryIndexRoute: typeof AppRepricingHistoryIndexRoute
 }
 
 const AppRouteRouteChildren: AppRouteRouteChildren = {
-  AppGameRouteRoute: AppGameRouteRouteWithChildren,
+  AppCatalogRoute: AppCatalogRoute,
+  AppInventoryRoute: AppInventoryRoute,
+  AppLocationsRoute: AppLocationsRoute,
+  AppOverviewRoute: AppOverviewRoute,
+  AppPurchasesRoute: AppPurchasesRoute,
+  AppReportsRoute: AppReportsRoute,
+  AppSaleRoute: AppSaleRoute,
+  AppSettingsRoute: AppSettingsRoute,
+  AppShipmentsRoute: AppShipmentsRoute,
+  AppSyncRoute: AppSyncRoute,
+  AppCardsImportRoute: AppCardsImportRoute,
+  AppOrdersPkRoute: AppOrdersPkRoute,
+  AppRepricingPreviewRoute: AppRepricingPreviewRoute,
+  AppOrdersIndexRoute: AppOrdersIndexRoute,
+  AppRepricingIndexRoute: AppRepricingIndexRoute,
+  AppRepricingHistoryIdRoute: AppRepricingHistoryIdRoute,
+  AppRepricingHistoryIndexRoute: AppRepricingHistoryIndexRoute,
 }
 
 const AppRouteRouteWithChildren = AppRouteRoute._addFileChildren(
@@ -594,9 +543,9 @@ const rootRouteChildren: RootRouteChildren = {
   AppRouteRoute: AppRouteRouteWithChildren,
   OrdersPickListRoute: OrdersPickListRoute,
   OrdersPrintRoute: OrdersPrintRoute,
-  GameScanIndexRoute: GameScanIndexRoute,
-  GameScanUuidReviewRoute: GameScanUuidReviewRoute,
-  GameScanUuidIndexRoute: GameScanUuidIndexRoute,
+  ScanIndexRoute: ScanIndexRoute,
+  ScanUuidReviewRoute: ScanUuidReviewRoute,
+  ScanUuidIndexRoute: ScanUuidIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

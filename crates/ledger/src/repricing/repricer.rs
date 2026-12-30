@@ -24,8 +24,6 @@ use crate::{Error, Result};
 pub const KEEP_RUNS: usize = 50;
 /// Statuses of the listings the rules reprice: not error, sold nor removed.
 const REPRICED: &str = "('to_publish','published','paused')";
-/// The game slug of the catalog's printings (the app is Magic only).
-const GAME: &str = "mtg";
 
 fn market_of(code: &str) -> Result<Market> {
     Market::from_code(code).ok_or_else(|| Error::Source(format!("Unknown market '{code}'.")))
@@ -272,7 +270,6 @@ impl FactsLoader {
             .unwrap_or_default();
         Facts {
             market,
-            game: GAME.into(),
             rarity: item.rarity.clone(),
             condition: item.condition.clone(),
             language: item.language.clone(),
@@ -807,7 +804,6 @@ pub fn quote_with(
         .map(|&market| {
             let facts = Facts {
                 market,
-                game: GAME.into(),
                 rarity: rarity.clone(),
                 condition: condition.to_owned(),
                 language: language.to_owned(),

@@ -3,7 +3,6 @@ import { PlainLink } from "@/router/PlainLink";
 import { toParams } from "@/router/search";
 import { getRouteApi } from "@tanstack/react-router";
 import { useAction } from "../actions";
-import { useGames, type Game } from "../api/games";
 import { deleteRule, getPreview, getRules, reorderRules, runRepricing, updateRule, type RepricingPreview, type Rule } from "../api/repricing";
 import { TableFoot } from "../components/DataTable";
 import { PageHead } from "../components/Header";
@@ -20,7 +19,6 @@ import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { MARKETS } from "./MarketFilter";
 import { BackToRules, ChangesTable, deltaTone, signedEuro } from "./RepricingHistoryPage";
 import RuleDialog, { conditionText, KIND_LABEL, RULES_KEY, Switch, thenText } from "./RuleDialog";
-import { useGame } from "../game";
 
 const KIND_TONE: Record<Rule["kind"], Tone> = { price: "info", floor: "warn", over_time: "off" };
 
@@ -43,11 +41,9 @@ const ICON_BUTTON = "size-9 min-h-9 border-0 bg-transparent text-text-2 hover:bg
  * apply last) and, on the right, what a run would change now. Rules open in ModalNewRule (`?rule=new|<id>`).
  */
 export default function RepricingPage() {
-  const game = useGame();
   const dialog = useDialogParam("rule");
   useDocumentTitle("Repricing rules");
   const rules = useQuery({ queryKey: RULES_KEY, queryFn: getRules });
-  const { data: games } = useGames();
   if (!rules.data) return <PageState error={rules.error} />;
   const list = rules.data.results;
 
@@ -58,7 +54,7 @@ export default function RepricingPage() {
         meta={<span className="font-sans text-[13px]">{SUBTITLE}</span>}
         actions={
           <>
-            <Button asChild><PlainLink to="/$game/repricing/history" params={{ game }}>History</PlainLink></Button>
+            <Button asChild><PlainLink to="/repricing/history">History</PlainLink></Button>
             <Button asChild variant="primary"><PlainLink to="." search={dialog.open("new")} state={DIALOG_STATE} resetScroll={false}>+ New rule</PlainLink></Button>
           </>
         }
@@ -69,7 +65,7 @@ export default function RepricingPage() {
             Rules run top to bottom; the first rule that matches a listing sets its price. Floors always apply last.
           </p>
           <ol className="m-0 flex list-none flex-col gap-2.5 p-0">
-            {list.map((r, i) => <RuleCard key={r.id} rule={r} index={i} rules={list} games={games} />)}
+            {list.map((r, i) => <RuleCard key={r.id} rule={r} index={i} rules={list} />)}
           </ol>
           {list.length === 0 && (
             <p className="m-0 rounded-lg border border-line bg-card px-5 py-8 text-center text-[13px] text-muted-foreground">
@@ -88,7 +84,7 @@ export default function RepricingPage() {
   );
 }
 
-function RuleCard({ rule: r, index, rules, games }: { rule: Rule; index: number; rules: Rule[]; games?: Game[] }) {
+function RuleCard({ rule: r, index, rules }: { rule: Rule; index: number; rules: Rule[] }) {
   const dialog = useDialogParam("rule");
   const toggle = useAction(() => updateRule(r.id, r.draft ? { enabled: true, draft: false } : { enabled: !r.enabled }));
   const reorder = useAction((ids: number[]) => reorderRules(ids));
@@ -118,7 +114,7 @@ function RuleCard({ rule: r, index, rules, games }: { rule: Rule; index: number;
         </div>
         <div className="flex flex-wrap items-center gap-1.5 text-[12.5px]" aria-label="Rule">
           <span className="text-muted-foreground">If</span>
-          {(r.conditions.length ? r.conditions.map((c) => conditionText(c, games)) : ["any listing"]).map((text, i) => (
+          {(r.conditions.length ? r.conditions.map((c) => conditionText(c)) : ["any listing"]).map((text, i) => (
             <span key={i} data-slot="condition" className="rounded-sm bg-muted px-[7px] py-[3px]">{text}</span>
           ))}
           <span className="text-muted-foreground">then</span>
@@ -165,7 +161,6 @@ const TONE_TEXT = "data-[tone=ok]:text-ok data-[tone=bad]:text-danger";
 
 /** The aside: what a run would change now (totals, the biggest changes), Full preview and Run now. */
 function PreviewAside() {
-  const game = useGame();
   const preview = useQuery({ queryKey: ["repricing", "preview", ""], queryFn: () => getPreview() });
   const run = useAction(() => runRepricing());
   const p = preview.data;
@@ -184,7 +179,7 @@ function PreviewAside() {
         </p>
       )}
       <div className="flex gap-2 px-4 pt-3.5 pb-4">
-        <Button asChild className="min-h-10 flex-1 text-[13px]"><PlainLink to="/$game/repricing/preview" params={{ game }}>Full preview</PlainLink></Button>
+        <Button asChild className="min-h-10 flex-1 text-[13px]"><PlainLink to="/repricing/preview">Full preview</PlainLink></Button>
         <Button variant="primary" className="min-h-10 flex-1 text-[13px]" disabled={run.isPending} onClick={() => run.mutate()}>
           {run.isPending ? "Running…" : "Run now"}
         </Button>
@@ -240,17 +235,16 @@ function Total({ label, value, tone }: { label: string; value: string; tone?: "o
   );
 }
 
-const previewRoute = getRouteApi("/_app/$game/repricing/preview");
+const previewRoute = getRouteApi("/_app/repricing/preview");
 
-/** `/<game>/repricing/preview`: the whole dry run, paged, by market. */
+/** `/repricing/preview`: the whole dry run, paged, by market. */
 export function RepricingPreviewPage() {
-  const game = useGame();
   useDocumentTitle("Repricing preview");
   const params = toParams(previewRoute.useSearch());
   const preview = useQuery({
     queryKey: ["repricing", "preview", params.toString()], queryFn: () => getPreview(params), placeholderData: (prev) => prev,
   });
-  const run = useAction(() => runRepricing(), { navigateTo: { to: "/$game/repricing", params: { game } } });
+  const run = useAction(() => runRepricing(), { navigateTo: { to: "/repricing" } });
   if (!preview.data) return <PageState error={preview.error} />;
   const p = preview.data;
 

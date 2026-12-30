@@ -108,7 +108,7 @@ async fn ships_orders_of_two_markets() {
     assert_eq!(marks.len(), 2);
     assert!(marks
         .iter()
-        .any(|r| r["orderId"] == "111" && r["game"] == "mtg" && r["trackingCode"] == "CM-TRACK"));
+        .any(|r| r["orderId"] == "111" && r["trackingCode"] == "CM-TRACK"));
     assert!(marks
         .iter()
         .any(|r| r["orderId"] == "222" && r["trackingCode"] == "CT-TRACK"));

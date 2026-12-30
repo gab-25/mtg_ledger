@@ -9,7 +9,6 @@ import { parseList, parseOrdering } from "@/table/params";
 import { useSearchBox } from "@/table/useSearchBox";
 import { useTableSearch } from "@/table/useTableSearch";
 import { getCategories, searchCatalog, type CatalogPage as Results, type Printing } from "../api/catalog";
-import { useGames } from "../api/games";
 import DataTable, { TableFoot, type FilterSpec } from "../components/DataTable";
 import type { ExtraChip } from "../components/table/ActiveFilters";
 import { FilterSelect } from "../components/Filters";
@@ -26,7 +25,6 @@ import CatalogUpdate from "../components/CatalogUpdate";
 import AddFromCatalog from "./AddFromCatalog";
 import CardPreview from "../components/CardPreview";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
-import { useGame } from "../game";
 
 /** The orderings of the API, as the result line names them. */
 const ORDERINGS: Record<string, string> = { name: "name", year: "year", stock: "stock", sold: "sold" };
@@ -41,9 +39,9 @@ function focusSearch() {
 /** "M21 · #1": the set code and collector number of a printing. */
 const codeOf = (p: Printing) => `${p.expansion_code.toUpperCase()}${p.number ? ` · #${p.number}` : ""}`;
 
-const route = getRouteApi("/_app/$game/catalog");
+const route = getRouteApi("/_app/catalog");
 /** Where the page's links start from: `to="."` is the Catalog with another query. */
-const FROM = "/$game/catalog";
+const FROM = "/catalog";
 
 /** The Printing column's filters: the set's code and the collector number (the API takes them as typed). */
 const PRINTING_FILTERS: FilterSpec[] = [
@@ -106,7 +104,6 @@ const columns = (rarities: string[], open: (p: Printing) => CatalogSearch, onAdd
 /** The catalog: every printing of the catalog, cards and sealed products (formerly ledger/cards.html), with a detail of the selected one (`?p=`). */
 export default function CatalogPage() {
   useDocumentTitle("Catalog");
-  const game = useGame();
   const search = route.useSearch();
   // The selected printing (`p`) is the aside's, not a filter: the API never gets it.
   const { p: _p, ...filters } = search;
@@ -116,10 +113,10 @@ export default function CatalogPage() {
   const table = useTableSearch();
   // The previous results stay on screen while the next load, so the search box keeps focus while typing.
   const query = useQuery({
-    queryKey: ["catalog", game, paramsKey], queryFn: () => searchCatalog(game, params),
-    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === game ? prev : undefined),
+    queryKey: ["catalog", paramsKey], queryFn: () => searchCatalog(params),
+    placeholderData: (prev) => prev,
   });
-  const categories = useQuery({ queryKey: ["categories", game], queryFn: () => getCategories(game) });
+  const categories = useQuery({ queryKey: ["categories"], queryFn: () => getCategories() });
   const q = search.q ?? "";
   const searchBox = useSearchBox(q);
   const rarities = useMemo(
@@ -157,7 +154,7 @@ export default function CatalogPage() {
         <div className="flex flex-col gap-1">
           <h1 className="m-0 text-[22px] font-semibold tracking-[-.01em]">Catalog</h1>
           <span className="text-[13px] text-muted-foreground">
-            Every printing in the game database, with what you already hold.
+            Every printing in the catalog, with what you already hold.
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -184,7 +181,7 @@ export default function CatalogPage() {
 
       {!data.searched && !listed && !emptyCatalog && (
         <p className={cn("m-0", HINT)}>
-          Search the catalog — every printing of the game, cards and sealed products — by
+          Search the catalog — every printing, cards and sealed products — by
           name, set code or collector number, or list what you own.
         </p>
       )}
@@ -202,14 +199,14 @@ export default function CatalogPage() {
               ) : (
                 <>
                   <strong className="font-medium text-foreground">Latest releases</strong>, newest sets first. Search the
-                  catalog — every printing of the game, cards and sealed products — by
+                  catalog — every printing, cards and sealed products — by
                   name, set code or collector number, or list what you own.
                 </>
               )}
             </div>
             <DataTable className="min-w-[760px]" framed={false} columns={columns(rarities, selectSearch, focusSearch)}
               data={listed.results} getRowId={(p) => p.id} extraChips={extraChips}
-              empty={data.searched ? <NoResults game={game} q={q} suggestion={listed.suggestion ?? null} /> : "No printings."}
+              empty={data.searched ? <NoResults q={q} suggestion={listed.suggestion ?? null} /> : "No printings."}
               rowProps={(p) => ({
                 "aria-selected": selected?.id === p.id, onClick: (e) => select(e, p),
                 className: cn("cursor-pointer", selected?.id === p.id && "bg-brand-bg shadow-[inset_3px_0_0_var(--color-primary)] [tbody_&]:hover:bg-brand-bg"),
@@ -223,7 +220,7 @@ export default function CatalogPage() {
               </TableFoot>
             </div>
           </section>
-          {selected && <PrintingDetail p={selected} game={game} closeSearch={selectSearch(null)} />}
+          {selected && <PrintingDetail p={selected} closeSearch={selectSearch(null)} />}
         </div>
       )}
     </>
@@ -231,7 +228,7 @@ export default function CatalogPage() {
 }
 
 /** The aside of the selected printing: image, where it comes from, the copies held and the actions. */
-function PrintingDetail({ p, game, closeSearch }: { p: Printing; game: string; closeSearch: CatalogSearch }) {
+function PrintingDetail({ p, closeSearch }: { p: Printing; closeSearch: CatalogSearch }) {
   const held = p.owned_qty ?? 0;
   return (
     <aside aria-label="Printing detail"
@@ -271,7 +268,7 @@ function PrintingDetail({ p, game, closeSearch }: { p: Printing; game: string; c
           ) : "You hold no copies."}
         </span>
         <div className="flex gap-2 [&>*]:flex-1">
-          <PlainLink to="/$game/inventory" params={{ game }} search={{ q: p.name, set: p.expansion_code }}
+          <PlainLink to="/inventory" search={{ q: p.name, set: p.expansion_code }}
             className={cn(buttonVariants({ size: "sm" }), "min-h-10 font-medium")}>
             View in inventory
           </PlainLink>
@@ -283,9 +280,7 @@ function PrintingDetail({ p, game, closeSearch }: { p: Printing; game: string; c
 }
 
 /** A search with no results: the "Did you mean" suggestion, clearing. */
-function NoResults({ game, q, suggestion }: { game: string; q: string; suggestion: string | null }) {
-  const games = useGames();
-  const gameName = games.data?.find((g) => g.slug === game)?.name ?? game;
+function NoResults({ q, suggestion }: { q: string; suggestion: string | null }) {
   return (
     <section aria-label="No results"
       className="flex flex-col items-center gap-3.5 rounded-xl border border-line bg-card px-6 py-12 text-center">
@@ -295,15 +290,15 @@ function NoResults({ game, q, suggestion }: { game: string; q: string; suggestio
         </svg>
       </span>
       <h2 className="m-0 text-xl font-semibold">
-        {q ? <>No {gameName} cards match “{q}”</> : "Nothing matches these criteria."}
+        {q ? <>No cards match “{q}”</> : "Nothing matches these criteria."}
       </h2>
       {suggestion && (
         <p className="m-0 text-sm text-muted-foreground">
-          Did you mean <PlainLink to="/$game/catalog" params={{ game }} search={{ q: suggestion }}
+          Did you mean <PlainLink to="/catalog" search={{ q: suggestion }}
             className="font-medium text-brand">{suggestion}</PlainLink>?
         </p>
       )}
-      <PlainLink to="/$game/catalog" params={{ game }} className={cn(buttonVariants(), "mt-1.5 min-h-10 text-[13.5px]")}>Clear filters</PlainLink>
+      <PlainLink to="/catalog" className={cn(buttonVariants(), "mt-1.5 min-h-10 text-[13.5px]")}>Clear filters</PlainLink>
     </section>
   );
 }

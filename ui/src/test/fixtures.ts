@@ -1,4 +1,3 @@
-import type { Game } from "../api/games";
 import type { Printing } from "../api/catalog";
 import type { CollectionRow, Item } from "../api/collection";
 import type { Candidate, Line, ScanPrinting, Session, Setup } from "../api/types";
@@ -55,14 +54,14 @@ export function collectionItem(over: Partial<Item> = {}): Item {
     expansion_name: "Double Masters", number: "107", variant: "", rarity: "Rare", finishes: ["nonfoil", "foil"],
     category: "", image_url: "", image_large_url: "", in_catalog: true, set_code: "2XM",
     condition: "NM", language: "EN", foil: false, quantity: 3, market_price: null, market: [],
-    has_listing: false, game: "mtg", cost: null, location: "", lot: null,
+    has_listing: false, cost: null, location: "", lot: null,
     ...over,
   };
 }
 
 export function session(over: Partial<Session> = {}): Session {
   return {
-    uuid: "s1", game: "mtg", status: "open", expansion: DMR, default_condition: "NM", count: 0,
+    uuid: "s1", status: "open", expansion: DMR, default_condition: "NM", count: 0,
     last_line: null, ...over,
   };
 }
@@ -78,12 +77,3 @@ export function setup(over: Partial<Setup> = {}): Setup {
     ...over,
   };
 }
-
-export const GAMES: Game[] = [
-  { slug: "mtg", name: "Magic: The Gathering" },
-  { slug: "pokemon", name: "Pokémon" },
-  { slug: "lorcana", name: "Lorcana" },
-  { slug: "onepiece", name: "One Piece" },
-  { slug: "yugioh", name: "Yu-Gi-Oh!" },
-  { slug: "riftbound", name: "Riftbound" },
-];

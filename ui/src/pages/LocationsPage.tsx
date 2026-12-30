@@ -19,7 +19,6 @@ import { Input } from "@/components/ui/input";
 import { NUM } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import { intcomma, pluralize } from "../format";
-import { useShownGame } from "../game";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { LOCATIONS_KEY } from "./ItemDialog";
 
@@ -32,7 +31,7 @@ export function usedPct(l: Pick<Location, "capacity" | "used">): number | null {
   return (l.used / l.capacity) * 100;
 }
 
-const route = getRouteApi("/_app/$game/locations");
+const route = getRouteApi("/_app/locations");
 
 /** Storage locations (Main's "location capacity"): how full each box is, its capacity and note, add and delete. */
 export default function LocationsPage() {
@@ -45,8 +44,7 @@ export default function LocationsPage() {
   });
   // The summary line is of every location, not of the filtered rows.
   const all = useQuery({ queryKey: LOCATIONS_KEY, queryFn: () => getLocations() });
-  const game = useShownGame();
-  const columns = useMemo(() => makeColumns(game), [game]);
+  const columns = useMemo(() => makeColumns(), []);
   if (!query.data) return <PageState error={query.error} />;
   const rows = query.data.results;
   const everyRow = all.data?.results ?? rows;
@@ -82,11 +80,11 @@ export default function LocationsPage() {
 
 const isFull = (l: Pick<Location, "capacity" | "used">) => (usedPct(l) ?? 0) >= ALMOST_FULL_PCT;
 
-const makeColumns = (game: string): ColumnDef<Location>[] => [
+const makeColumns = (): ColumnDef<Location>[] => [
   {
     id: "code", header: "Location", meta: { sort: "code", filters: [{ kind: "text", param: "code", label: "Location" }] },
     cell: ({ row: { original: l } }) => (
-      <PlainLink to="/$game/inventory" params={{ game }} search={{ location: l.code }} title={`Inventory in ${l.code}`}
+      <PlainLink to="/inventory" search={{ location: l.code }} title={`Inventory in ${l.code}`}
         className="font-mono font-medium text-foreground no-underline hover:text-brand hover:underline">{l.code}</PlainLink>
     ),
   },

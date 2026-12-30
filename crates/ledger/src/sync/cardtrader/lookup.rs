@@ -2,11 +2,11 @@
 
 use super::format::CtBlueprint;
 use crate::sync::matching::{
-    certain, closest, has_variant, norm_name, number_key, number_matches, same_rarity, Certain,
+    certain, closest, has_variant, norm_name, number_key, number_matches, Certain,
 };
 use crate::sync::types::{Candidate, PlanItem};
 
-/// Separators between a blueprint's card name and the rest of its display name ("Pikachu - 30th ... | 58/102").
+/// Separators between a blueprint's card name and the rest of its display name ("Ponder - Promo ... | 58/102").
 const SEPARATORS: [&str; 2] = [" - ", " | "];
 
 /// The rest of a blueprint's display name after the item's name: "" when the display name is the name, the text after
@@ -68,16 +68,12 @@ fn segments(rest: &str) -> Vec<&str> {
 }
 
 /// Is the row the plain printing of the item's name: nothing after the name, or only its own collector number as one
-/// token ("Pikachu - 65/202"); for Yu-Gi-Oh! a segment equal to the item's rarity is allowed too. Stamps, promos and
-/// other extras are variants, never plain.
+/// token ("Ponder - 65/202"). Stamps, promos and other extras are variants, never plain.
 pub fn is_plain_ct_row(row: &CtBlueprint, item: &PlanItem) -> bool {
     let Some(rest) = ct_name_rest(&row.n, &item.name) else {
         return false;
     };
-    let extra: Vec<&str> = segments(&rest)
-        .into_iter()
-        .filter(|s| !(item.game == "yugioh" && same_rarity(s, &item.rarity)))
-        .collect();
+    let extra: Vec<&str> = segments(&rest);
     let [only] = extra.as_slice() else {
         return extra.is_empty();
     };
@@ -88,11 +84,11 @@ pub fn is_plain_ct_row(row: &CtBlueprint, item: &PlanItem) -> bool {
     !own.is_empty() && number_key(&ct_number(Some(only))) == own
 }
 
-/// The blueprint of a plan item, only on a certain match. Cards: rows of the game's singles categories, plain, with the
+/// The blueprint of a plan item, only on a certain match. Cards: rows of the singles categories, plain, with the
 /// item's number; (a) in the expansion whose code is the item's set code, (b) in the expansion named like the item's
 /// set; then (c) any row of the name with the item's number, whatever follows the name, in the expansion of the item's
-/// set code or its collectors' one ("c" + code) — only for Magic, never for a variant; (d) plain with the number
-/// anywhere — only when no row of the name is in the item's expansion and never for Yu-Gi-Oh!. Sealed: rows outside
+/// set code or its collectors' one ("c" + code) — never for a variant; (d) plain with the number anywhere — only when
+/// no row of the name is in the item's expansion. Sealed: rows outside
 /// the singles categories, by name and expansion (a, b) only. A failure carries the closest rows of the name.
 pub fn pick_ct_blueprint(
     item: &PlanItem,
@@ -119,13 +115,8 @@ pub fn pick_ct_blueprint(
         !set_name.is_empty() && norm_name(r.x.as_deref().unwrap_or("")) == set_name
     };
     let label = |r: &CtBlueprint| r.x.clone().or_else(|| r.xx.clone()).unwrap_or_default();
-    let numbered = |r: &CtBlueprint| {
-        number_matches(
-            &item.game,
-            &item.collector_number,
-            &ct_number(r.cn.as_deref()),
-        )
-    };
+    let numbered =
+        |r: &CtBlueprint| number_matches(&item.collector_number, &ct_number(r.cn.as_deref()));
     let with_candidates = |pick: Certain<CtBlueprint>| match pick {
         Certain::Failed { reason, .. } => Certain::Failed {
             reason,
@@ -161,7 +152,7 @@ pub fn pick_ct_blueprint(
         owned(candidates.iter().copied().filter(|r| by_code(r)).collect()),
         owned(candidates.iter().copied().filter(|r| by_name(r)).collect()),
     ];
-    let unique_numbers = item.game == "mtg" && !has_variant(item);
+    let unique_numbers = !has_variant(item);
     tiers.push(if unique_numbers {
         owned(
             named
@@ -173,7 +164,7 @@ pub fn pick_ct_blueprint(
     } else {
         Vec::new()
     });
-    if item.game != "yugioh" && !named.iter().any(|r| by_code(r) || by_name(r)) {
+    if !named.iter().any(|r| by_code(r) || by_name(r)) {
         tiers.push(owned(candidates));
     }
     with_candidates(certain(&tiers, label))

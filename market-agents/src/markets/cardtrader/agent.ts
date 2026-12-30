@@ -10,10 +10,10 @@ import type { OrderRow, OrderState } from "../../types";
 import { normName } from "../match";
 import { lowestOffer, type Offer, type OfferWant } from "../offers";
 import {
-  CT_SINGLES_CATEGORY,
   IMPORT_POLL_ATTEMPTS,
   IMPORT_POLL_GAP_MS,
   INDEX_SETTLE_MS,
+  MAGIC_ID,
   MAX_INVENTORY_PAGES,
   MAX_OFFER_PAGES,
   MAX_ORDER_PAGES,
@@ -58,15 +58,15 @@ export interface CtEdit {
 
 export type CtAgentRequest =
   | { cmd: "whoami" }
-  | { cmd: "readInventory"; gameIds: number[]; settle?: boolean }
+  | { cmd: "readInventory"; settle?: boolean }
   | { cmd: "readProducts"; productIds: string[] }
-  | { cmd: "importProducts"; gameId: number; columns: string[]; csv: string }
+  | { cmd: "importProducts"; columns: string[]; csv: string }
   | ({ cmd: "updateProduct"; productId: string; blueprintId: number; current?: CtEditBase } & CtEdit)
   | { cmd: "deleteProduct"; productId: string; blueprintId: number }
   | { cmd: "listOrders"; state: CtListState; maxPages?: number }
   | { cmd: "readOrder"; orderId: string; state: OrderState }
   | { cmd: "markShipped"; orderId: string; trackingCode: string }
-  | { cmd: "findBlueprints"; gameId: number; game: string; names: string[] }
+  | { cmd: "findBlueprints"; names: string[] }
   | { cmd: "readOffers"; blueprintId: number; wants?: OfferWant[]; seller?: string };
 
 export type CtAgentResponse<T = unknown> = { ok: true; value: T } | { ok: false; error: string };
@@ -171,20 +171,17 @@ export class CardTraderAgent {
   }
 
   /**
-   * Every product of the seller in these games (CT_GAMES ids): "My items" as JSON, one game at a time (it answers one
-   * game per request), page by page. The tag is not in these answers.
+   * Every Magic product of the seller: "My items" as JSON, page by page. The tag is not in these answers.
    */
-  async readInventory(gameIds: number[], settle = false): Promise<CtStockRow[]> {
+  async readInventory(settle = false): Promise<CtStockRow[]> {
     const slug = this.slug();
     if (settle) await this.deps.sleep(INDEX_SETTLE_MS);
     const rows: CtStockRow[] = [];
-    for (const gameId of new Set(gameIds)) {
-      for (let page = 1; page <= MAX_INVENTORY_PAGES; page++) {
-        const data = await this.json("GET", URLS.inventory(slug, gameId, page), null);
-        const { rows: found, last } = parseInventoryPage(data);
-        rows.push(...found.filter((r) => !rows.some((o) => o.market_listing_id === r.market_listing_id)));
-        if (last) break;
-      }
+    for (let page = 1; page <= MAX_INVENTORY_PAGES; page++) {
+      const data = await this.json("GET", URLS.inventory(slug, page), null);
+      const { rows: found, last } = parseInventoryPage(data);
+      rows.push(...found.filter((r) => !rows.some((o) => o.market_listing_id === r.market_listing_id)));
+      if (last) break;
     }
     return rows;
   }
@@ -208,7 +205,7 @@ export class CardTraderAgent {
   }
 
   /** "Sell via spreadsheet": upload the CSV, name its columns, start the import (adding), wait until it ends. */
-  async importProducts(gameId: number, columns: string[], csv: string): Promise<{ message: string; errors: number }> {
+  async importProducts(columns: string[], csv: string): Promise<{ message: string; errors: number }> {
     const start = await this.page(URLS.importNew());
     const upload = this.form(start.doc, SEL.importUploadForm, "Import upload", start.url);
     const file = upload.querySelector<HTMLInputElement>(SEL.importFile);
@@ -220,7 +217,7 @@ export class CardTraderAgent {
     const map = this.form(draft.doc, SEL.importMapForm, "Import columns", draft.url);
     const importId = /\/product_imports\/(\d+)/.exec(map.getAttribute("action") ?? "")?.[1];
     if (!importId) throw new Error(`CardTrader did not accept the import file: ${parseAlerts(draft.doc).error ?? draft.url}`);
-    const mapping = formData(map, { "product_import[game_id]": String(gameId), "product_import[replace_stock]": "false" });
+    const mapping = formData(map, { "product_import[game_id]": String(MAGIC_ID), "product_import[replace_stock]": "false" });
     mapping.delete("product_import[csv_column_names][]");
     for (const c of columns) mapping.append("product_import[csv_column_names][]", c);
     if (mapping.get("product_import[replace_stock]") !== "false") throw new Error("Refusing an import that would replace the inventory.");
@@ -289,19 +286,17 @@ export class CardTraderAgent {
   }
 
   /**
-   * The blueprints of a game named like one of `names` (one download of the site's own search file, parsed here: the
-   * whole list never leaves the tab), and the game's singles categories.
+   * The Magic blueprints named like one of `names` (one download of the site's own search file, parsed here: the
+   * whole list never leaves the tab), and Magic's singles categories.
    */
-  async findBlueprints(gameId: number, game: string, names: string[]): Promise<{ rows: CtBlueprint[]; singles: number[] }> {
+  async findBlueprints(names: string[]): Promise<{ rows: CtBlueprint[]; singles: number[] }> {
     const wanted = new Set(names.map(normName).filter((n) => n !== ""));
-    const rows = parseBlueprints(await this.json("GET", URLS.blueprints(gameId), null)).filter((r) =>
+    const rows = parseBlueprints(await this.json("GET", URLS.blueprints(), null)).filter((r) =>
       ctNameKeys(r.n).some((k) => wanted.has(k)),
     );
-    const known = CT_SINGLES_CATEGORY[game];
-    if (known !== undefined) return { rows, singles: [known] };
     let singles: number[] = [];
     try {
-      singles = parseSinglesCategories(await this.json("GET", URLS.categories(gameId), null));
+      singles = parseSinglesCategories(await this.json("GET", URLS.categories(), null));
     } catch {
       // no categories file: no singles category known
     }
@@ -329,11 +324,11 @@ export class CardTraderAgent {
         case "whoami":
           return { ok: true, value: this.whoami() };
         case "readInventory":
-          return { ok: true, value: await this.readInventory(req.gameIds, req.settle) };
+          return { ok: true, value: await this.readInventory(req.settle) };
         case "readProducts":
           return { ok: true, value: await this.readProducts(req.productIds) };
         case "importProducts":
-          return { ok: true, value: await this.importProducts(req.gameId, req.columns, req.csv) };
+          return { ok: true, value: await this.importProducts(req.columns, req.csv) };
         case "updateProduct":
           return { ok: true, value: await this.updateProduct(req.productId, req.blueprintId, req, req.current) };
         case "deleteProduct":
@@ -345,7 +340,7 @@ export class CardTraderAgent {
         case "markShipped":
           return { ok: true, value: await this.markShipped(req.orderId, req.trackingCode) };
         case "findBlueprints":
-          return { ok: true, value: await this.findBlueprints(req.gameId, req.game, req.names) };
+          return { ok: true, value: await this.findBlueprints(req.names) };
         case "readOffers":
           return { ok: true, value: await this.readOffers(req.blueprintId, req.wants, req.seller) };
       }

@@ -14,34 +14,10 @@ export function numberKey(value: string | null | undefined): string {
   return v.replace(/^0+(?=.)/s, "");
 }
 
-const REGION = /^(EN|FR|DE|IT|SP|PT|JP|JA|KR|AE|E|F|G|I|S|P)(?=[A-Z]?\d)/;
-
-export function ygoNumberKeys(value: string): string[] {
-  const whole = numberKey(value);
-  const keys = [whole];
-  const dash = value.lastIndexOf("-");
-  if (dash >= 0) {
-    const tail = value.slice(dash + 1).trim().replace(/ /g, "").toUpperCase().replace(REGION, "");
-    keys.push(numberKey(tail));
-  }
-  return keys.filter((k, i) => k !== "" && keys.indexOf(k) === i);
-}
-
-export function numberMatches(game: string, itemNumber: string, rowNumber: string): boolean {
-  if (game === "yugioh") {
-    const rowKeys = ygoNumberKeys(rowNumber);
-    return ygoNumberKeys(itemNumber).some((k) => rowKeys.includes(k));
-  }
+export function numberMatches(itemNumber: string, rowNumber: string): boolean {
   const a = numberKey(itemNumber);
   const b = numberKey(rowNumber);
   return a !== "" && b !== "" && a === b;
-}
-
-const squash = (value: string): string => value.toLowerCase().replace(/\s+/g, "");
-
-export function sameRarity(a: string, b: string): boolean {
-  const x = squash(a);
-  return x !== "" && x === squash(b);
 }
 
 const words = (value: string): string[] =>
@@ -55,7 +31,7 @@ export function sameWords(a: string, b: string): boolean {
 }
 
 export function hasVariant(item: PlanItem): boolean {
-  return item.variant.trim() !== "" && item.game !== "yugioh";
+  return item.variant.trim() !== "";
 }
 
 export type Certain<T> = { ok: true; row: T; rule: number } | { ok: false; reason: string; candidates?: Candidate[] };
