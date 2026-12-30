@@ -17,8 +17,6 @@ use super::cardmarket::{
     resolve_products, CmCaches, CmProductLookup, NOT_LOGGED_IN as CM_NOT_LOGGED_IN,
 };
 use super::cardtrader::adapter::{ask, resolve_blueprints, CtBlueprintLookup};
-use super::cardtrader::format::ct_game;
-use super::cardtrader::plan::GAME_UNKNOWN;
 use super::cardtrader::NOT_LOGGED_IN as CT_NOT_LOGGED_IN;
 use super::matching::{lookup_count, lowest_offer, with_candidates, Offer, OfferWant};
 use super::session::{is_challenged_error, AgentCall};
@@ -103,31 +101,21 @@ async fn locate_ct<'a>(agent: &mut dyn AgentCall, items: &'a [PriceItem]) -> Res
         issues: Vec::new(),
     };
     let entries: Vec<&PriceItem> = items.iter().collect();
-    for (game, entries) in group_by(entries, |e| e.item.game.clone()) {
-        let Some(game_id) = ct_game(&game) else {
-            out.issues.extend(
-                entries
-                    .iter()
-                    .map(|e| issue_of(e, Some(GAME_UNKNOWN), &None)),
-            );
-            continue;
-        };
-        let found = resolve_blueprints(agent, game_id, &unique_items(&entries)).await?;
-        for entry in entries {
-            match found.get(&entry.item.id) {
-                Some(CtBlueprintLookup::Found {
-                    blueprint_id,
-                    learned,
-                }) => out.located.push(Located {
-                    entry,
-                    id: *blueprint_id,
-                    learned: *learned,
-                }),
-                Some(CtBlueprintLookup::Failed { error, candidates }) => {
-                    out.issues.push(issue_of(entry, Some(error), candidates))
-                }
-                None => out.issues.push(issue_of(entry, None, &None)),
+    let found = resolve_blueprints(agent, &unique_items(&entries)).await?;
+    for entry in entries {
+        match found.get(&entry.item.id) {
+            Some(CtBlueprintLookup::Found {
+                blueprint_id,
+                learned,
+            }) => out.located.push(Located {
+                entry,
+                id: *blueprint_id,
+                learned: *learned,
+            }),
+            Some(CtBlueprintLookup::Failed { error, candidates }) => {
+                out.issues.push(issue_of(entry, Some(error), candidates))
             }
+            None => out.issues.push(issue_of(entry, None, &None)),
         }
     }
     Ok(out)
@@ -140,23 +128,21 @@ async fn locate_cm<'a>(agent: &mut dyn AgentCall, items: &'a [PriceItem]) -> Res
         issues: Vec::new(),
     };
     let entries: Vec<&PriceItem> = items.iter().collect();
-    for (game, entries) in group_by(entries, |e| e.item.game.clone()) {
-        let found = resolve_products(agent, &game, &unique_items(&entries), &mut caches).await?;
-        for entry in entries {
-            match found.get(&entry.item.id) {
-                Some(CmProductLookup::Found {
-                    product_id,
-                    learned,
-                }) => out.located.push(Located {
-                    entry,
-                    id: *product_id,
-                    learned: learned.is_some(),
-                }),
-                Some(CmProductLookup::Failed { error, candidates }) => {
-                    out.issues.push(issue_of(entry, Some(error), candidates))
-                }
-                None => out.issues.push(issue_of(entry, None, &None)),
+    let found = resolve_products(agent, &unique_items(&entries), &mut caches).await?;
+    for entry in entries {
+        match found.get(&entry.item.id) {
+            Some(CmProductLookup::Found {
+                product_id,
+                learned,
+            }) => out.located.push(Located {
+                entry,
+                id: *product_id,
+                learned: learned.is_some(),
+            }),
+            Some(CmProductLookup::Failed { error, candidates }) => {
+                out.issues.push(issue_of(entry, Some(error), candidates))
             }
+            None => out.issues.push(issue_of(entry, None, &None)),
         }
     }
     Ok(out)
@@ -213,13 +199,12 @@ fn wants_of(members: &[Located]) -> Vec<OfferWant> {
     wants
 }
 
-type GroupKey = (Option<(String, String, String, bool, bool)>, i64);
+type GroupKey = (Option<(String, String, bool, bool)>, i64);
 
 fn group_key(market: MarketCode, l: &Located) -> GroupKey {
     match market {
         MarketCode::Cm => (
             Some((
-                l.entry.item.game.clone(),
                 l.entry.condition.clone(),
                 l.entry.language.clone(),
                 l.entry.foil,
@@ -235,7 +220,7 @@ fn offers_request(market: MarketCode, members: &[Located], own_seller: &str) -> 
     let first = &members[0];
     match market {
         MarketCode::Cm => json!({
-            "cmd": "readOffers", "game": first.entry.item.game, "productId": first.id,
+            "cmd": "readOffers", "productId": first.id,
             "language": first.entry.language, "condition": first.entry.condition,
             "foil": first.entry.foil, "sealed": is_sealed(first),
         }),

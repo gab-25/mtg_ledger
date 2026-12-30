@@ -40,6 +40,8 @@ impl Default for Thresholds {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Header {
+    /// Always `"mtg"`: a required key of the `CLVI` header, kept so the file format stays the one of the
+    /// existing `mtg.bin` files (and of the golden fixtures).
     pub game: String,
     pub built_at: String,
     pub catalog_sha256: String,

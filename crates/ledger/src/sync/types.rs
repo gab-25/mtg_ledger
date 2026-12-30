@@ -53,7 +53,7 @@ fn amount<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PlanItem {
     pub id: i64,
-    /// The catalog printing id, `<game>:<set code>:<number>[:<variant>]`.
+    /// The catalog printing id, `mtg:<set code>:<number>[:<variant>]`.
     pub printing_id: String,
     pub name: String,
     /// The catalog's own (lower-case) set code.
@@ -66,7 +66,6 @@ pub struct PlanItem {
     pub rarity: String,
     /// `card` or `sealed`.
     pub kind: String,
-    pub game: String,
     pub cm_product_id: Option<i64>,
     pub ct_blueprint_id: Option<i64>,
     pub condition: String,
@@ -97,10 +96,10 @@ pub struct PlanChange {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Plan {
     pub market: MarketCode,
-    /// Slugs of the games the user has listings of on the market (any status): their stock and orders are read on
-    /// every sync, also with nothing to push.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub games: Option<Vec<String>>,
+    /// Whether the user has listings on the market (any status): then the stock and the orders are read on every
+    /// sync, also with nothing to push.
+    #[serde(default)]
+    pub has_listings: bool,
     pub changes: Vec<PlanChange>,
     /// Listing ids left out of `changes` because they have no price yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]

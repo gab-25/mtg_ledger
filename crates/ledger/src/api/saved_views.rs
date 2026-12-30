@@ -7,7 +7,6 @@ use axum::Json;
 use serde_json::{json, Value};
 
 use super::collection::blocking;
-use super::game::GameParam;
 use super::{ApiError, AppState};
 use crate::collection::saved_views::{self, ViewForm};
 
@@ -28,14 +27,13 @@ fn saved(status: StatusCode, view: Value) -> Response {
 }
 
 /// `GET /api/collection/views/`: `{"results": [{id, name, query, position, created_at}]}`.
-pub async fn list(_: GameParam, State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+pub async fn list(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
     let rows = blocking(&state, |conn| Ok(saved_views::list(conn)?)).await?;
     Ok(Json(json!({"results": rows})))
 }
 
 /// `POST /api/collection/views/`.
 pub async fn create(
-    _: GameParam,
     State(state): State<AppState>,
     Json(body): Json<Value>,
 ) -> Result<Response, ApiError> {

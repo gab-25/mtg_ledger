@@ -1,7 +1,7 @@
-// /api/catalog/: every printing of the game's catalog, cards and sealed, with the user's copies (the catalog holds no
+// /api/catalog/: every printing of the catalog, cards and sealed, with the user's copies (the catalog holds no
 // prices: market prices are read per listing from the market windows).
 import type { Page } from "./collection";
-import { gameQuery, request } from "./client";
+import { queryString, request } from "./client";
 import type { PrintingKind } from "./types";
 
 /** What every row naming a printing carries (catalog, collection rows, items). */
@@ -42,7 +42,7 @@ export type CatalogFilters = {
 
 /** A page of products. */
 export type CatalogPage = Page<Printing> & {
-  /** The rarities present in the game, for the filter. */
+  /** The rarities present in the catalog, for the filter. */
   rarities?: string[];
   /** With no results: a close product name to suggest ("Did you mean"), null when none. */
   suggestion?: string | null;
@@ -56,7 +56,7 @@ export type CatalogSearch =
   | ({ searched: false; filters: CatalogFilters } & (CatalogPage | { results?: undefined }))
   | (CatalogPage & { searched: true; filters: CatalogFilters });
 
-export const searchCatalog = (game: string, params: URLSearchParams) =>
-  request<CatalogSearch>("GET", `catalog/${gameQuery(game, params)}`);
-export const getCategories = (game: string) => request<string[]>("GET", `catalog/categories/${gameQuery(game)}`);
+export const searchCatalog = (params: URLSearchParams) =>
+  request<CatalogSearch>("GET", `catalog/${queryString(params)}`);
+export const getCategories = () => request<string[]>("GET", "catalog/categories/");
 

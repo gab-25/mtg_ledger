@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useShownUrl } from "@/test/location";
 import * as reports from "../api/reports";
 import type { Report } from "../api/reports";
-import { mockMe, renderWithRoutes, stubGames } from "../test/renderPage";
+import { mockMe, renderWithRoutes } from "../test/renderPage";
 import ReportsPage, { rangeDates } from "./ReportsPage";
 
 vi.mock("../api/account");
@@ -32,9 +32,9 @@ function report(over: Partial<Report> = {}, kpis: Partial<Report["kpis"]> = {}):
       { market: "ct", share_pct: "32.0", net_sales: "3654.40", orders: 81, fees: "224.50", margin_pct: null },
     ],
     by_set: [
-      { name: "Modern Horizons 2", code: "MH2", game: "mtg", units: 1840, net_sales: "2143.00", profit: "812.00", margin_pct: "37.9", days_to_sell: 19.4 },
-      { name: "Scarlet & Violet 151", code: "MEW", game: "pokemon", units: 3120, net_sales: "1422.00", profit: "941.00", margin_pct: "66.2", days_to_sell: null },
-      { name: "Dominaria United", code: "DMU", game: "mtg", units: 96, net_sales: "942.00", profit: null, margin_pct: null, days_to_sell: 27 },
+      { name: "Modern Horizons 2", code: "MH2", units: 1840, net_sales: "2143.00", profit: "812.00", margin_pct: "37.9", days_to_sell: 19.4 },
+      { name: "Bloomburrow", code: "BLB", units: 3120, net_sales: "1422.00", profit: "941.00", margin_pct: "66.2", days_to_sell: null },
+      { name: "Dominaria United", code: "DMU", units: 96, net_sales: "942.00", profit: null, margin_pct: null, days_to_sell: 27 },
     ],
     by_country: [
       { code: "DE", orders: 101, share_pct: "38.7" },
@@ -49,9 +49,8 @@ function Search() {
   return <output data-testid="search">{useShownUrl().search}</output>;
 }
 
-function show(path = "/mtg/reports") {
-  stubGames();
-  return renderWithRoutes({ "/$game/reports": <><ReportsPage /><Search /></> }, path);
+function show(path = "/reports") {
+  return renderWithRoutes({ "/reports": <><ReportsPage /><Search /></> }, path);
 }
 
 const lastCall = () => vi.mocked(reports.getReport).mock.lastCall?.[0];
@@ -79,14 +78,13 @@ describe("rangeDates", () => {
 });
 
 describe("ReportsPage", () => {
-  it("asks for the last 30 days of the game of the path, every market, by default", async () => {
+  it("asks for the last 30 days, every market, by default", async () => {
     show();
     await screen.findByRole("heading", { name: "Reports" });
     await screen.findByText("€11,420");
-    expect(lastCall()).toEqual({ from: "2026-10-25", to: "2026-11-23", game: "mtg", market: "" });
+    expect(lastCall()).toEqual({ from: "2026-10-25", to: "2026-11-23", market: "" });
     expect(screen.getByRole("link", { name: "Last 30 days" })).toHaveAttribute("aria-current", "true");
-    expect(await screen.findByText("25 Oct – 23 Nov 2026 · Magic: The Gathering · net of market fees")).toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: "Game" })).toBeNull(); // chosen in the layout, never all games
+    expect(await screen.findByText("25 Oct – 23 Nov 2026 · net of market fees")).toBeInTheDocument();
   });
 
   it("shows the key figures", async () => {
@@ -151,38 +149,38 @@ describe("ReportsPage", () => {
   });
 
   it("lists the profit by set with the CSV download of the same period", async () => {
-    show("/pokemon/reports?range=quarter&market=ct");
+    show("/reports?range=quarter&market=ct");
     const section = await screen.findByRole("region", { name: "Profit by set" });
     await within(section).findByText("Modern Horizons 2");
     expect(within(section).getByRole("row", { name: /Modern Horizons 2 MH2 1,840 €2,143 €812 37.9% 19/ })).toBeInTheDocument();
     expect(within(section).getByRole("row", { name: /Dominaria United DMU 96 €942 — — 27/ })).toBeInTheDocument();
     expect(within(section).getByRole("link", { name: "Download CSV" })).toHaveAttribute(
-      "href", "/api/reports/sets.csv?from=2026-10-01&to=2026-11-23&game=pokemon&market=ct",
+      "href", "/api/reports/sets.csv?from=2026-10-01&to=2026-11-23&market=ct",
     );
   });
 
   it("downloads the sets CSV from the backend's plain link, with the period and market", async () => {
-    show("/mtg/reports?range=quarter&market=cm");
+    show("/reports?range=quarter&market=cm");
     const link = await screen.findByRole("link", { name: "Download CSV" });
     expect(link).toHaveAttribute("download");
-    expect(link).toHaveAttribute("href", "/api/reports/sets.csv?from=2026-10-01&to=2026-11-23&game=mtg&market=cm");
+    expect(link).toHaveAttribute("href", "/api/reports/sets.csv?from=2026-10-01&to=2026-11-23&market=cm");
   });
 
   it("sorts the sets by profit, beside the page's range and market", async () => {
     const user = userEvent.setup();
-    show("/pokemon/reports?range=quarter&market=ct");
+    show("/reports?range=quarter&market=ct");
     const section = await screen.findByRole("region", { name: "Profit by set" });
     await user.click(await within(section).findByRole("button", { name: /^Profit, / }));
     await user.click(await screen.findByRole("button", { name: "Descending" }));
     await waitFor(() => expect(reports.getReport).toHaveBeenLastCalledWith(
-      { from: "2026-10-01", to: "2026-11-23", game: "pokemon", market: "ct" }, new URLSearchParams("ordering=-profit"),
+      { from: "2026-10-01", to: "2026-11-23", market: "ct" }, new URLSearchParams("ordering=-profit"),
     ));
     expect(screen.getByTestId("search")).toHaveTextContent("?range=quarter&market=ct&ordering=-profit");
   });
 
   it("filters the sets by name and margin; the CSV link stays unfiltered; no sets keep the headers and chips", async () => {
     const user = userEvent.setup();
-    show("/mtg/reports?set=zzz");
+    show("/reports?set=zzz");
     vi.mocked(reports.getReport).mockResolvedValue(report({ by_set: [] }));
     const section = await screen.findByRole("region", { name: "Profit by set" });
     await user.click(await within(section).findByRole("button", { name: /^Margin, / }));
@@ -193,7 +191,7 @@ describe("ReportsPage", () => {
     expect(within(section).getByRole("button", { name: /^Set, / })).toBeInTheDocument();
     expect(screen.getByText("Set: zzz")).toBeInTheDocument();
     expect(within(section).getByRole("link", { name: "Download CSV" })).toHaveAttribute(
-      "href", "/api/reports/sets.csv?from=2026-10-25&to=2026-11-23&game=mtg",
+      "href", "/api/reports/sets.csv?from=2026-10-25&to=2026-11-23",
     );
   });
 
@@ -215,7 +213,7 @@ describe("ReportsPage", () => {
   });
 
   it("takes a custom period from the date fields", async () => {
-    show("/mtg/reports?range=custom&from=2026-06-01&to=2026-06-30");
+    show("/reports?range=custom&from=2026-06-01&to=2026-06-30");
     await screen.findByText("€11,420");
     expect(lastCall()).toMatchObject({ from: "2026-06-01", to: "2026-06-30" });
     expect(screen.getByLabelText("From")).toHaveValue("2026-06-01");
@@ -223,14 +221,14 @@ describe("ReportsPage", () => {
   });
 
   it("an invalid range or market is ignored: the last 30 days, every market", async () => {
-    show("/mtg/reports?range=x&market=zz");
+    show("/reports?range=x&market=zz");
     await screen.findByText("€11,420");
     expect(screen.getByRole("link", { name: "Last 30 days" })).toHaveAttribute("aria-current", "true");
     expect(lastCall()).toMatchObject({ from: "2026-10-25", to: "2026-11-23", market: "" });
   });
 
   it("an impossible custom date is ignored: the last 30 days", async () => {
-    show("/mtg/reports?range=custom&from=2026-13-40&to=2026-11-23");
+    show("/reports?range=custom&from=2026-13-40&to=2026-11-23");
     await screen.findByText("€11,420");
     expect(lastCall()).toMatchObject({ from: "2026-10-25", to: "2026-11-23" });
     expect(screen.getByLabelText("From")).toHaveValue("2026-10-25");
@@ -238,10 +236,10 @@ describe("ReportsPage", () => {
 
   it("filters by market in the URL", async () => {
     const user = userEvent.setup();
-    show("/pokemon/reports");
+    show("/reports");
     await screen.findByText("€11,420");
     await user.click(screen.getByRole("radio", { name: /CardTrader/ }));
-    expect(lastCall()).toMatchObject({ game: "pokemon", market: "ct" });
+    expect(lastCall()).toMatchObject({ market: "ct" });
     expect(screen.getByTestId("search")).toHaveTextContent("?market=ct");
   });
 

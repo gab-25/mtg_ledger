@@ -52,7 +52,7 @@ describe("ShipmentsPage", () => {
   });
 
   it("shows the figures, the tabs and the table", async () => {
-    renderPage("/mtg/shipments");
+    renderPage("/shipments");
     expect(await screen.findByRole("heading", { level: 1, name: "Shipments" })).toBeInTheDocument();
     expect(document.title).toBe("Shipments · MTG Ledger");
     expect(api.getShipments).toHaveBeenCalledWith(new URLSearchParams("tab=in_transit"));
@@ -66,7 +66,7 @@ describe("ShipmentsPage", () => {
     const tabs = screen.getByRole("navigation", { name: "Shipment status" });
     expect(within(tabs).getByRole("link", { name: /In transit/ })).toHaveAttribute("aria-current", "true");
     expect(within(tabs).getByText("4")).toHaveAttribute("data-variant", "error");
-    expect(within(tabs).getByRole("link", { name: /Delivered/ })).toHaveAttribute("href", "/mtg/shipments?tab=delivered");
+    expect(within(tabs).getByRole("link", { name: /Delivered/ })).toHaveAttribute("href", "/shipments?tab=delivered");
 
     const table = screen.getByRole("region", { name: "Shipments" });
     const rows = within(table).getAllByRole("row");
@@ -77,7 +77,7 @@ describe("ShipmentsPage", () => {
     expect(rows[1]).toHaveTextContent("€236.00");
     expect(rows[1]).toHaveTextContent("Nov 13");
     expect(within(rows[1]).getByText("Late")).toHaveAttribute("data-tone", "bad");
-    expect(within(rows[1]).getByRole("link", { name: "#1184 1702" })).toHaveAttribute("href", "/mtg/orders/41");
+    expect(within(rows[1]).getByRole("link", { name: "#1184 1702" })).toHaveAttribute("href", "/orders/41");
     expect(within(rows[2]).getByLabelText("CardTrader")).toBeInTheDocument();
     expect(rows[2]).toHaveTextContent("mateoES");
     expect(rows[2]).toHaveTextContent("CardTrader ZeroNo tracking");
@@ -85,12 +85,12 @@ describe("ShipmentsPage", () => {
     expect(within(rows[2]).getByText("No tracking", { selector: "[data-tone]" })).toHaveAttribute("data-tone", "warn");
 
     expect(screen.getByText("Showing 2 of 60")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Next" })).toHaveAttribute("href", "/mtg/shipments?page=2");
+    expect(screen.getByRole("link", { name: "Next" })).toHaveAttribute("href", "/shipments?page=2");
   });
 
   it("sorts by Shipped from its header", async () => {
     const user = userEvent.setup();
-    renderPage("/mtg/shipments");
+    renderPage("/shipments");
     await user.click(await screen.findByRole("button", { name: /^Shipped, / }));
     await user.click(await screen.findByRole("button", { name: "Descending" }));
     await waitFor(() => expect(api.getShipments).toHaveBeenLastCalledWith(new URLSearchParams("ordering=-shipped&tab=in_transit")));
@@ -98,7 +98,7 @@ describe("ShipmentsPage", () => {
 
   it("filters by carrier and by market from the headers; one market narrows the figures", async () => {
     const user = userEvent.setup();
-    renderPage("/mtg/shipments?page=2");
+    renderPage("/shipments?page=2");
     await user.click(await screen.findByRole("button", { name: /^Carrier & tracking, / }));
     await user.type(await screen.findByRole("textbox", { name: "Carrier & tracking" }), "gls");
     await user.click(screen.getByRole("button", { name: "Apply" }));
@@ -113,7 +113,7 @@ describe("ShipmentsPage", () => {
 
   it("no shipments for a filter keep the headers and the chips; the tab counts are the response's", async () => {
     vi.mocked(api.getShipments).mockResolvedValue(page({ results: [], count: 0, num_pages: 1 }));
-    renderPage("/mtg/shipments?status=late");
+    renderPage("/shipments?status=late");
     expect(await screen.findByText("No shipments here.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Status, / })).toBeInTheDocument();
     expect(screen.getByText("Status: Late")).toBeInTheDocument();
@@ -126,7 +126,7 @@ describe("ShipmentsPage", () => {
         value_at_risk: null, postage_30d: null, postage_per_order: null },
       results: [],
     }));
-    renderPage("/mtg/shipments?tab=returned&market=ct&page=2");
+    renderPage("/shipments?tab=returned&market=ct&page=2");
     const kpis = await screen.findByRole("region", { name: "Shipment figures" });
     expect(api.getShipments).toHaveBeenCalledWith(new URLSearchParams("tab=returned&market=ct&page=2"));
     expect(kpis).toHaveTextContent("In transit00 CardTrader");
@@ -137,14 +137,14 @@ describe("ShipmentsPage", () => {
   });
 
   it("an unknown tab, market, page or shipment and an unknown param are ignored, as in the API call and the URL", async () => {
-    renderPage("/mtg/shipments?tab=boh&market=zz&page=0&shipment=abc&zzz=1", <Probe />);
+    renderPage("/shipments?tab=boh&market=zz&page=0&shipment=abc&zzz=1", <Probe />);
     await screen.findByRole("heading", { level: 1, name: "Shipments" });
     expect(api.getShipments).toHaveBeenLastCalledWith(new URLSearchParams("tab=in_transit"));
-    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/mtg\/shipments$/));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/shipments$/));
   });
 
   it("a row opens its detail: timeline, edits and actions", async () => {
-    renderPage("/mtg/shipments");
+    renderPage("/shipments");
     const aside = await screen.findByRole("complementary", { name: "Shipment detail" });
     expect(aside).toHaveTextContent("Select a shipment to see its detail.");
     await userEvent.click(screen.getByText("Camille Laurent"));
@@ -180,7 +180,7 @@ describe("ShipmentsPage", () => {
   });
 
   it("without postage typed, the cost is not sent; no email without the buyer's address", async () => {
-    renderPage("/mtg/shipments?shipment=2");
+    renderPage("/shipments?shipment=2");
     const aside = await screen.findByRole("complementary", { name: "Shipment detail" });
     await waitFor(() => expect(aside).toHaveTextContent("#88 409 118"));
     expect(aside).toHaveTextContent("CardTrader Zero · No tracking");
@@ -195,7 +195,7 @@ describe("ShipmentsPage", () => {
       tab: "delivered",
       results: [shipment({ status: "delivered", delivered_at: "2026-11-12T10:00:00Z" })],
     }));
-    renderPage("/mtg/shipments?tab=delivered&shipment=1");
+    renderPage("/shipments?tab=delivered&shipment=1");
     const aside = await screen.findByRole("complementary", { name: "Shipment detail" });
     await waitFor(() => expect(aside).toHaveTextContent("Delivered12 Nov 2026"));
     expect(within(aside).queryByRole("button", { name: "Mark delivered" })).toBeNull();
@@ -210,7 +210,7 @@ describe("ShipmentsPage", () => {
       tab: "returned",
       results: [shipment({ status: "returned", returned_at: "2026-11-20T10:00:00Z", postage_cost: "3.10", note: "Refused at the door" })],
     }));
-    renderPage("/mtg/shipments?tab=returned&shipment=1");
+    renderPage("/shipments?tab=returned&shipment=1");
     const aside = await screen.findByRole("complementary", { name: "Shipment detail" });
     await waitFor(() => expect(aside).toHaveTextContent("Returned20 Nov 2026"));
     expect(within(aside).queryByRole("button", { name: "Mark returned" })).toBeNull();
@@ -226,7 +226,7 @@ describe("ShipmentsPage", () => {
   });
 
   it("the sidebar marks Shipments", async () => {
-    renderPage("/mtg/shipments");
+    renderPage("/shipments");
     const nav = await screen.findByRole("navigation", { name: "Main navigation" });
     expect(within(nav).getByRole("link", { name: "Shipments" })).toHaveAttribute("aria-current", "page");
   });

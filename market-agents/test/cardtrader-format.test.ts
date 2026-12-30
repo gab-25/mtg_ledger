@@ -153,11 +153,11 @@ describe("CardTrader search files (real answers)", () => {
     expect(rows.find((r) => r.rid === 161018)).toEqual({ rid: 161018, n: "Evolving Skies Booster Box", c: 67, xx: "evs", x: "Evolving Skies" });
     expect(() => parseBlueprints({ products: [] })).toThrow(/unknown shape/);
     expect(() => parseBlueprints([{ rid: "1", n: "Pikachu", c: 73 }])).toThrow(/unknown shape/);
-    expect(URLS.blueprints(5)).toBe("https://www.cardtrader.com/en-EU/manasearch/5/blueprints.json?pool_items_locale=en");
-    expect(URLS.categories(1)).toBe("https://www.cardtrader.com/en-EU/manasearch/1/categories.json?pool_items_locale=en");
+    expect(URLS.blueprints()).toBe("https://www.cardtrader.com/en-EU/manasearch/1/blueprints.json?pool_items_locale=en");
+    expect(URLS.categories()).toBe("https://www.cardtrader.com/en-EU/manasearch/1/categories.json?pool_items_locale=en");
     // the real answer for Magic (2026-12-04): the singles category is the one named "Singles", its id is rid
     expect(parseSinglesCategories(JSON.parse(fixture("cardtrader/manasearch-categories.json")))).toEqual([1]);
-    expect(parseSinglesCategories([{ rid: 73, id: "pokemon-singles", n: "Singles", g: 5 }, { rid: 67, id: "pokemon-booster", n: "Boosters", g: 5 }])).toEqual([73]);
+    expect(parseSinglesCategories([{ rid: 1, id: "magic-single-card", n: "Singles", g: 1 }, { rid: 2, id: "magic-booster", n: "Boosters", g: 1 }])).toEqual([1]);
     expect(parseSinglesCategories({ categories: [] })).toEqual([]);
     expect(parseSinglesCategories(null)).toEqual([]);
   });
@@ -207,7 +207,7 @@ describe("CardTrader offers of a blueprint (real answer)", () => {
     expect(parseBlueprintOffers({ products: [{ ...base, on_vacation: true }, base] })).toHaveLength(1);
   });
 
-  it("reads sealed products (only <game>_language in properties_hash) for a sealed want", () => {
+  it("reads sealed products (only mtg_language in properties_hash) for a sealed want", () => {
     const base = answer.products[0];
     const sealed = (slug: string, cents: number, lang: string) => ({
       ...base, price_cents: cents, price_currency: "EUR", properties_hash: { mtg_language: lang }, user: { ...base.user, slug },

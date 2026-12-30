@@ -13,7 +13,6 @@ import { RadioChip, RadioGroup } from "@/components/ui/radio-group";
 import { ALL, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { APP_MAIN, EYEBROW, HINT, SCAN_BOX, SCAN_WARN } from "@/lib/styles";
 import { cn } from "@/lib/utils";
-import { useGame } from "../game";
 import { naturaltime, pluralize } from "../format";
 import { ScanIcon, TrashIcon } from "../components/icons";
 import CameraSelect from "../components/CameraSelect";
@@ -22,27 +21,26 @@ import { useCamera } from "../camera/useCamera";
 
 /** /scan/ as a page (direct links, reloads): the start form under the scan header. */
 export default function StartScreen() {
-  const game = useGame();
   return (
     <main className={APP_MAIN}>
       <Header eyebrow="Collection" title="Scan cards" />
-      <ScanStartForm game={game} />
+      <ScanStartForm />
     </main>
   );
 }
 
 /** "Scan cards" from the app: the same start form in a modal, over the page the user is on. */
-export function ScanStartDialog({ game, open, onOpenChange }: { game: string; open: boolean; onOpenChange: (open: boolean) => void }) {
+export function ScanStartDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent title="Scan cards" className="w-[min(920px,calc(100vw-48px))]">{open && <ScanStartForm game={game} />}</DialogContent>
+      <DialogContent title="Scan cards" className="w-[min(920px,calc(100vw-48px))]">{open && <ScanStartForm />}</DialogContent>
     </Dialog>
   );
 }
 
 /** Setup warnings, expansion, defaults and lot beside the webcam's preview and the open sessions; start a session
  *  and go to the camera. */
-function ScanStartForm({ game }: { game: string }) {
+function ScanStartForm() {
   const navigate = useNavigate();
   const [setup, setSetup] = useState<Setup | null>(null);
   const [expansion, setExpansion] = useState("");
@@ -54,20 +52,19 @@ function ScanStartForm({ game }: { game: string }) {
   const [open, setOpen] = useState<OpenSession[]>([]);
 
   // Sessions left open (e.g. still scanning in another tab): offered to resume. Optional, a failure hides them.
-  // Another game's answers arriving late (a switch between /mtg/scan and /pokemon/scan) are ignored.
   useEffect(() => {
     let cancelled = false;
-    listSessions(game)
+    listSessions()
       .then((r) => !cancelled && setOpen(r.results))
       .catch(() => !cancelled && setOpen([]));
     return () => {
       cancelled = true;
     };
-  }, [game]);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
-    getSetup(game)
+    getSetup()
       .then((s) => {
         if (cancelled) return;
         setSetup(s);
@@ -79,7 +76,7 @@ function ScanStartForm({ game }: { game: string }) {
     return () => {
       cancelled = true;
     };
-  }, [game]);
+  }, []);
 
   async function discard(uuid: string) {
     try {
@@ -95,8 +92,8 @@ function ScanStartForm({ game }: { game: string }) {
     e.preventDefault();
     setBusy(true);
     try {
-      const { session } = await startSession(game, expansion ? Number(expansion) : null, condition, language, lot.trim());
-      void navigate({ to: "/$game/scan/$uuid", params: { game, uuid: session.uuid } });
+      const { session } = await startSession(expansion ? Number(expansion) : null, condition, language, lot.trim());
+      void navigate({ to: "/scan/$uuid", params: { uuid: session.uuid } });
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);
@@ -165,7 +162,7 @@ function ScanStartForm({ game }: { game: string }) {
 
             <div className="flex min-w-0 flex-col gap-5">
               <CameraPreview />
-              {open.length > 0 && <OpenSessions game={game} sessions={open} onDiscard={discard} />}
+              {open.length > 0 && <OpenSessions sessions={open} onDiscard={discard} />}
             </div>
           </div>
 
@@ -201,7 +198,7 @@ function CameraPreview() {
 }
 
 /** The open sessions, newest activity first: the first one stands out, each one resumes at its camera page or is discarded. */
-function OpenSessions({ game, sessions, onDiscard }: { game: string; sessions: OpenSession[]; onDiscard: (uuid: string) => Promise<void> }) {
+function OpenSessions({ sessions, onDiscard }: { sessions: OpenSession[]; onDiscard: (uuid: string) => Promise<void> }) {
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   return (
@@ -266,7 +263,7 @@ function OpenSessions({ game, sessions, onDiscard }: { game: string; sessions: O
                     <TrashIcon />
                   </Button>
                   <Button asChild variant={i === 0 ? "primary" : "raised"} className="min-h-10">
-                    <PlainLink to="/$game/scan/$uuid" params={{ game, uuid: s.uuid }} aria-label={`Resume ${label}`}>Resume</PlainLink>
+                    <PlainLink to="/scan/$uuid" params={{ uuid: s.uuid }} aria-label={`Resume ${label}`}>Resume</PlainLink>
                   </Button>
                 </>
               )}

@@ -128,7 +128,7 @@ async fn api_without_session_is_not_authenticated() {
     let res = h
         .app
         .clone()
-        .oneshot(Request::get("/api/games/").body(Body::empty()).unwrap())
+        .oneshot(Request::get("/api/me/").body(Body::empty()).unwrap())
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::FORBIDDEN);
@@ -137,7 +137,7 @@ async fn api_without_session_is_not_authenticated() {
     let res = h
         .app
         .clone()
-        .oneshot(get("/api/games/", "ledger_session=forged"))
+        .oneshot(get("/api/me/", "ledger_session=forged"))
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::FORBIDDEN);
@@ -154,7 +154,7 @@ async fn launch_lands_on_the_overview() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::FOUND);
-    assert_eq!(res.headers()[header::LOCATION], "/mtg/overview");
+    assert_eq!(res.headers()[header::LOCATION], "/overview");
 }
 
 #[tokio::test]
@@ -168,7 +168,7 @@ async fn launch_ticket_sets_cookies_once() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::FOUND);
-    assert_eq!(res.headers()[header::LOCATION], "/mtg/overview");
+    assert_eq!(res.headers()[header::LOCATION], "/overview");
     let cookies = set_cookies(&res);
     assert_eq!(cookies.len(), 2);
     let session = cookies
@@ -250,23 +250,6 @@ async fn csrf_endpoint_answers_204_and_sets_missing_cookie() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::NO_CONTENT);
     assert!(set_cookies(&res).is_empty());
-}
-
-#[tokio::test]
-async fn games_lists_only_magic() {
-    let h = harness().await;
-    let (cookie, _) = login(&h).await;
-    let res = h
-        .app
-        .clone()
-        .oneshot(get("/api/games/", &cookie))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    assert_eq!(
-        body_json(res).await,
-        serde_json::json!([{"slug": "mtg", "name": "Magic: The Gathering"}])
-    );
 }
 
 #[tokio::test]
@@ -364,7 +347,7 @@ async fn unknown_page_serves_index_html() {
     let res = h
         .app
         .clone()
-        .oneshot(Request::get("/mtg/catalog").body(Body::empty()).unwrap())
+        .oneshot(Request::get("/catalog").body(Body::empty()).unwrap())
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::OK);
@@ -431,22 +414,26 @@ async fn serve_binds_a_random_port() {
 }
 
 #[tokio::test]
-async fn game_param_accepts_mtg_and_refuses_others() {
+async fn a_stray_game_param_of_an_old_client_is_ignored() {
     let h = harness().await;
     let (cookie, _) = login(&h).await;
-    for (uri, status) in [
-        ("/api/me/?game=mtg", StatusCode::OK),
-        ("/api/me/", StatusCode::OK),
-        ("/api/me/?game=pokemon", StatusCode::NOT_FOUND),
-        ("/api/games/?game=pokemon", StatusCode::NOT_FOUND),
-        ("/api/games/?game=mtg", StatusCode::OK),
+    for uri in [
+        "/api/me/?game=mtg",
+        "/api/collection/?game=mtg",
+        "/api/overview/?game=mtg",
+        "/api/reports/?game=mtg",
+        "/api/scan/sessions/?game=mtg",
     ] {
         let res = h.app.clone().oneshot(get(uri, &cookie)).await.unwrap();
-        assert_eq!(res.status(), status, "{uri}");
-        if status == StatusCode::NOT_FOUND {
-            assert_eq!(body_json(res).await["code"], "not_found");
-        }
+        assert_eq!(res.status(), StatusCode::OK, "{uri}");
     }
+    let res = h
+        .app
+        .clone()
+        .oneshot(get("/api/games/", &cookie))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

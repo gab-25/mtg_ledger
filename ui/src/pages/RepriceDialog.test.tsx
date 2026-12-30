@@ -28,7 +28,7 @@ const PREVIEW: AdhocPreview = {
 };
 
 function open(rows = ROWS, onDone = vi.fn(), close = vi.fn()) {
-  render(<Providers path="/mtg/inventory"><RepriceDialog game="mtg" rows={rows} open close={close} onDone={onDone} /></Providers>);
+  render(<Providers path="/inventory"><RepriceDialog rows={rows} open close={close} onDone={onDone} /></Providers>);
   return screen.findByRole("dialog", { name: rows.length === 1 ? "Reprice 1 listing" : `Reprice ${rows.length} listings` });
 }
 

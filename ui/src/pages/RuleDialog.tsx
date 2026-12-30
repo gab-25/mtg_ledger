@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { fieldErrors, useAction } from "../actions";
 import { getChoices } from "../api/collection";
-import { useGames, type Game } from "../api/games";
 import {
   createRule, getRules, previewRule, updateRule,
   type ConditionField, type ConditionOp, type Reference, type Rule, type RuleCondition, type RuleFields, type RuleKind,
@@ -43,7 +42,6 @@ type FieldMeta = { label: string; ops: ConditionOp[]; value: "choices" | "list" 
 
 /** The condition fields of the builder, in its order. */
 export const FIELDS: Record<ConditionField, FieldMeta> = {
-  game: { label: "Game", ops: ["in"], value: "choices" },
   set: { label: "Set", ops: ["in"], value: "list" },
   rarity: { label: "Rarity", ops: ["in"], value: "list" },
   condition: { label: "Condition", ops: ["in"], value: "choices" },
@@ -64,11 +62,9 @@ const euroText = (n: string) => `€${trim(n)}`;
 const list = (value: RuleCondition["value"]) => (Array.isArray(value) ? value : []);
 
 /** A condition as a chip of the rule cards: "NM or EX", "market ≥ €20", "Foil", "listed on both markets". */
-export function conditionText(c: RuleCondition, games: Game[] = []): string {
+export function conditionText(c: RuleCondition): string {
   const yes = c.value === true;
   switch (c.field) {
-    case "game":
-      return list(c.value).map((slug) => games.find((g) => g.slug === slug)?.name ?? slug).join(" or ");
     case "set":
       return `set ${list(c.value).join(" or ")}`;
     case "rarity":
@@ -377,10 +373,8 @@ type ConditionsProps = {
 
 /** "When a listing matches": one row per condition (all of them must match); none means any listing. */
 function Conditions({ rows, setRows, setRow, errors }: ConditionsProps) {
-  const { data: games } = useGames();
   const choices = useQuery({ queryKey: ["choices"], queryFn: getChoices });
   const options: Partial<Record<ConditionField, [string, string][]>> = {
-    game: (games ?? []).map((g) => [g.slug, g.name]),
     condition: (choices.data?.conditions ?? []).map(([code]) => [code, code]),
     language: choices.data?.languages ?? [],
   };

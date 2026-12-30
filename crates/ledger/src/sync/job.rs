@@ -367,10 +367,7 @@ async fn work(
     job.set_phase(SyncPhase::Apply);
     match market {
         MarketCode::Ct => cardtrader::run(&mut agent, &the_plan, output).await,
-        MarketCode::Cm => {
-            let games = the_plan.games.clone().unwrap_or_default();
-            cardmarket::run(&mut agent, &the_plan, &games, output).await
-        }
+        MarketCode::Cm => cardmarket::run(&mut agent, &the_plan, output).await,
     }
 }
 

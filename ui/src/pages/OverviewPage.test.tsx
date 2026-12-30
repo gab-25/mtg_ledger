@@ -8,7 +8,7 @@ import type { Overview } from "../api/overview";
 import type { Orders } from "../api/orders";
 import * as sale from "../api/sale";
 import type { Listings } from "../api/sale";
-import { renderWithRoutes, stubGames } from "../test/renderPage";
+import { renderWithRoutes } from "../test/renderPage";
 import OverviewPage from "./OverviewPage";
 
 vi.mock("../api/collection");
@@ -56,9 +56,8 @@ function overviewData(data: Partial<Overview> = {}): Overview {
   };
 }
 
-function renderOverview(path = "/mtg/overview") {
-  stubGames();
-  return renderWithRoutes({ "/$game/overview": <OverviewPage /> }, path);
+function renderOverview(path = "/overview") {
+  return renderWithRoutes({ "/overview": <OverviewPage /> }, path);
 }
 
 beforeEach(() => {
@@ -69,27 +68,19 @@ beforeEach(() => {
 });
 
 describe("OverviewPage", () => {
-  it("asks the endpoints for the game in the URL", async () => {
-    renderOverview("/pokemon/overview");
+  it("asks the endpoints", async () => {
+    renderOverview("/overview");
     await screen.findByRole("heading", { name: "Overview" });
-    expect(overview.getOverview).toHaveBeenCalledWith("pokemon", { period: "", market: "" });
-    expect(collection.getCollection).toHaveBeenCalledWith("pokemon", new URLSearchParams());
-    expect(sale.getListings).toHaveBeenCalledWith("pokemon", new URLSearchParams());
+    expect(overview.getOverview).toHaveBeenCalledWith({ period: "", market: "" });
+    expect(collection.getCollection).toHaveBeenCalledWith(new URLSearchParams());
+    expect(sale.getListings).toHaveBeenCalledWith(new URLSearchParams());
     expect(orders.getOrders).toHaveBeenCalledWith(new URLSearchParams());
-    expect(await screen.findByText("Pokémon · EUR")).toHaveTextContent(/^\w+day \d+ \w+ · Pokémon · EUR$/);
-  });
-
-  it("always one game, chosen in the layout: no game select nor All games in the page", async () => {
-    renderOverview("/mtg/overview?all=1"); // an old link: ?all is ignored
-    await screen.findByRole("heading", { name: "Overview" });
-    expect(overview.getOverview).toHaveBeenCalledWith("mtg", { period: "", market: "" });
-    expect(screen.queryByRole("combobox", { name: "Game" })).toBeNull();
-    expect(screen.queryByText(/All games/)).toBeNull();
+    expect(await screen.findByText("EUR")).toHaveTextContent(/^\w+day \d+ \w+ · EUR$/);
   });
 
   it("shows the key figures with the change against the previous 30 days", async () => {
     renderOverview();
-    expect(await screen.findByText("Magic: The Gathering · EUR")).toBeInTheDocument();
+    expect(await screen.findByText("EUR")).toBeInTheDocument();
     const kpis = screen.getByRole("region", { name: "Key figures" });
     expect(within(kpis).getByText("Revenue · 30d")).toBeInTheDocument();
     expect(within(kpis).getByText("€1,118")).toBeInTheDocument();
@@ -136,7 +127,7 @@ describe("OverviewPage", () => {
     expect(within(chart).getByText("W47")).toBeInTheDocument();
   });
 
-  it("shows the value on sale by set of the game, as the server ranks them", async () => {
+  it("shows the value on sale by set, as the server ranks them", async () => {
     renderOverview();
     const panel = await screen.findByRole("region", { name: "Value on sale by set" });
     const rows = within(panel).getAllByRole("listitem");
@@ -145,7 +136,6 @@ describe("OverviewPage", () => {
     expect(rows[1]).toHaveTextContent("The Lord of the Rings€2,161");
     expect(panel).toHaveTextContent("At your listing prices.");
     expect(panel).not.toHaveTextContent(/trend/i);
-    expect(screen.queryByRole("region", { name: "Stock value by game" })).toBeNull();
   });
 
   it("has no market movers", async () => {
@@ -160,19 +150,19 @@ describe("OverviewPage", () => {
     renderOverview();
     const attention = await screen.findByRole("region", { name: "Needs attention" });
     const ship = within(attention).getByRole("link", { name: /3 orders to pack/ });
-    expect(ship).toHaveAttribute("href", "/mtg/shipments");
+    expect(ship).toHaveAttribute("href", "/shipments");
     expect(ship).toHaveTextContent("7 cards to pick, orders never synced");
     expect(ship).toHaveTextContent("Pick & pack");
     expect(within(attention).getByRole("link", { name: /2 listings to publish/ })).toHaveAttribute(
-      "href", "/mtg/sale?status=to_publish",
+      "href", "/sale?status=to_publish",
     );
     const below = within(attention).getByRole("link", { name: /312 listings below market/ });
-    expect(below).toHaveAttribute("href", "/mtg/sale?below_market=1");
+    expect(below).toHaveAttribute("href", "/sale?below_market=1");
     expect(below).toHaveTextContent("Priced under their market price");
     const unlisted = within(attention).getByRole("link", { name: /1,174 SKUs not listed/ });
-    expect(unlisted).toHaveAttribute("href", "/mtg/inventory?view=not_listed");
+    expect(unlisted).toHaveAttribute("href", "/inventory?view=not_listed");
     expect(unlisted).toHaveTextContent("List all");
-    expect(within(attention).getByRole("link", { name: /1 SKU stale over 90 days/ })).toHaveAttribute("href", "/mtg/inventory?view=stale");
+    expect(within(attention).getByRole("link", { name: /1 SKU stale over 90 days/ })).toHaveAttribute("href", "/inventory?view=stale");
   });
 
   it("says how long the oldest order to pack has waited", async () => {
@@ -210,10 +200,10 @@ describe("OverviewPage", () => {
     expect(within(attention).getByRole("link", { name: /3 orders to pack/ })).toHaveTextContent(/synced 3\shours ago/);
   });
 
-  it("reads the game, market and period from the URL", async () => {
-    renderOverview("/pokemon/overview?market=ct&period=qtd");
-    expect(await screen.findByText(/Pokémon · EUR/)).toBeInTheDocument();
-    expect(overview.getOverview).toHaveBeenCalledWith("pokemon", { period: "qtd", market: "ct" });
+  it("reads the market and period from the URL", async () => {
+    renderOverview("/overview?market=ct&period=qtd");
+    expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
+    expect(overview.getOverview).toHaveBeenCalledWith({ period: "qtd", market: "ct" });
     expect(screen.getByRole("radio", { name: "QTD" })).toBeChecked();
     expect(screen.getByRole("radio", { name: /CardTrader/ })).toBeChecked();
     const kpis = screen.getByRole("region", { name: "Key figures" });
@@ -222,9 +212,9 @@ describe("OverviewPage", () => {
   });
 
   it("an invalid period or market is ignored: 30D, every market", async () => {
-    renderOverview("/mtg/overview?period=x&market=zz");
+    renderOverview("/overview?period=x&market=zz");
     await screen.findByRole("region", { name: "Key figures" });
-    expect(overview.getOverview).toHaveBeenLastCalledWith("mtg", { period: "", market: "" });
+    expect(overview.getOverview).toHaveBeenLastCalledWith({ period: "", market: "" });
     expect(screen.getByRole("radio", { name: "30D" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "All markets" })).toBeChecked();
   });
@@ -234,11 +224,11 @@ describe("OverviewPage", () => {
     await screen.findByRole("region", { name: "Key figures" });
     await userEvent.click(screen.getByRole("radio", { name: "7D" }));
     expect(await screen.findByText("Revenue · 7d")).toBeInTheDocument();
-    expect(overview.getOverview).toHaveBeenLastCalledWith("mtg", { period: "7d", market: "" });
+    expect(overview.getOverview).toHaveBeenLastCalledWith({ period: "7d", market: "" });
     await userEvent.click(screen.getByRole("radio", { name: /Cardmarket/ }));
-    await vi.waitFor(() => expect(overview.getOverview).toHaveBeenLastCalledWith("mtg", { period: "7d", market: "cm" }));
+    await vi.waitFor(() => expect(overview.getOverview).toHaveBeenLastCalledWith({ period: "7d", market: "cm" }));
     await userEvent.click(screen.getByRole("radio", { name: "30D" }));
-    await vi.waitFor(() => expect(overview.getOverview).toHaveBeenLastCalledWith("mtg", { period: "", market: "cm" }));
+    await vi.waitFor(() => expect(overview.getOverview).toHaveBeenLastCalledWith({ period: "", market: "cm" }));
   });
 
   describe("with the period figures, sell-through and alerts", () => {
@@ -248,9 +238,9 @@ describe("OverviewPage", () => {
         period: "30d", revenue: "2000.00", revenue_prev: "2500.00", orders: 40, avg_basket: "50.00", gross_profit: "500.00", gross_margin_pct: "25.0",
         sell_through: "14.2", sell_through_prev: "14.8", revenue_weeks: split,
         alerts: [
-          { kind: "orders_to_pack", title: "37 orders to pack", sub: "9 due today, oldest paid 52 h ago", href: "/mtg/shipments", tone: "warn" },
-          { kind: "below_market", title: "312 listings below market", sub: "Priced under their market price", href: "/mtg/sale?below_market=1", tone: "danger" },
-          { kind: "location_full", title: "Box B3 almost full", sub: "1,940 / 2,000 slots used", href: "/mtg/inventory?location=B3", tone: "off" },
+          { kind: "orders_to_pack", title: "37 orders to pack", sub: "9 due today, oldest paid 52 h ago", href: "/shipments", tone: "warn" },
+          { kind: "below_market", title: "312 listings below market", sub: "Priced under their market price", href: "/sale?below_market=1", tone: "danger" },
+          { kind: "location_full", title: "Box B3 almost full", sub: "1,940 / 2,000 slots used", href: "/inventory?location=B3", tone: "off" },
         ],
       }));
     });
@@ -293,9 +283,9 @@ describe("OverviewPage", () => {
       const attention = await screen.findByRole("region", { name: "Needs attention" });
       const links = within(attention).getAllByRole("link");
       expect(links).toHaveLength(3);
-      expect(links[0]).toHaveAttribute("href", "/mtg/shipments");
+      expect(links[0]).toHaveAttribute("href", "/shipments");
       expect(links[0]).toHaveTextContent("37 orders to pack9 due today, oldest paid 52 h agoPick & pack");
-      expect(links[1]).toHaveAttribute("href", "/mtg/sale?below_market=1");
+      expect(links[1]).toHaveAttribute("href", "/sale?below_market=1");
       expect(links[1]).toHaveTextContent("Review");
       expect(links[2]).toHaveTextContent("Box B3 almost full1,940 / 2,000 slots usedLocations");
       expect(attention.querySelectorAll("[data-tone]")[1]).toHaveAttribute("data-tone", "danger");

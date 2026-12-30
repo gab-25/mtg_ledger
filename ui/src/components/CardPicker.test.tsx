@@ -148,10 +148,10 @@ describe("CardPicker", () => {
   });
 
   it("confirms a candidate whose id has ':' '/' and '★'", async () => {
-    const id = "pokemon:sv1/2:25★";
+    const id = "mtg:sv1/2:25★";
     vi.mocked(api.confirmLine).mockResolvedValue({ line: line(), count: 1 });
-    renderPicker({ line: line({ uuid: "p9", printing: null, needs_confirmation: true, read_name: "Pikachu",
-      candidates: [candidate({ id, name: "Pikachu", number: "25" })] }) });
+    renderPicker({ line: line({ uuid: "p9", printing: null, needs_confirmation: true, read_name: "Lightning Bolt",
+      candidates: [candidate({ id, name: "Lightning Bolt", number: "25" })] }) });
     await userEvent.click(screen.getByRole("button", { name: "Confirm and continue" }));
     expect(api.confirmLine).toHaveBeenCalledWith("p9", expect.objectContaining({ printingId: id }));
   });

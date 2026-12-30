@@ -566,7 +566,6 @@ fn conditions_on_listing_facts() {
             c,
             json!([
                 {"field": "rarity", "op": "in", "value": ["mythic"]},
-                {"field": "game", "op": "in", "value": ["mtg"]},
                 {"field": "set", "op": "in", "value": ["dmu"]},
                 {"field": "cost_known", "op": "eq", "value": false}
             ]),

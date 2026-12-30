@@ -276,7 +276,7 @@ fn read_rows(path: &Path, digital_sets: &HashSet<String>) -> Result<Vec<Row>> {
         finishes.sort();
         let (image_url, image_large_url) = images(&card);
         rows.push(Row {
-            id: row_id("mtg", &card.set, &card.collector_number, ""),
+            id: row_id(&card.set, &card.collector_number, ""),
             kind: "card".into(),
             name: card.name.clone(),
             set_code: card.set.clone(),

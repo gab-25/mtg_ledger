@@ -29,11 +29,10 @@ async function ensureCsrfCookie() {
   if (!csrfToken()) await fetch(PREFIX + "auth/csrf/", { credentials: "same-origin" });
 }
 
-/** `game=<slug>` first, then the page's own query. */
-export function gameQuery(game: string, params?: URLSearchParams): string {
-  const query = new URLSearchParams({ game });
-  params?.forEach((value, key) => query.append(key, value));
-  return `?${query}`;
+/** `?<params>`, or nothing without any. */
+export function queryString(params?: URLSearchParams): string {
+  const query = params?.toString();
+  return query ? `?${query}` : "";
 }
 
 export async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {

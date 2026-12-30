@@ -24,7 +24,6 @@ pub fn item(f: impl FnOnce(&mut PlanItem)) -> PlanItem {
         rarity: "Mythic".into(),
         cm_product_id: Some(576041),
         ct_blueprint_id: None,
-        game: "mtg".into(),
         condition: "NM".into(),
         language: "EN".into(),
         foil: false,

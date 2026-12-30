@@ -1,9 +1,9 @@
 // Pure: which CardTrader blueprints are a plan item's printing.
 import type { PlanItem } from "../../types";
-import { certain, closest, hasVariant, normName, numberKey, numberMatches, sameRarity, type Certain } from "../match";
+import { certain, closest, hasVariant, normName, numberKey, numberMatches, type Certain } from "../match";
 import type { CtBlueprint } from "./format";
 
-/** Separators between a blueprint's card name and the rest of its display name ("Pikachu - 30th … | 58/102"). */
+/** Separators between a blueprint's card name and the rest of its display name ("<name> - <extra> | <number>"). */
 const SEPARATORS = [" - ", " | "];
 
 /**
@@ -45,13 +45,13 @@ const segments = (rest: string): string[] => rest.split(/ - | \| /).map((s) => s
 
 /**
  * Is the row the plain printing of the item's name: nothing after the name, or only its own collector number as one
- * token ("Pikachu - 65/202"); for Yu-Gi-Oh! a segment equal to the item's rarity is allowed too. Stamps, promos and
- * other extras ("30th Celebration Stamp | 58/102", "PokéTour 1999 58/102") are variants, never plain.
+ * token ("Lightning Bolt - 161"). Stamps, promos and
+ * other extras ("<stamp> | <number>", "<event> <number>") are variants, never plain.
  */
 export function isPlainCtRow(row: CtBlueprint, item: PlanItem): boolean {
   const rest = ctNameRest(row.n, item.name);
   if (rest === null) return false;
-  const extra = segments(rest).filter((s) => !(item.game === "yugioh" && sameRarity(s, item.rarity)));
+  const extra = segments(rest);
   if (extra.length === 0) return true;
   const [only] = extra;
   if (extra.length > 1 || only === undefined || /\s/.test(only)) return false;
@@ -60,15 +60,14 @@ export function isPlainCtRow(row: CtBlueprint, item: PlanItem): boolean {
 }
 
 /**
- * The blueprint of a plan item, only on a certain match. Cards: rows of the game's singles categories, plain, with the
+ * The blueprint of a plan item, only on a certain match. Cards: rows of the singles categories, plain, with the
  * item's number; (a) in the expansion whose code is the item's set code, (b) in the expansion named like the item's
  * set; then (c) any row of the name with the item's number, whatever follows the name, in the expansion of the item's
  * set code or its collectors' one ("c" + code: CardTrader keeps a set's borderless, showcase and extended-art cards,
  * with a " - Borderless"-like suffix, in "<set> Collectors", and an alternate name like "Prosper, Tome-Bound - Spock,
- * Mirror Malefactor" after the name) — only for Magic, where a collector number names one printing of its set
- * (Pokémon's stamped reprints share the plain card's number), never for a variant; (d) plain with the
- * number anywhere — only when no row of the name is in the item's expansion (else a stamped or promo printing there
- * would fall back to another set's plain card) and never for Yu-Gi-Oh!. Sealed: rows outside the singles categories,
+ * Mirror Malefactor" after the name) — a collector number names one printing of its set — never for a variant; (d)
+ * plain with the number anywhere — only when no row of the name is in the item's expansion (else a stamped or promo
+ * printing there would fall back to another set's plain card). Sealed: rows outside the singles categories,
  * by name and expansion (a, b) only, so "… - 18 Boosters" ties with the plain box. A failure carries the closest rows
  * of the name.
  */
@@ -82,7 +81,7 @@ export function pickCtBlueprint(item: PlanItem, rows: CtBlueprint[], singles: nu
   const byCollectors = (r: CtBlueprint) => code !== "" && (r.xx ?? "").toLowerCase() === `c${code}`;
   const byName = (r: CtBlueprint) => setName !== "" && normName(r.x ?? "") === setName;
   const label = (r: CtBlueprint) => r.x ?? r.xx ?? "";
-  const numbered = (r: CtBlueprint) => numberMatches(item.game, item.collector_number, ctNumber(r.cn));
+  const numbered = (r: CtBlueprint) => numberMatches(item.collector_number, ctNumber(r.cn));
   const withCandidates = (pick: Certain<CtBlueprint>): Certain<CtBlueprint> => pick.ok ? pick : {
     ...pick,
     candidates: closest(named, (r) => byCode(r) || byCollectors(r) || byName(r), numbered, (r) => ({
@@ -93,8 +92,8 @@ export function pickCtBlueprint(item: PlanItem, rows: CtBlueprint[], singles: nu
 
   const candidates = named.filter((r) => isPlainCtRow(r, item) && numbered(r));
   const tiers = [candidates.filter(byCode), candidates.filter(byName)];
-  const uniqueNumbers = item.game === "mtg" && !hasVariant(item);
+  const uniqueNumbers = !hasVariant(item);
   tiers.push(uniqueNumbers ? named.filter((r) => numbered(r) && (byCode(r) || byCollectors(r))) : []);
-  if (item.game !== "yugioh" && !named.some((r) => byCode(r) || byName(r))) tiers.push(candidates);
+  if (!named.some((r) => byCode(r) || byName(r))) tiers.push(candidates);
   return withCandidates(certain(tiers, label));
 }

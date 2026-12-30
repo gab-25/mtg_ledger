@@ -38,7 +38,6 @@ import PageState from "../components/PageState";
 import Pager from "../components/Pager";
 import { categoryLabel, euro, intcomma, pluralize } from "../format";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
-import { useGame } from "../game";
 import { DIALOG_STATE, useDialogParam } from "../hooks/useDialogParam";
 import CardPreview from "../components/CardPreview";
 import { ScanStartDialog } from "../screens/StartScreen";
@@ -132,9 +131,9 @@ const Cond = ({ row: r }: { row: CollectionRow }) =>
     </abbr>
   );
 
-const route = getRouteApi("/_app/$game/inventory");
+const route = getRouteApi("/_app/inventory");
 /** Where the page's links start from: `to="."` is the Inventory with another query. */
-const FROM = "/$game/inventory";
+const FROM = "/inventory";
 
 /**
  * The page's query, as the route validated it; parsed again only to put the keys in the schema's order (the order of
@@ -189,7 +188,6 @@ function openUnlessNewTab(e: MouseEvent, open: () => void) {
 /** ledger/collection.html, as the "Inventory" of the new design (Main, MobileInventory, EmptyInventory). */
 export default function CollectionPage() {
   useDocumentTitle("Inventory");
-  const game = useGame();
   const params = useCollectionSearch();
   const navigate = route.useNavigate();
   const importDialog = useDialogParam(IMPORT_PARAM);
@@ -197,18 +195,17 @@ export default function CollectionPage() {
   const list = listParams(params);
   const listKey = list.toString();
   const query = useQuery({
-    queryKey: ["collection", game, listKey], queryFn: () => getCollection(game, list),
-    // Only the same game's rows stay on screen while the next page loads.
-    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === game ? prev : undefined),
+    queryKey: ["collection", listKey], queryFn: () => getCollection(list),
+    placeholderData: (prev) => prev,
   });
   // Optional extras: without them the page has no saved views and the Location column offers only the locations selected.
-  const savedViews = useQuery({ queryKey: ["collection-views", game], queryFn: () => getViews(game) });
+  const savedViews = useQuery({ queryKey: ["collection-views"], queryFn: () => getViews() });
   const locations = useQuery({ queryKey: LOCATIONS_KEY, queryFn: () => getLocations() });
   const q = params.q ?? "";
   const box = useSearchBox(q);
-  // The selected rows belong to one list (game, filters, view, page): another list starts with none.
+  // The selected rows belong to one list (filters, view, page): another list starts with none.
   const [selection, setSelection] = useState<{ key: string; ids: ReadonlySet<number> }>({ key: "", ids: NO_IDS });
-  const selectedKey = `${game}|${listKey}`;
+  const selectedKey = listKey;
   const selected = selection.key === selectedKey ? selection.ids : NO_IDS;
   const setSelected = (ids: ReadonlySet<number>) => setSelection({ key: selectedKey, ids });
   const [scanOpen, setScanOpen] = useState(false);
@@ -233,7 +230,7 @@ export default function CollectionPage() {
       <ItemDialog />
       <ListingDialog />
       <ImportDialog />
-      <ScanStartDialog game={game} open={scanOpen} onOpenChange={setScanOpen} />
+      <ScanStartDialog open={scanOpen} onOpenChange={setScanOpen} />
     </>
   );
 
@@ -244,7 +241,7 @@ export default function CollectionPage() {
   );
   const addLink = (
     <Button asChild variant="primary" className="min-h-[38px] px-4 text-[13px]">
-      <PlainLink to="/$game/catalog" params={{ game }} title="Add stock from the catalog"><PlusIcon />Add stock</PlainLink>
+      <PlainLink to="/catalog" title="Add stock from the catalog"><PlusIcon />Add stock</PlainLink>
     </Button>
   );
   const title = (subtitle: string) => (
@@ -265,7 +262,7 @@ export default function CollectionPage() {
             {addLink}
           </div>
         </header>
-        <EmptyInventory game={game} openImport={openImport} onScan={openScan} />
+        <EmptyInventory openImport={openImport} onScan={openScan} />
         {dialogs}
       </>
     );
@@ -310,7 +307,7 @@ export default function CollectionPage() {
 
   const selectedRows = data.results.filter((r) => selected.has(r.id));
   const bulkBar = selected.size > 0 && (
-    <BulkBar game={game} rows={selectedRows} onDone={() => setSelected(NO_IDS)} />
+    <BulkBar rows={selectedRows} onDone={() => setSelected(NO_IDS)} />
   );
 
   return (
@@ -320,7 +317,7 @@ export default function CollectionPage() {
         <div className="ml-auto flex flex-wrap gap-2">
           {importLink}
           <Button asChild className="min-h-[38px] px-3.5 text-[13px]">
-            <PlainLink to="/$game/scan" params={{ game }} onClick={openScan}><ScanIcon size={16} />Scan batch</PlainLink>
+            <PlainLink to="/scan" onClick={openScan}><ScanIcon size={16} />Scan batch</PlainLink>
           </Button>
           {addLink}
         </div>
@@ -329,7 +326,7 @@ export default function CollectionPage() {
         {title("Every copy you hold: what it cost, where it is, whether it is on sale.")}
         <div className="flex flex-wrap gap-2">
           <Button asChild size="sm" className="min-h-[34px] text-[12.5px]">
-            <a href={exportUrl(game)}><DownloadIcon />Export</a>
+            <a href={exportUrl()}><DownloadIcon />Export</a>
           </Button>
         </div>
       </header>
@@ -338,7 +335,7 @@ export default function CollectionPage() {
 
       {/* The server's view, or the one asked when the server fell back to all. */}
       <Views current={data.view === "all" || data.view === "below_market" ? params.view : data.view} counts={data.views}
-        saved={savedViews.data?.results ?? []} search={params} query={viewQuery(list)} game={game} />
+        saved={savedViews.data?.results ?? []} search={params} query={viewQuery(list)} />
 
       {filters}
 
@@ -369,8 +366,8 @@ export function showing({ results, count, page, num_pages: pages }: Pick<Collect
 }
 
 /** EmptyInventory: no stock yet, the ways to bring it in. */
-function EmptyInventory({ game, openImport, onScan }: {
-  game: string; openImport: (prev: CollectionSearch) => CollectionSearch; onScan: (e: MouseEvent) => void;
+function EmptyInventory({ openImport, onScan }: {
+  openImport: (prev: CollectionSearch) => CollectionSearch; onScan: (e: MouseEvent) => void;
 }) {
   const way = "flex flex-col gap-1.5 rounded-[10px] border p-4 text-left text-foreground no-underline hover:border-primary";
   const body = (title: string, sub: string, cta: string) => (
@@ -397,10 +394,10 @@ function EmptyInventory({ game, openImport, onScan }: {
           className={cn(way, "border-primary bg-brand-bg")}>
           {body("Upload a CSV", "From another tool or a spreadsheet: one row per card, its columns matched to your stock.", "Choose a file")}
         </PlainLink>
-        <PlainLink to="/$game/scan" params={{ game }} onClick={onScan} className={cn(way, "border-line bg-card")}>
+        <PlainLink to="/scan" onClick={onScan} className={cn(way, "border-line bg-card")}>
           {body("Scan with your webcam", "For a new collection. Hold each card up to the camera, pick the condition, done.", "Open the scanner")}
         </PlainLink>
-        <PlainLink to="/$game/catalog" params={{ game }} className={cn(way, "border-line bg-card")}>
+        <PlainLink to="/catalog" className={cn(way, "border-line bg-card")}>
           {body("Add from the catalog", "Search any card or sealed product and add its copies by hand.", "Open the catalog")}
         </PlainLink>
       </div>
@@ -439,7 +436,6 @@ function Kpi({ label, value, sub, tone }: { label: string; value: string; sub: s
 
 type ViewsProps = {
   current: CollectionSearch["view"]; counts: Collection["views"];
-  game: string;
   /** The user's saved views, tabs after the built-in ones. */
   saved: SavedView[];
   /** The query on screen: the saved view it shows is current. */
@@ -449,7 +445,7 @@ type ViewsProps = {
 };
 
 /** "Show": the views of the stock (`?view=`) with their counts. Underlined tabs. */
-function Views({ current, counts, game, saved, search, query }: ViewsProps) {
+function Views({ current, counts, saved, search, query }: ViewsProps) {
   const [dialog, setDialog] = useState<"new" | SavedView | null>(null);
   const savedCurrent = saved.find((v) => sameView(v.query, search));
   return (
@@ -493,17 +489,17 @@ function Views({ current, counts, game, saved, search, query }: ViewsProps) {
           </button>
         )}
       </nav>
-      <ViewDialog key={dialog === null ? "" : dialog === "new" ? "new" : dialog.id} game={game} query={query}
+      <ViewDialog key={dialog === null ? "" : dialog === "new" ? "new" : dialog.id} query={query}
         view={dialog} close={() => setDialog(null)} />
     </div>
   );
 }
 
 /** "+ Save view" (a name for the list on screen) or, for a saved view, its name to change and a Delete button. */
-function ViewDialog({ game, query, view, close }: { game: string; query: string; view: "new" | SavedView | null; close: () => void }) {
+function ViewDialog({ query, view, close }: { query: string; view: "new" | SavedView | null; close: () => void }) {
   const editing = view !== null && view !== "new" ? view : null;
   const [name, setName] = useState(editing?.name ?? "");
-  const save = useAction((n: string) => (editing ? updateView(editing.id, { name: n }) : createView(game, { name: n, query })),
+  const save = useAction((n: string) => (editing ? updateView(editing.id, { name: n }) : createView({ name: n, query })),
     { navigates: true });
   const remove = useAction(() => deleteView(editing!.id), { navigates: true });
   const errors = fieldErrors(save.error, "name") ?? fieldErrors(save.error, "query");
@@ -697,9 +693,9 @@ function InventoryTable({ rows, empty, selected, onSelect, options, extraChips }
 }
 
 /** The dark bar over the table while rows are selected: what is selected and the bulk actions on it. */
-function BulkBar({ game, rows, onDone }: { game: string; rows: CollectionRow[]; onDone: () => void }) {
+function BulkBar({ rows, onDone }: { rows: CollectionRow[]; onDone: () => void }) {
   const [dialog, setDialog] = useState<"move" | "list" | null>(null);
-  const run = useAction((data: BulkFields) => bulkUpdate(game, data));
+  const run = useAction((data: BulkFields) => bulkUpdate(data));
   const ids = rows.map((r) => r.id);
   const copies = rows.reduce((n, r) => n + r.quantity, 0);
   const costed = rows.filter((r) => r.cost !== null);

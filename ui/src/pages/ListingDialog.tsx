@@ -18,7 +18,6 @@ import { Input } from "@/components/ui/input";
 import { BUTTON_GROUP, EMPTY, HINT } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import { pluralize } from "../format";
-import { useMoveToGame } from "../game";
 import { useNotify } from "../notifications";
 import { useDialogParam } from "../hooks/useDialogParam";
 import { MARKETS } from "./MarketFilter";
@@ -37,7 +36,6 @@ export default function ListingDialog() {
 function ListingContent({ itemPk, close }: { itemPk: number; close: () => void }) {
   const detail = useQuery({ queryKey: ["listing", itemPk], queryFn: () => getListing(itemPk) });
   const choices = useQuery({ queryKey: ["choices"], queryFn: getChoices });
-  useMoveToGame(detail.data?.game);
   const error = detail.error ?? choices.error;
   const item = detail.data?.item;
   return (

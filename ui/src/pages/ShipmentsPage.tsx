@@ -22,7 +22,6 @@ import { cn } from "@/lib/utils";
 import { dateLong, euro, intcomma, naturalday, pluralize } from "../format";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { MARKETS } from "./MarketFilter";
-import { useShownGame } from "../game";
 
 /** The status of a parcel as the mockup's pill. */
 const STATUS: Record<ShipmentStatus, { tone: Tone; label: string }> = {
@@ -54,9 +53,9 @@ export default function ShipmentsPage() {
 
 const SUBTITLE = "Every parcel and letter after it leaves the shop, with problems first.";
 
-const route = getRouteApi("/_app/$game/shipments");
+const route = getRouteApi("/_app/shipments");
 /** Where the page's links start from: `to="."` is the Shipments with another query. */
-const FROM = "/$game/shipments";
+const FROM = "/shipments";
 
 function DesktopShipments() {
   const search = route.useSearch();
@@ -212,9 +211,8 @@ const columns: ColumnDef<Shipment>[] = [
 ];
 
 function OrderLink({ shipment: s }: { shipment: Shipment }) {
-  const game = useShownGame();
   return (
-    <PlainLink to="/$game/orders/$pk" params={{ game, pk: s.order_id }} className="font-mono font-medium text-foreground no-underline hover:text-brand"
+    <PlainLink to="/orders/$pk" params={{ pk: s.order_id }} className="font-mono font-medium text-foreground no-underline hover:text-brand"
       onClick={(e) => e.stopPropagation()}>
       #{s.order_code}
     </PlainLink>
@@ -241,7 +239,6 @@ const DOT: Record<Step["dot"], string> = { done: "bg-primary", bad: "bg-danger",
 
 /** The aside: header, timeline, editable carrier/tracking/postage/note and the actions. */
 function ShipmentDetail({ shipment: s }: { shipment: Shipment }) {
-  const game = useShownGame();
   const [carrier, setCarrier] = useState(s.carrier);
   const [tracking, setTracking] = useState(s.tracking_code);
   const [postage, setPostage] = useState(s.postage_cost ?? "");
@@ -263,7 +260,7 @@ function ShipmentDetail({ shipment: s }: { shipment: Shipment }) {
       <div className="flex flex-col gap-1.5 border-b border-line p-4">
         <div className="flex items-baseline justify-between gap-2">
           <h2 className="m-0 font-mono text-base font-semibold">
-            <PlainLink to="/$game/orders/$pk" params={{ game, pk: s.order_id }} className="text-foreground no-underline hover:text-brand">
+            <PlainLink to="/orders/$pk" params={{ pk: s.order_id }} className="text-foreground no-underline hover:text-brand">
               <span className="sr-only">Order</span> #{s.order_code}
             </PlainLink>
           </h2>

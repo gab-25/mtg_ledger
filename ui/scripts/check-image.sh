@@ -23,7 +23,7 @@ expect_header() { local path=$1 name=$2 want=$3 got; shift 3; got=$(header "$pat
 expect_status /healthz 200
 
 # Page URLs: index.html, never cached, also with dots in the path or the query.
-for page in / /mtg/inventory?q=a.b /login/reset/abc/def.ghi /mtg/orders/5; do
+for page in / /inventory?q=a.b /login/reset/abc/def.ghi /orders/5; do
   expect_status "$page" 200
   expect_header "$page" Content-Type "text/html*"
   expect_header "$page" Cache-Control "no-cache"

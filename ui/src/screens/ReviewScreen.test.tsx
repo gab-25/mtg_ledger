@@ -22,11 +22,11 @@ function Loc() {
   return <span data-testid="loc">{useLocation().pathname}</span>;
 }
 
-function renderReview(path = "/mtg/scan/s1/review") {
+function renderReview(path = "/scan/s1/review") {
   return renderWithRoutes({
-    "/$game/scan/$uuid/review": <ReviewScreen />,
-    "/$game/scan/$uuid": <p>camera page</p>,
-    "/$game/inventory": <><Messages /><p>collection page</p><Loc /></>,
+    "/scan/$uuid/review": <ReviewScreen />,
+    "/scan/$uuid": <p>camera page</p>,
+    "/inventory": <><Messages /><p>collection page</p><Loc /></>,
   }, path);
 }
 
@@ -36,32 +36,12 @@ beforeEach(() => {
 });
 
 describe("ReviewScreen", () => {
-  it("goes to the game of the session", async () => {
-    vi.mocked(api.getReview).mockResolvedValue(review({ session: session({ game: "pokemon" }) }));
-    renderReview("/mtg/scan/s1/review");
-    await vi.waitFor(() => expect(api.getSetup).toHaveBeenCalledWith("pokemon"));
-    expect(api.getSetup).not.toHaveBeenCalledWith("mtg");
-    expect(await screen.findByRole("link", { name: "Continue scanning" })).toHaveAttribute("href", "/pokemon/scan/s1");
-  });
-
-
-  it("saves into the collection of the game", async () => {
-    vi.mocked(api.saveSession).mockResolvedValue({ saved: 2, redirect: "/pokemon/inventory", messages: [{ level: "success", text: "Saved 2 cards." }] });
-    vi.mocked(api.getReview).mockResolvedValue(review({ session: session({ game: "pokemon" }) }));
-    renderReview("/pokemon/scan/s1/review");
-    await userEvent.click(await screen.findByRole("button", { name: "Save 2 cards" }));
-    expect(await screen.findByText("collection page")).toBeInTheDocument();
-    expect(api.getSetup).toHaveBeenCalledWith("pokemon");
-    expect(screen.getByTestId("loc")).toHaveTextContent("/pokemon/inventory");
-  });
-
   it("saving goes to the server's redirect and shows its messages there", async () => {
-    vi.mocked(api.saveSession).mockResolvedValue({ saved: 2, redirect: "/pokemon/inventory", messages: [{ level: "success", text: "Saved 2 cards." }] });
-    vi.mocked(api.getReview).mockResolvedValue(review({ session: session({ game: "pokemon" }) }));
-    renderReview("/pokemon/scan/s1/review");
+    vi.mocked(api.saveSession).mockResolvedValue({ saved: 2, redirect: "/inventory", messages: [{ level: "success", text: "Saved 2 cards." }] });
+    renderReview("/scan/s1/review");
     await userEvent.click(await screen.findByRole("button", { name: "Save 2 cards" }));
     expect(await screen.findByText("collection page")).toBeInTheDocument();
-    expect(screen.getByTestId("loc").textContent).toBe("/pokemon/inventory");
+    expect(screen.getByTestId("loc").textContent).toBe("/inventory");
     expect(screen.getByText("Saved 2 cards.")).toHaveAttribute("data-variant", "success");
   });
 
@@ -71,7 +51,7 @@ describe("ReviewScreen", () => {
     expect(screen.getByText("1 unique · duplicates already merged")).toBeInTheDocument();
     expect(screen.getByText("Counterspell")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save 2 cards" })).toBeEnabled();
-    expect(screen.getByRole("link", { name: "Continue scanning" })).toHaveAttribute("href", "/mtg/scan/s1");
+    expect(screen.getByRole("link", { name: "Continue scanning" })).toHaveAttribute("href", "/scan/s1");
   });
 
   it("save disabled while cards need confirmation", async () => {
@@ -181,7 +161,7 @@ describe("ReviewScreen", () => {
 
   it("save goes to the collection and shows the message there", async () => {
     vi.mocked(api.saveSession).mockResolvedValue({
-      saved: 2, redirect: "/mtg/inventory", messages: [{ level: "success", text: "Saved 2 cards." }],
+      saved: 2, redirect: "/inventory", messages: [{ level: "success", text: "Saved 2 cards." }],
     });
     renderReview();
     await userEvent.click(await screen.findByRole("button", { name: "Save 2 cards" }));
@@ -201,7 +181,7 @@ describe("ReviewScreen", () => {
     renderReview();
     await userEvent.click(await screen.findByRole("link", { name: "Exit" }));
     expect(await screen.findByText("collection page")).toBeInTheDocument();
-    expect(screen.getByTestId("loc")).toHaveTextContent("/mtg/inventory");
+    expect(screen.getByTestId("loc")).toHaveTextContent("/inventory");
     expect(screen.getByText("The scan session stays open: resume it from Scan cards.")).toBeInTheDocument();
     expect(api.discardSession).not.toHaveBeenCalled();
   });

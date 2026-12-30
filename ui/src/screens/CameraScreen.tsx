@@ -12,12 +12,11 @@ import CameraSelect from "../components/CameraSelect";
 import Kbd from "../components/Kbd";
 import LastCardToast, { lineMeta, type Toast } from "../components/LastCardToast";
 import { useShortcuts } from "../hooks/useShortcuts";
-import { useGame } from "../game";
 import { Button } from "@/components/ui/button";
 import { APP_MAIN, EMPTY, EYEBROW, SCAN_WARN, SUB, THUMB } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 
-const route = getRouteApi("/$game/scan/$uuid/");
+const route = getRouteApi("/scan/$uuid/");
 
 /** The card-shaped frame over the video; its border shows the autoscan phase (data-phase). */
 const GUIDE = [
@@ -150,7 +149,7 @@ function Camera({ session, count, setCount, toast, setToast, picker, setPicker, 
   const search = () => !capturing && setPicker({ line: null });
   useShortcuts({ f: onFoil, Backspace: onUndo, "/": search, p: () => setStopped((s) => !s) }, picker === null);
 
-  const review = { to: "/$game/scan/$uuid/review", params: { game: session.game, uuid: session.uuid } } as const;
+  const review = { to: "/scan/$uuid/review", params: { uuid: session.uuid } } as const;
   const help = picker
     ? `Autoscan paused — ${picker.line ? "confirm" : "add"} the card on the right`
     : stopped
@@ -300,8 +299,6 @@ function SessionLines({ lines, onConfirm }: { lines: Review | null; onConfirm: (
 
 export default function CameraScreen() {
   const { uuid } = route.useParams();
-  const game = useGame();
-  const { debug } = route.useSearch();
   const navigate = useNavigate();
   const [session, setSession] = useState<Session | null>(null);
   const [setup, setSetup] = useState<Setup | null>(null);
@@ -312,19 +309,18 @@ export default function CameraScreen() {
   const retakeRef = useRef<() => void>(() => {});
 
   useEffect(() => {
-    // The session first: it holds the game (the URL's may be wrong), then the setup of that game.
+    // The session first (a saved one goes to the inventory), then the setup.
     getSession(uuid)
       .then(async ({ session: s }) => {
-        if (s.status === "saved") return void navigate({ to: "/$game/inventory", params: { game: s.game }, replace: true });
-        if (s.game !== game) return void navigate({ to: "/$game/scan/$uuid", params: { game: s.game, uuid }, search: { debug }, replace: true });
-        const st = await getSetup(s.game);
+        if (s.status === "saved") return void navigate({ to: "/inventory", replace: true });
+        const st = await getSetup();
         setSession(s);
         setSetup(st);
         setCount(s.count);
         if (s.last_line) setToast({ state: "Last added", line: s.last_line });
       })
       .catch((e: Error) => setError(e.message));
-  }, [uuid, game, debug, navigate]);
+  }, [uuid, navigate]);
 
   function pickerDone(r: LineResult) {
     setCount(r.count);

@@ -7,8 +7,8 @@ export type RuleKind = "price" | "floor" | "over_time";
 export type RuleMarkets = "all" | Market;
 export type Reference = "market" | "cost" | "other_market" | "current";
 export type ConditionField =
-  | "game" | "rarity" | "condition" | "language" | "foil" | "is_product" | "set" | "market" | "listed_days"
-  | "both_markets" | "cost_known";
+  | "rarity" | "condition" | "language" | "foil" | "is_product" | "set" | "market" | "listed_days" | "both_markets"
+  | "cost_known";
 export type ConditionOp = "in" | "eq" | "gte" | "lte" | "between";
 /** `value`: a list for "in", a boolean for "eq", a number (string) for gte/lte, [min, max] for "between". */
 export type RuleCondition = { field: ConditionField; op: ConditionOp; value: string[] | boolean | string | [string, string] };

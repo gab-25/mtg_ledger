@@ -6,8 +6,6 @@ pub mod catalog;
 pub mod catalog_update;
 pub mod collection;
 pub mod errors;
-pub mod game;
-pub mod games;
 pub mod images;
 pub mod locations;
 pub mod media;
@@ -63,7 +61,6 @@ async fn api_not_found() -> ApiError {
 pub fn router(state: AppState) -> Router {
     let api = Router::new()
         .route("/auth/csrf/", get(account::csrf))
-        .route("/games/", get(games::list))
         .route("/me/", get(account::me))
         .route("/account/profile/", put(account::profile))
         .route(

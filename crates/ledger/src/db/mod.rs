@@ -14,6 +14,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/0004_orders.sql")),
         M::up(include_str!("migrations/0005_repricing_purchases.sql")),
         M::up(include_str!("migrations/0006_scan.sql")),
+        M::up(include_str!("migrations/0007_rules_without_game.sql")),
     ])
 }
 
@@ -94,5 +95,48 @@ mod tests {
             })
             .unwrap_err();
         assert!(err.to_string().contains("FOREIGN KEY"), "{err}");
+    }
+
+    #[test]
+    fn rules_lose_their_game_conditions() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrations().to_version(&mut conn, 6).unwrap();
+        let rarity = r#"{"field":"rarity","op":"in","value":["rare"]}"#;
+        for conditions in [
+            format!(r#"[{rarity},{{"field":"game","op":"in","value":["pokemon"," MTG "]}}]"#),
+            r#"[{"field":"game","op":"in","value":["mtg"]}]"#.to_owned(),
+            r#"[{"field":"game","op":"in","value":["pokemon"]}]"#.to_owned(),
+            format!("[{rarity}]"),
+            "[]".to_owned(),
+        ] {
+            conn.execute(
+                "INSERT INTO repricing_rule(name, conditions, created_at, updated_at) VALUES ('r', ?1, 't', 't')",
+                [conditions],
+            )
+            .unwrap();
+        }
+        migrations().to_latest(&mut conn).unwrap();
+        let mut stmt = conn
+            .prepare("SELECT conditions, enabled FROM repricing_rule ORDER BY id")
+            .unwrap();
+        let after: Vec<(serde_json::Value, bool)> = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)))
+            .unwrap()
+            .map(|c| {
+                let (conditions, enabled) = c.unwrap();
+                (serde_json::from_str(&conditions).unwrap(), enabled)
+            })
+            .collect();
+        let rarity: serde_json::Value = serde_json::from_str(rarity).unwrap();
+        assert_eq!(
+            after,
+            [
+                (serde_json::json!([rarity.clone()]), true),
+                (serde_json::json!([]), true),
+                // the rule that never matched (no "mtg") is gone
+                (serde_json::json!([rarity]), true),
+                (serde_json::json!([]), true),
+            ]
+        );
     }
 }

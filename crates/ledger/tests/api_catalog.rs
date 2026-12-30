@@ -338,24 +338,6 @@ async fn rarities_list_the_stored_rarities() {
 }
 
 #[tokio::test]
-async fn game_parameter_is_accepted_for_mtg_only() {
-    let h = harness().await;
-    assert_eq!(
-        h.get_raw("/api/catalog/?game=mtg", true).await.0,
-        StatusCode::OK
-    );
-    let (status, body) = h.get_raw("/api/catalog/?game=pokemon", true).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-    assert_eq!(body["code"], "not_found");
-    assert_eq!(
-        h.get_raw("/api/catalog/categories/?game=pokemon", true)
-            .await
-            .0,
-        StatusCode::NOT_FOUND
-    );
-}
-
-#[tokio::test]
 async fn huge_query_answers_200() {
     let h = harness().await;
     let q: String = (0..5000).map(|i| format!("w{i}+")).collect();

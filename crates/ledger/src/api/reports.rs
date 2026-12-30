@@ -35,7 +35,7 @@ fn date_of(
         .ok_or_else(|| invalid(name, "A date as YYYY-MM-DD.".into()))
 }
 
-/// `(from, to, market)` of the query, validated: Magic is the only game (`game=mtg` or none).
+/// `(from, to, market)` of the query, validated.
 struct Filters {
     start: NaiveDate,
     to: NaiveDate,
@@ -50,10 +50,6 @@ fn parse_filters(params: &HashMap<String, String>) -> Result<Filters, ApiError> 
     let start = date_of(params, "from", default_start)?;
     if start > to {
         return Err(invalid("from", "The first day is after the last.".into()));
-    }
-    let game = params.get("game").map(|g| g.trim()).unwrap_or("");
-    if !game.is_empty() && game != "mtg" {
-        return Err(invalid("game", format!("Unknown game '{game}'.")));
     }
     let market = params.get("market").map(|m| m.trim()).unwrap_or("");
     if !market.is_empty() && market != "cm" && market != "ct" {

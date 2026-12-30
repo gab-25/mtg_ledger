@@ -3,7 +3,7 @@ import { BADGE_VARIANTS, type BadgeVariant } from "@/components/ui/badge";
 
 export type Expansion = { id: number; code: string; name: string };
 export type PrintingKind = "card" | "sealed";
-/** A printing of the game's catalog (id `<game>:<set>:<number>[:<variant>]`) as the scan API sends it. */
+/** A printing of the catalog (id `mtg:<set>:<number>[:<variant>]`) as the scan API sends it. */
 export type ScanPrinting = {
   id: string;
   kind: PrintingKind;
@@ -33,7 +33,6 @@ export type Line = {
 };
 export type Session = {
   uuid: string;
-  game: string;
   status: "open" | "saved";
   expansion: Expansion | null;
   default_condition: string;

@@ -12,13 +12,13 @@ function stub() {
 const urlOf = (fetch: ReturnType<typeof vi.fn>) => fetch.mock.calls.at(-1)![0];
 const bodyOf = (fetch: ReturnType<typeof vi.fn>) => JSON.parse(fetch.mock.calls.at(-1)![1].body);
 
-const ID = "pokemon:sv1/2:25★";
+const ID = "mtg:sv1/2:25★";
 
 describe("printing ids in API calls", () => {
   it("getQuote sends printing through the query string", async () => {
     const fetch = stub();
     await getQuote({ printing: ID, condition: "EX", foil: true });
-    expect(urlOf(fetch)).toBe("/api/repricing/quote/?printing=pokemon%3Asv1%2F2%3A25%E2%98%85&condition=EX&foil=1");
+    expect(urlOf(fetch)).toBe("/api/repricing/quote/?printing=mtg%3Asv1%2F2%3A25%E2%98%85&condition=EX&foil=1");
   });
   it("addToCollection posts printing", async () => {
     const fetch = stub();

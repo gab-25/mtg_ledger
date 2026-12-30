@@ -36,7 +36,7 @@ export interface StatusResponse {
 
 export interface PlanItem {
   id: number;
-  /** The catalog printing id, `<game>:<set code>:<number>[:<variant>]`. */
+  /** The catalog printing id, `mtg:<set code>:<number>[:<variant>]`. */
   printing_id: string;
   name: string;
   /** The catalog's own (lower-case) set code. */
@@ -48,7 +48,6 @@ export interface PlanItem {
   variant: string;
   rarity: string;
   kind: "card" | "sealed";
-  game: string;
   cm_product_id: number | null;
   ct_blueprint_id: number | null;
   condition: string;
@@ -70,12 +69,6 @@ export interface PlanChange {
 
 export interface Plan {
   market: MarketCode;
-  /**
-   * Slugs of the games the user has listings of on the market (any status): their stock and orders are read on every
-   * sync, also with nothing to push (Cardmarket's seller pages and CardTrader's "My items" are per game). Absent
-   * from older servers.
-   */
-  games?: string[];
   changes: PlanChange[];
   /** Listing ids left out of `changes` because they have no price yet. Absent from older servers. */
   unpriced?: number[];

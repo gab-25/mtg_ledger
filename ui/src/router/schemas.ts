@@ -92,7 +92,7 @@ const dates = <K extends string>(name: K) =>
   ({ [`${name}_from`]: ymd, [`${name}_to`]: ymd }) as Record<`${K}_from` | `${K}_to`, typeof ymd>;
 
 /**
- * The Inventory's query (`/<game>?…`): the view, the filters and the search the server is asked for, the page, and the
+ * The Inventory's query (`/inventory?…`): the view, the filters and the search the server is asked for, the page, and the
  * dialogs open over the list (`edit`, `sell`, `import`). Schemas live here, not in the pages: the route files import
  * them without pulling a page into the main chunk, and the pages import them without a cycle through their route.
  */

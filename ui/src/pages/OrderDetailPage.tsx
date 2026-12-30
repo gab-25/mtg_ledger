@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { PlainLink } from "@/router/PlainLink";
-import { useShownGame } from "../game";
 import {
   getOrder, packOrder, reportIssue, setPicked as savePicked, unpackOrder, type OrderDetail, type OrderItem, type OrderRow,
 } from "../api/orders";
@@ -87,8 +86,7 @@ export function OrderStatus({ order }: { order: Pick<OrderRow, "stage" | "due" |
 
 /** "in Ledger": the item of the collection the line was sold from, when it is still there. */
 function InLedger({ item }: { item: OrderItem }) {
-  const game = useShownGame();
-  return item.item_pk !== null ? <>{" · "}<PlainLink to="/$game/inventory" params={{ game }} search={{ edit: item.item_pk }} className="print:hidden">in Ledger</PlainLink></> : null;
+  return item.item_pk !== null ? <>{" · "}<PlainLink to="/inventory" search={{ edit: item.item_pk }} className="print:hidden">in Ledger</PlainLink></> : null;
 }
 
 /** "expansion · condition · language" of a pick-list line. */
@@ -184,7 +182,7 @@ export function PickList({ items, picked, toggle, idPrefix = "pick" }: {
 }
 
 
-const route = getRouteApi("/_app/$game/orders/$pk");
+const route = getRouteApi("/_app/orders/$pk");
 
 /** /orders/<pk> */
 export default function OrderDetailPage() {
@@ -233,7 +231,6 @@ function IssueDialog({ order, open, onOpenChange }: { order: OrderDetail; open: 
 
 /** ledger/order_detail.html. */
 function Order({ order }: { order: OrderDetail }) {
-  const game = useShownGame();
   useDocumentTitle(`Order #${order.code}`);
   const [tracking, setTracking] = useState(order.tracking_code);
   const [picked, toggle] = usePicked(order);
@@ -281,7 +278,7 @@ function Order({ order }: { order: OrderDetail }) {
       notify([{ level: "error", text: outcome.problem }]);
     } else if (result?.ok) {
       notify([{ level: "success", text: `Order marked as shipped on ${name}.` }], { afterNavigation: true });
-      void navigate({ to: "/$game/orders", params: { game } });
+      void navigate({ to: "/orders" });
     } else {
       const error = result?.error ?? outcome.status?.error;
       notify([{ level: "error", text: `The order could not be marked as shipped on ${name}${error ? `: ${error}` : "."}` }]);
@@ -304,7 +301,7 @@ function Order({ order }: { order: OrderDetail }) {
     </span>
   );
   const back = (
-    <PlainLink to="/$game/orders" params={{ game }} aria-label="Back to orders"
+    <PlainLink to="/orders" aria-label="Back to orders"
       className="flex w-fit flex-none items-center gap-1 text-[13px] text-muted-foreground no-underline hover:text-foreground">
       {BACK_ICON}
       Orders

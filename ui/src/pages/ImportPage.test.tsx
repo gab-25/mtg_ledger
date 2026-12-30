@@ -13,7 +13,7 @@ const COLUMNS = ["name", "set", "condition", "language", "foil", "quantity", "nu
 
 beforeEach(() => {
   mockMe();
-  vi.mocked(api.exportUrl).mockImplementation((game) => `/api/collection/export/?game=${game}`);
+  vi.mocked(api.exportUrl).mockReturnValue("/api/collection/export/");
   vi.mocked(api.getImportColumns).mockResolvedValue({ columns: COLUMNS });
   vi.mocked(api.getCollection).mockResolvedValue({
     results: [], count: 0, page: 1, num_pages: 1, stats: { total: 0, unique: 0, for_sale: 0, cost_value: null, below_market: 0, not_listed: 0, stale: 0, value_on_sale: null },
@@ -68,15 +68,15 @@ describe("parseCsv / previewCsv", () => {
 
 describe("ImportDialog", () => {
   it("the old page opens the dialog over the inventory", async () => {
-    renderPage("/mtg/cards/import/", <Probe />);
-    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/mtg/inventory?import=1"));
+    renderPage("/cards/import/", <Probe />);
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/inventory?import=1"));
     const dialog = await screen.findByRole("dialog", { name: "Import stock from CSV" });
     expect(await within(dialog).findByLabelText("CSV file")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Inventory", hidden: true })).toBeInTheDocument();
   });
 
   it("step 1 lists the accepted columns, only set required", async () => {
-    renderPage("/mtg/inventory?import=1");
+    renderPage("/inventory?import=1");
     const dialog = await screen.findByRole("dialog", { name: "Import stock from CSV" });
     await within(dialog).findByLabelText("CSV file");
     expect(dialog).toHaveTextContent("Columns: name, set, condition, language, foil, quantity, number, variant, cost, location.");
@@ -84,7 +84,7 @@ describe("ImportDialog", () => {
   });
 
   it("a file without a name column is not missing anything", async () => {
-    renderPage("/mtg/inventory?import=1");
+    renderPage("/inventory?import=1");
     const dialog = await chooseFile(csv("set,number,variant\nM10,149,foil\n"));
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
     const rows = within(within(dialog).getByRole("table", { name: "Columns" })).getAllByRole("row").slice(1);
@@ -98,7 +98,7 @@ describe("ImportDialog", () => {
     vi.mocked(api.importCsv).mockResolvedValue({ messages: [
       { level: "success", text: "Imported: 1 new, 0 updated." },
       { level: "warning", text: "1 rows not imported (no catalog printing): row 3: xyz 999" }] });
-    renderPage("/mtg/inventory?import=1");
+    renderPage("/inventory?import=1");
     const dialog = await chooseFile(csv("set,number\nM10,149\nxyz,999\n"));
     await userEvent.click(within(dialog).getByRole("button", { name: "Import 2 rows" }));
     expect(await within(dialog).findByRole("status")).toHaveTextContent("Imported: 1 new, 0 updated.");
@@ -107,18 +107,18 @@ describe("ImportDialog", () => {
   });
 
   it("step 1 lists the accepted columns", async () => {
-    renderPage("/mtg/inventory?import=1");
+    renderPage("/inventory?import=1");
     const dialog = await screen.findByRole("dialog", { name: "Import stock from CSV" });
     await within(dialog).findByLabelText("CSV file");
     expect(within(dialog).getAllByText("name")[0].tagName).toBe("CODE");
-    expect(within(dialog).getByRole("link", { name: "Export CSV" })).toHaveAttribute("href", "/api/collection/export/?game=mtg");
+    expect(within(dialog).getByRole("link", { name: "Export CSV" })).toHaveAttribute("href", "/api/collection/export/");
     expect(within(dialog).getByRole("listitem", { current: "step" })).toHaveTextContent("1 · File");
     expect(within(dialog).getByRole("button", { name: "Match columns" })).toBeDisabled();
   });
 
   it("step 2 shows how the columns are read, then imports and shows the result", async () => {
     vi.mocked(api.importCsv).mockResolvedValue({ messages: [{ level: "success", text: "Import complete: 2 new, 0 updated." }] });
-    renderPage("/mtg/inventory?import=1", <Probe />);
+    renderPage("/inventory?import=1", <Probe />);
     const file = csv("Name,Set,Amount,Comments\nMox Opal,SOM,2,signed?\nBolt,M10,1,\n");
     const dialog = await chooseFile(file);
     expect(within(dialog).getByRole("listitem", { current: "step" })).toHaveTextContent("2 · Match columns");
@@ -129,17 +129,17 @@ describe("ImportDialog", () => {
     ]);
     expect(dialog).toHaveTextContent("Step 2 of 3 · 2 rows ready");
     await userEvent.click(within(dialog).getByRole("button", { name: "Import 2 rows" }));
-    expect(api.importCsv).toHaveBeenCalledWith("mtg", file);
+    expect(api.importCsv).toHaveBeenCalledWith(file);
     expect(await within(dialog).findByRole("status")).toHaveTextContent("Import complete: 2 new, 0 updated.");
     expect(within(dialog).getByRole("listitem", { current: "step" })).toHaveTextContent("3 · Import");
     await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(screen.getByTestId("location")).toHaveTextContent(/^\/mtg\/inventory$/);
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/inventory$/);
     expect(await screen.findByText("Import complete: 2 new, 0 updated.")).toBeInTheDocument();
   });
 
   it("a file without the required columns can't be imported; Back chooses another", async () => {
-    renderPage("/mtg/inventory?import=1");
+    renderPage("/inventory?import=1");
     const dialog = await chooseFile(csv("Card,Qty\nBolt,2\n"));
     expect(within(dialog).getByRole("alert")).toHaveTextContent("Missing required column: set.");
     expect(within(dialog).getByRole("button", { name: /^Import/ })).toBeDisabled();
@@ -151,7 +151,7 @@ describe("ImportDialog", () => {
     vi.mocked(api.importCsv).mockRejectedValue(
       new ApiError("x", 400, "invalid", undefined, { file: ["Line 2: invalid condition “XX”."] }),
     );
-    renderPage("/mtg/inventory?import=1");
+    renderPage("/inventory?import=1");
     const dialog = await chooseFile(csv("name,set,condition\nBolt,M10,XX\n"));
     await userEvent.click(within(dialog).getByRole("button", { name: "Import 1 row" }));
     expect(await within(dialog).findByText("Line 2: invalid condition “XX”.")).toBeInTheDocument();

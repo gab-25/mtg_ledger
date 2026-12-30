@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 
-// The layout renders two Radix selects (the game switcher): under a parallel run a cold first render exceeds the 1s default.
+// Under a parallel run a cold first render of the layout exceeds the 1s default.
 configure({ asyncUtilTimeout: 4000 });
 
 afterEach(() => {

@@ -9,7 +9,6 @@ use serde_json::{json, Value};
 
 use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
 
-use super::game::GameParam;
 use super::{ApiError, AppState};
 use crate::search::{self, CatalogFilter};
 use crate::Result;
@@ -145,7 +144,6 @@ fn distinct_column(conn: &Connection, sql: &str) -> Result<Vec<String>> {
 }
 
 pub async fn catalog(
-    _: GameParam,
     State(state): State<AppState>,
     Query(params): Query<HashMap<String, String>>,
 ) -> std::result::Result<Json<Value>, ApiError> {
@@ -189,7 +187,6 @@ pub async fn catalog(
 }
 
 pub async fn categories(
-    _: GameParam,
     State(state): State<AppState>,
 ) -> std::result::Result<Json<Vec<String>>, ApiError> {
     let db = state.db.clone();

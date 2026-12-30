@@ -82,7 +82,7 @@ describe("Cardmarket offers (real pages)", () => {
     const doc = html(fixture("cardmarket/product-page.html"));
     const form = doc.querySelector<HTMLFormElement>("form#ListProductForm")!;
     expect(formData(form).get("__cmtkn")).toBe("tok-list-1");
-    expect(formAction(form, URLS.product("mtg", 319744))).toBe("https://www.cardmarket.com/en/Magic/PostGetAction/Article_ListProduct");
+    expect(formAction(form, URLS.product(319744))).toBe("https://www.cardmarket.com/en/Magic/PostGetAction/Article_ListProduct");
   });
 });
 
@@ -172,7 +172,7 @@ describe("Cardmarket pages", () => {
     };
 
     it("URL of an order's transactions", () => {
-      expect(URLS.orderTransactions("mtg", "1")).toBe("https://www.cardmarket.com/en/Magic/Account/Transactions/Details?referenceId=1");
+      expect(URLS.orderTransactions("1")).toBe("https://www.cardmarket.com/en/Magic/Account/Transactions/Details?referenceId=1");
     });
 
     it("reads the commission of the order, not the sale nor another order's", () => {
@@ -215,8 +215,8 @@ describe("Cardmarket product search (real pages)", () => {
   const rows = (name: string) => parseSearchPage(html(fixture(`cardmarket/${name}`)));
 
   it("search URL as Cardmarket's pager writes it", () => {
-    expect(URLS.search("mtg", "Lightning Bolt", 2)).toBe("https://www.cardmarket.com/en/Magic/Products/Search?searchString=Lightning+Bolt&mode=list&site=2");
-    expect(URLS.search("yugioh", "Dark Magician")).toBe("https://www.cardmarket.com/en/YuGiOh/Products/Search?searchString=Dark+Magician&mode=list");
+    expect(URLS.search("Lightning Bolt", 2)).toBe("https://www.cardmarket.com/en/Magic/Products/Search?searchString=Lightning+Bolt&mode=list&site=2");
+    expect(URLS.search("Dark Ritual")).toBe("https://www.cardmarket.com/en/Magic/Products/Search?searchString=Dark+Ritual&mode=list");
   });
 
   it("reads hits and the 30 rows of a list-mode search", () => {
@@ -261,7 +261,7 @@ describe("Cardmarket bulk listing (real pages and answers)", () => {
     expect(parseCmToken(bulkPage())).toBe("REDACTED");
   });
 
-  it("reads the expansions of the game, and has no token without an expansion", () => {
+  it("reads the expansions, and has no token without an expansion", () => {
     const options = parseBulkExpansions(bulkIndex());
     expect(options).toContainEqual({ id: 5658, name: "Bloomburrow" });
     expect(new Set(options.map((o) => o.id)).size).toBe(options.length);
@@ -314,24 +314,24 @@ describe("Cardmarket bulk listing (real pages and answers)", () => {
   });
 
   it("builds the bulk listing URLs", () => {
-    expect(URLS.bulkListing("mtg")).toBe("https://www.cardmarket.com/en/Magic/Stock/ListingMethods/BulkListing");
-    expect(URLS.bulkListing("mtg", 5658)).toBe("https://www.cardmarket.com/en/Magic/Stock/ListingMethods/BulkListing?idExpansion=5658&idRarity=&sortBy=number");
-    expect(URLS.bulkListing("mtg", 5658, 2)).toBe("https://www.cardmarket.com/en/Magic/Stock/ListingMethods/BulkListing?idExpansion=5658&idRarity=&sortBy=number&site=2");
+    expect(URLS.bulkListing()).toBe("https://www.cardmarket.com/en/Magic/Stock/ListingMethods/BulkListing");
+    expect(URLS.bulkListing(5658)).toBe("https://www.cardmarket.com/en/Magic/Stock/ListingMethods/BulkListing?idExpansion=5658&idRarity=&sortBy=number");
+    expect(URLS.bulkListing(5658, 2)).toBe("https://www.cardmarket.com/en/Magic/Stock/ListingMethods/BulkListing?idExpansion=5658&idRarity=&sortBy=number&site=2");
   });
 });
 
 describe("Cardmarket product offers (real pages, logged out)", () => {
   it("builds the filtered product URL: language, minimum condition, foil or not, never signed nor altered", () => {
-    expect(URLS.productOffers("mtg", 12345, { language: "EN", condition: "NM", foil: false })).toBe(
+    expect(URLS.productOffers(12345, { language: "EN", condition: "NM", foil: false })).toBe(
       "https://www.cardmarket.com/en/Magic/Products?idProduct=12345&language=1&minCondition=2&isFoil=N&isSigned=N&isAltered=N",
     );
-    expect(URLS.productOffers("mtg", 12345, { language: "FR", condition: "LP", foil: true })).toBe(
+    expect(URLS.productOffers(12345, { language: "FR", condition: "LP", foil: true })).toBe(
       "https://www.cardmarket.com/en/Magic/Products?idProduct=12345&language=2&minCondition=5&isFoil=Y&isSigned=N&isAltered=N",
     );
-    expect(URLS.productOffers("pokemon", 7, { language: "IT", condition: "NM", foil: false, sealed: true })).toBe(
-      "https://www.cardmarket.com/en/Pokemon/Products?idProduct=7&language=5",
+    expect(URLS.productOffers(7, { language: "IT", condition: "NM", foil: false, sealed: true })).toBe(
+      "https://www.cardmarket.com/en/Magic/Products?idProduct=7&language=5",
     );
-    expect(() => URLS.productOffers("mtg", 1, { language: "XX", condition: "NM", foil: false })).toThrow(/language/);
+    expect(() => URLS.productOffers(1, { language: "XX", condition: "NM", foil: false })).toThrow(/language/);
   });
 
   it("reads the offers of a product page (4ED Lightning Bolt, English, NM or better)", () => {

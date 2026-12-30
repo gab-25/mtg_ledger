@@ -15,7 +15,6 @@ import { Input } from "@/components/ui/input";
 import { BUTTON_GROUP, EMPTY, FORM_GRID } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import { categoryLabel } from "../format";
-import { useMoveToGame } from "../game";
 import { DIALOG_STATE, useDialogParam } from "../hooks/useDialogParam";
 import { failureOf, LoadError } from "./ListingDialog";
 
@@ -64,7 +63,6 @@ type ContentProps = { pk: number; close: () => void };
 function ItemContent({ pk, close }: ContentProps) {
   const item = useQuery({ queryKey: ["item", pk], queryFn: () => getItem(pk) });
   const choices = useQuery({ queryKey: ["choices"], queryFn: getChoices });
-  useMoveToGame(item.data?.game);
   const error = item.error ?? choices.error;
   return (
     <DialogContent title={item.data?.name ?? "Card"} description={item.data && itemContext(item.data)}>
@@ -157,7 +155,7 @@ function ItemForm({ item, choices, close }: FormProps) {
           <Button type="submit" variant="primary" disabled={save.isPending}>Save</Button>
           <Button type="button" variant="ghost" onClick={close}>Cancel</Button>
           <Button asChild>
-            <PlainLink from="/$game/inventory" to="." search={(prev) => ({ ...prev, edit: undefined, sell: item.id })} replace
+            <PlainLink from="/inventory" to="." search={(prev) => ({ ...prev, edit: undefined, sell: item.id })} replace
               state={opened ? DIALOG_STATE : undefined} resetScroll={false}>
               {item.has_listing ? "Edit listing" : "Sell"}
             </PlainLink>

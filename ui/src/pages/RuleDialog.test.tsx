@@ -48,14 +48,14 @@ describe("RuleDialog", () => {
   });
 
   it("+ New rule opens the dialog; the builder's conditions, the price and the position are sent on Save and turn on", async () => {
-    renderPage("/mtg/repricing");
+    renderPage("/repricing");
     await userEvent.click(await screen.findByRole("link", { name: "+ New rule" }));
     const dlg = await dialog();
     expect(within(dlg).getByRole("heading", { name: "New repricing rule" })).toBeInTheDocument();
     expect(within(dlg).getByText("Any listing (no conditions).")).toBeInTheDocument();
     expect(within(dlg).getByLabelText("Position in the list")).toHaveTextContent("4 · after Stale stock discount");
 
-    await userEvent.type(within(dlg).getByLabelText("Rule name"), "Pokémon chase cards");
+    await userEvent.type(within(dlg).getByLabelText("Rule name"), "Chase cards");
     // 1: condition NM or EX (the default field).
     await userEvent.click(within(dlg).getByRole("button", { name: "+ Add condition" }));
     const c1 = within(dlg).getByRole("group", { name: "Condition 1" });
@@ -63,11 +63,10 @@ describe("RuleDialog", () => {
     await userEvent.click(await within(c1).findByRole("button", { name: "NM" }));
     await userEvent.click(within(c1).getByRole("button", { name: "EX" }));
     expect(within(c1).getByRole("button", { name: "NM" })).toHaveAttribute("aria-pressed", "true");
-    // 2: game Pokémon.
+    // 2: sealed.
     await userEvent.click(within(dlg).getByRole("button", { name: "+ Add condition" }));
     const c2 = within(dlg).getByRole("group", { name: "Condition 2" });
-    await chooseOption(within(c2).getByLabelText("Condition 2 field"), "Game");
-    await userEvent.click(within(c2).getByRole("button", { name: "Pokémon" }));
+    await chooseOption(within(c2).getByLabelText("Condition 2 field"), "Sealed");
     // 3: market price between €15 and €100.
     await userEvent.click(within(dlg).getByRole("button", { name: "+ Add condition" }));
     const c3 = within(dlg).getByRole("group", { name: "Condition 3" });
@@ -96,10 +95,10 @@ describe("RuleDialog", () => {
     await userEvent.click(within(dlg).getByRole("button", { name: "Save and turn on" }));
 
     await waitFor(() => expect(api.createRule).toHaveBeenCalledWith({
-      name: "Pokémon chase cards", kind: "price", markets: "ct",
+      name: "Chase cards", kind: "price", markets: "ct",
       conditions: [
         { field: "condition", op: "in", value: ["NM", "EX"] },
-        { field: "game", op: "in", value: ["pokemon"] },
+        { field: "is_product", op: "eq", value: true },
         { field: "market", op: "between", value: ["15", "100"] },
         { field: "foil", op: "eq", value: false },
       ],
@@ -111,7 +110,7 @@ describe("RuleDialog", () => {
    }, 30_000);
 
   it("Save as draft keeps the rule off; a floor has no interval", async () => {
-    renderPage("/mtg/repricing?rule=new");
+    renderPage("/repricing?rule=new");
     const dlg = await dialog();
     await userEvent.type(within(dlg).getByLabelText("Rule name"), "Never below cost");
     await userEvent.click(within(dlg).getByRole("radio", { name: /Floor/ }));
@@ -127,7 +126,7 @@ describe("RuleDialog", () => {
   });
 
   it("edits a rule: its fields are filled in and sent to the rule", async () => {
-    renderPage("/mtg/repricing?rule=3");
+    renderPage("/repricing?rule=3");
     const dlg = await dialog();
     expect(within(dlg).getByRole("heading", { name: "Edit repricing rule" })).toBeInTheDocument();
     expect(within(dlg).getByLabelText("Rule name")).toHaveValue("Stale stock discount");
@@ -157,7 +156,7 @@ describe("RuleDialog", () => {
   });
 
   it("the impact line asks the server once the form stops changing", async () => {
-    renderPage("/mtg/repricing?rule=1");
+    renderPage("/repricing?rule=1");
     const dlg = await dialog();
     const impact = within(dlg).getByRole("status", { name: "Impact" });
     await waitFor(() => expect(impact).toHaveTextContent(
@@ -178,7 +177,7 @@ describe("RuleDialog", () => {
     vi.mocked(api.createRule).mockRejectedValue(new ApiError("x", 400, "invalid", undefined, {
       name: ["This field may not be blank."], conditions: ["Enter a value for every condition."],
     }));
-    renderPage("/mtg/repricing?rule=new");
+    renderPage("/repricing?rule=new");
     const dlg = await dialog();
     await userEvent.type(within(dlg).getByLabelText("Rule name"), " x");
     await userEvent.click(within(dlg).getByRole("button", { name: "Save and turn on" }));
@@ -188,7 +187,7 @@ describe("RuleDialog", () => {
   });
 
   it("an unknown rule says it no longer exists", async () => {
-    renderPage("/mtg/repricing?rule=99");
+    renderPage("/repricing?rule=99");
     const dlg = await dialog();
     expect(await within(dlg).findByText("This rule no longer exists.")).toBeInTheDocument();
   });

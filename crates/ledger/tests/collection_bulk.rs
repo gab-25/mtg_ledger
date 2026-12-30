@@ -237,16 +237,6 @@ async fn validation() {
         json!({"location": ["Ensure this value has at most 40 characters (it has 41)."]})
     );
     assert_eq!(location(&h, a).as_deref(), Some(""));
-    // another game is no collection of Magic
-    let (status, _) = h
-        .send(
-            "POST",
-            "/api/collection/bulk/?game=chess",
-            Some(json!({"ids": [a], "action": "delete"})),
-        )
-        .await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-    assert!(exists(&h, a));
 }
 
 fn add_listing(

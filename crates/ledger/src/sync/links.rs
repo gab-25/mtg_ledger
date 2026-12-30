@@ -55,7 +55,6 @@ pub fn plan_item(conn: &Connection, item_id: i64) -> Result<Option<PlanItem>> {
                     variant: r.get(7)?,
                     rarity: r.get(8)?,
                     kind: r.get(9)?,
-                    game: "mtg".into(),
                     cm_product_id: resolve(r.get(10)?, r.get(12)?).map(|x| x.0),
                     ct_blueprint_id: resolve(r.get(11)?, r.get(13)?).map(|x| x.0),
                     condition: r.get(14)?,

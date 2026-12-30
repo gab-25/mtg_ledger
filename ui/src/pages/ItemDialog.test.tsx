@@ -51,7 +51,7 @@ describe("ItemDialog", () => {
       has_listing: true, market_price: "10.00",
       market: [{ market: "cm", price: "10.00", offers: 14, at: read }, { market: "ct", price: null, offers: 0, at: read }],
     }));
-    const dialog = await dialogAt("/mtg/inventory?edit=7");
+    const dialog = await dialogAt("/inventory?edit=7");
     const market = within(dialog).getByRole("group", { name: "Market price" });
     expect(within(market).getByLabelText("Cardmarket").closest("div")).toHaveTextContent("€10.00· 14 offers· 3 hours ago");
     expect(within(market).getByLabelText("CardTrader").closest("div")).toHaveTextContent("no offer");
@@ -59,42 +59,34 @@ describe("ItemDialog", () => {
 
   it("a listing never read shows a dash", async () => {
     vi.mocked(api.getItem).mockResolvedValue(collectionItem({ has_listing: true }));
-    const dialog = await dialogAt("/mtg/inventory?edit=7");
+    const dialog = await dialogAt("/inventory?edit=7");
     expect(within(dialog).getByRole("group", { name: "Market price" })).toHaveTextContent(/^Market price—$/);
   });
 
   it("copies not on sale have no market price", async () => {
     vi.mocked(api.getItem).mockResolvedValue(collectionItem());
-    const dialog = await dialogAt("/mtg/inventory?edit=7");
+    const dialog = await dialogAt("/inventory?edit=7");
     expect(within(dialog).queryByRole("group", { name: "Market price" })).toBeNull();
-  });
-
-  it("moves to the game of the card when opened under another game", async () => {
-    vi.mocked(api.getItem).mockResolvedValue({ ...ITEM, game: "pokemon" });
-    renderPage("/mtg/inventory?edit=7", <Probe />);
-    await screen.findByRole("dialog", { name: "Thoughtseize" });
-    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/pokemon/inventory?edit=7"));
-    expect(await screen.findByRole("dialog", { name: "Thoughtseize" })).toBeInTheDocument();
   });
 
   it("marks a retired printing and humanizes a sealed category", async () => {
     vi.mocked(api.getItem).mockResolvedValue(
       collectionItem({ in_catalog: false, kind: "sealed", category: "booster_box", number: "", set_code: "BLB" }));
-    const dialog = await dialogAt("/mtg/inventory?edit=7");
+    const dialog = await dialogAt("/inventory?edit=7");
     expect(within(dialog).getByText("Out of catalog")).toBeInTheDocument();
     expect(within(dialog).getByText("BLB · Booster box")).toBeInTheDocument();
   });
 
   it("shows no retired badge for a printing in the catalog", async () => {
     vi.mocked(api.getItem).mockResolvedValue(ITEM);
-    const dialog = await dialogAt("/mtg/inventory?edit=7");
+    const dialog = await dialogAt("/inventory?edit=7");
     expect(within(dialog).queryByText("Out of catalog")).toBeNull();
   });
 
   it("edits only the copies of a card", async () => {
     vi.mocked(api.getItem).mockResolvedValue(ITEM);
     vi.mocked(api.updateItem).mockResolvedValue({ messages: [{ level: "success", text: "Saved Thoughtseize." }] });
-    const dialog = await dialogAt("/mtg/inventory?edit=7");
+    const dialog = await dialogAt("/inventory?edit=7");
     expect(within(dialog).getByText("2XM #107")).toBeInTheDocument();
     for (const gone of ["Name", "Set", "Collector number", "Type", "Color"]) expect(within(dialog).queryByLabelText(gone)).toBeNull();
     expect(within(dialog).getByLabelText("Quantity")).toHaveValue(3);
@@ -112,7 +104,7 @@ describe("ItemDialog", () => {
   it("edits the cost per copy and the location, prefilled from the item", async () => {
     vi.mocked(api.getItem).mockResolvedValue({ ...ITEM, cost: "8.50", location: "A3·12" });
     vi.mocked(api.updateItem).mockResolvedValue({ messages: [] });
-    const dialog = await dialogAt("/mtg/inventory?edit=7");
+    const dialog = await dialogAt("/inventory?edit=7");
     expect(within(dialog).getByLabelText("Cost")).toHaveValue(8.5);
     expect(within(dialog).getByLabelText("Location")).toHaveValue("A3·12");
     expect(within(dialog).getByLabelText("Location")).toHaveAttribute("maxlength", "40");
@@ -132,7 +124,7 @@ describe("ItemDialog", () => {
     });
     vi.mocked(api.getItem).mockResolvedValue({ ...ITEM, lot: "PL-0412" });
     vi.mocked(api.updateItem).mockResolvedValue({ messages: [] });
-    const dialog = await dialogAt("/mtg/inventory?edit=7");
+    const dialog = await dialogAt("/inventory?edit=7");
     expect(within(dialog).getByLabelText("Purchase lot")).toHaveValue("PL-0412");
     const input = within(dialog).getByLabelText("Location");
     await userEvent.type(input, "A2·19");
@@ -150,7 +142,7 @@ describe("ItemDialog", () => {
   it("a new cost is sent as typed", async () => {
     vi.mocked(api.getItem).mockResolvedValue(ITEM);
     vi.mocked(api.updateItem).mockResolvedValue({ messages: [] });
-    const dialog = await dialogAt("/mtg/inventory?edit=7");
+    const dialog = await dialogAt("/inventory?edit=7");
     expect(within(dialog).getByLabelText("Cost")).toHaveValue(null);
     await userEvent.type(within(dialog).getByLabelText("Cost"), "4.5");
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
@@ -162,7 +154,7 @@ describe("ItemDialog", () => {
       ...ITEM, name: "Play Booster", set_code: "BLB", kind: "sealed", number: "", category: "booster_box",
     });
     vi.mocked(api.updateItem).mockResolvedValue({ messages: [] });
-    const dialog = await dialogAt("/mtg/inventory?edit=7", "Play Booster");
+    const dialog = await dialogAt("/inventory?edit=7", "Play Booster");
     expect(within(dialog).getByText("BLB · Booster box")).toBeInTheDocument();
     expect(within(dialog).queryByText(/#/)).toBeNull();
     expect(within(dialog).queryByLabelText("Condition")).toBeNull();
@@ -174,12 +166,12 @@ describe("ItemDialog", () => {
 
   it("shows the number and variant", async () => {
     vi.mocked(api.getItem).mockResolvedValue(collectionItem({ variant: "borderless" }));
-    const dialog = await dialogAt("/mtg/inventory?edit=7");
+    const dialog = await dialogAt("/inventory?edit=7");
     expect(within(dialog).getByText("2XM #107 · borderless")).toBeInTheDocument();
   });
 
   it("has no add page", async () => {
-    renderPage("/mtg/cards/add/");
+    renderPage("/cards/add/");
     expect(await screen.findByRole("heading", { name: "Not found" })).toBeInTheDocument();
   });
 
@@ -188,7 +180,7 @@ describe("ItemDialog", () => {
     vi.mocked(api.updateItem)
       .mockRejectedValueOnce(new ApiError("x", 400, "invalid", undefined, { quantity: ["Ensure this value is greater than or equal to 0."] }))
       .mockRejectedValueOnce(new ApiError("Server error.", 500, "error"));
-    const dialog = await dialogAt("/mtg/inventory?edit=7");
+    const dialog = await dialogAt("/inventory?edit=7");
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     const error = await within(dialog).findByText("Ensure this value is greater than or equal to 0.");
     expect(error.closest('[data-slot="field"]')).toContainElement(within(dialog).getByLabelText("Quantity"));
@@ -201,7 +193,7 @@ describe("ItemDialog", () => {
     vi.mocked(api.deleteItem).mockResolvedValue({ messages: [{ level: "success", text: "Removed Thoughtseize from the collection." }] });
     const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
     vi.stubGlobal("confirm", confirm);
-    const dialog = await dialogAt("/mtg/inventory?edit=7");
+    const dialog = await dialogAt("/inventory?edit=7");
     await userEvent.click(within(dialog).getByRole("button", { name: "Remove from collection" }));
     expect(confirm).toHaveBeenCalledWith("Remove Thoughtseize from the collection?");
     expect(api.deleteItem).not.toHaveBeenCalled();
@@ -213,7 +205,7 @@ describe("ItemDialog", () => {
 
   it("another user's card says not found inside the dialog", async () => {
     vi.mocked(api.getItem).mockRejectedValue(new ApiError("Not found.", 404, "not_found"));
-    renderPage("/mtg/inventory?edit=99");
+    renderPage("/inventory?edit=99");
     const dialog = await screen.findByRole("dialog");
     expect(await within(dialog).findByText("Not found.")).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
@@ -222,15 +214,15 @@ describe("ItemDialog", () => {
 
   it("leads to the listing: Edit listing with one, Sell without, keeping the list's query", async () => {
     vi.mocked(api.getItem).mockResolvedValue({ ...ITEM, has_listing: true });
-    const dialog = await dialogAt("/mtg/inventory?q=thought&edit=7");
-    expect(within(dialog).getByRole("link", { name: "Edit listing" })).toHaveAttribute("href", "/mtg/inventory?q=thought&sell=7");
+    const dialog = await dialogAt("/inventory?q=thought&edit=7");
+    expect(within(dialog).getByRole("link", { name: "Edit listing" })).toHaveAttribute("href", "/inventory?q=thought&sell=7");
   });
 
   it("Sell replaces the dialog with the listing one", async () => {
     vi.mocked(api.getItem).mockResolvedValue(ITEM);
-    renderPage("/mtg/inventory?edit=7", <Probe />);
+    renderPage("/inventory?edit=7", <Probe />);
     const dialog = await screen.findByRole("dialog", { name: "Thoughtseize" });
     await userEvent.click(await within(dialog).findByRole("link", { name: "Sell" }));
-    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/mtg/inventory?sell=7"));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/inventory?sell=7"));
   });
 });

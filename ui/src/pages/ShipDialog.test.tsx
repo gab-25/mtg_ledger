@@ -41,7 +41,7 @@ function renderDialog(onShipped?: () => void) {
   return screen.getByRole("dialog", { name: "Mark 2 orders as shipped" });
 }
 function render(onShipped?: () => void) {
-  return rtl(<Providers path="/mtg/orders"><Harness onShipped={onShipped} /></Providers>);
+  return rtl(<Providers path="/orders"><Harness onShipped={onShipped} /></Providers>);
 }
 
 describe("ShipDialog", () => {

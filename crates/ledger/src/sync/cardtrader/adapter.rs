@@ -1,5 +1,5 @@
 //! CardTrader adapter: drives the agent running in a CardTrader window. One sync: read the inventory, import the
-//! creates (one "Sell via spreadsheet" import per game), edit and delete products one by one (a create without a
+//! creates (one "Sell via spreadsheet" import), edit and delete products one by one (a create without a
 //! blueprint finds it first, `lookup`), read the inventory again (until the imported products show up; one by one only
 //! the touched products and the new ones it cannot tell apart) and verify every change against it (`plan`), then read
 //! the paid and sent orders and each order page. All requests are sequential; the agent paces them.
@@ -10,8 +10,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
 use super::format::{
-    build_import_csv, ct_game, to_stock_row, CtBlueprints, CtStockRow, IMPORT_COLUMNS,
-    INVENTORY_REREADS,
+    build_import_csv, to_stock_row, CtBlueprints, CtStockRow, IMPORT_COLUMNS, INVENTORY_REREADS,
 };
 use super::lookup::pick_ct_blueprint;
 use super::plan::{no_certain_ct, products_to_read, reconcile, split_plan};
@@ -53,28 +52,26 @@ pub enum CtBlueprintLookup {
     },
 }
 
-/// The CardTrader blueprint of each item of one game, keyed by `PlanItem.id`, shared by the creates and the prices
-/// phase. An item carrying one keeps it (not learned); the others take the one CardTrader lists for their printing (one
-/// download of the game's blueprints, only when some item needs it), only on a certain match; else an error.
+/// The CardTrader blueprint of each item, keyed by `PlanItem.id`, shared by the creates and the prices phase. An item
+/// carrying one keeps it (not learned); the others take the one CardTrader lists for their printing (one download of
+/// Magic's blueprints, only when some item needs it), only on a certain match; else an error.
 /// Cloudflare's check is returned as an error (it stops the run).
 pub async fn resolve_blueprints(
     agent: &mut dyn AgentCall,
-    game_id: i64,
     items: &[PlanItem],
 ) -> Result<HashMap<i64, CtBlueprintLookup>> {
     let has_blueprint = |i: &PlanItem| i.ct_blueprint_id.is_some_and(|b| b != 0);
     let needing: Vec<&PlanItem> = items.iter().filter(|i| !has_blueprint(i)).collect();
     let mut found: Option<CtBlueprints> = None;
     let mut error = String::new();
-    if let Some(first) = needing.first() {
+    if !needing.is_empty() {
         let mut names: Vec<String> = Vec::new();
         for n in needing.iter().map(|i| norm_name(&i.name)) {
             if !names.contains(&n) {
                 names.push(n);
             }
         }
-        let req =
-            json!({"cmd": "findBlueprints", "gameId": game_id, "game": first.game, "names": names});
+        let req = json!({"cmd": "findBlueprints", "names": names});
         match ask::<CtBlueprints>(agent, req).await {
             Ok(f) => found = Some(f),
             Err(e) if is_challenged_error(&e) => return Err(e),
@@ -121,83 +118,65 @@ pub async fn resolve_blueprints(
 }
 
 struct Resolved {
-    creates: Vec<(i64, Vec<PlanChange>)>,
+    creates: Vec<PlanChange>,
     failed: Vec<ChangeResult>,
     learned: HashMap<i64, Learned>,
 }
 
-/// Gives every create without a blueprint the one `resolve_blueprints` finds (per game), only on a certain match; the
+/// Gives every create without a blueprint the one `resolve_blueprints` finds, only on a certain match; the
 /// others fail, not imported. The blueprints found are reported.
-async fn resolve_creates(
-    agent: &mut dyn AgentCall,
-    creates: Vec<(i64, Vec<PlanChange>)>,
-) -> Result<Resolved> {
+async fn resolve_creates(agent: &mut dyn AgentCall, creates: Vec<PlanChange>) -> Result<Resolved> {
     let mut out = Resolved {
         creates: Vec::new(),
         failed: Vec::new(),
         learned: HashMap::new(),
     };
-    for (game_id, changes) in creates {
-        let items: Vec<PlanItem> = changes.iter().map(|c| c.item.clone()).collect();
-        let found = resolve_blueprints(agent, game_id, &items).await?;
-        let mut kept = Vec::new();
-        for mut change in changes {
-            match &found[&change.item.id] {
-                CtBlueprintLookup::Failed { error, candidates } => {
-                    out.failed.push(ChangeResult {
-                        listing_id: change.listing_id,
-                        ok: false,
-                        error: Some(error.clone()),
-                        candidates: with_candidates(candidates),
-                        ..Default::default()
-                    });
-                }
-                CtBlueprintLookup::Found { learned: false, .. } => kept.push(change),
-                CtBlueprintLookup::Found {
-                    blueprint_id,
-                    learned: true,
-                } => {
-                    change.item.ct_blueprint_id = Some(*blueprint_id);
-                    out.learned.insert(
-                        change.listing_id,
-                        Learned {
-                            ct_blueprint_id: Some(*blueprint_id),
-                            ..Default::default()
-                        },
-                    );
-                    kept.push(change);
-                }
+    if creates.is_empty() {
+        return Ok(out);
+    }
+    let items: Vec<PlanItem> = creates.iter().map(|c| c.item.clone()).collect();
+    let found = resolve_blueprints(agent, &items).await?;
+    for mut change in creates {
+        match &found[&change.item.id] {
+            CtBlueprintLookup::Failed { error, candidates } => {
+                out.failed.push(ChangeResult {
+                    listing_id: change.listing_id,
+                    ok: false,
+                    error: Some(error.clone()),
+                    candidates: with_candidates(candidates),
+                    ..Default::default()
+                });
             }
-        }
-        if !kept.is_empty() {
-            out.creates.push((game_id, kept));
+            CtBlueprintLookup::Found { learned: false, .. } => out.creates.push(change),
+            CtBlueprintLookup::Found {
+                blueprint_id,
+                learned: true,
+            } => {
+                change.item.ct_blueprint_id = Some(*blueprint_id);
+                out.learned.insert(
+                    change.listing_id,
+                    Learned {
+                        ct_blueprint_id: Some(*blueprint_id),
+                        ..Default::default()
+                    },
+                );
+                out.creates.push(change);
+            }
         }
     }
     Ok(out)
 }
 
-/// The CardTrader game ids whose inventory a run reads: the plan's games (those the user has listings of there) and
-/// those of its changes. "My items" answers one game per request, so a game left out would look emptied.
-pub fn inventory_games(plan: &Plan) -> Vec<i64> {
-    let mut ids: Vec<i64> = plan
-        .games
-        .iter()
-        .flatten()
-        .map(String::as_str)
-        .chain(plan.changes.iter().map(|c| c.item.game.as_str()))
-        .filter_map(ct_game)
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect();
-    ids.sort_unstable();
-    ids
+/// Whether a run reads the inventory ("My items"): when the user has listings on CardTrader or the plan has changes.
+pub fn reads_inventory(plan: &Plan) -> bool {
+    plan.has_listings || !plan.changes.is_empty()
 }
 
-fn read_inventory(game_ids: &[i64], settle: bool) -> Value {
+fn read_inventory(settle: bool) -> Value {
     if settle {
-        json!({"cmd": "readInventory", "gameIds": game_ids, "settle": true})
+        json!({"cmd": "readInventory", "settle": true})
     } else {
-        json!({"cmd": "readInventory", "gameIds": game_ids})
+        json!({"cmd": "readInventory"})
     }
 }
 
@@ -212,8 +191,11 @@ pub async fn run(
     let (updates, deletes) = (split.updates, split.deletes);
     partial.results = split.failed;
 
-    let game_ids = inventory_games(plan);
-    let before: Vec<CtStockRow> = ask(agent, read_inventory(&game_ids, false)).await?;
+    let before: Vec<CtStockRow> = if reads_inventory(plan) {
+        ask(agent, read_inventory(false)).await?
+    } else {
+        Vec::new()
+    };
     let mut inventory = before.clone();
     let resolved = resolve_creates(agent, split.creates).await?;
     let (creates, failed, learned) = (resolved.creates, resolved.failed, resolved.learned);
@@ -231,7 +213,7 @@ pub async fn run(
             .count() as i64,
         learned.len() as i64,
     ));
-    let created: Vec<PlanChange> = creates.iter().flat_map(|(_, c)| c.clone()).collect();
+    let created: Vec<PlanChange> = creates.clone();
     let work: Vec<PlanChange> = created
         .iter()
         .chain(&updates)
@@ -255,12 +237,12 @@ pub async fn run(
             }
         };
         let mut imported = 0usize;
-        for (game_id, changes) in &creates {
+        if !creates.is_empty() {
+            let changes = &creates;
             let sent = match build_import_csv(changes) {
                 Ok(csv) => {
                     let req = json!({
-                        "cmd": "importProducts", "gameId": game_id,
-                        "columns": IMPORT_COLUMNS, "csv": csv,
+                        "cmd": "importProducts", "columns": IMPORT_COLUMNS, "csv": csv,
                     });
                     ask::<Value>(agent, req).await
                 }
@@ -345,10 +327,10 @@ pub async fn run(
                 .filter(|r| !known.contains(r.market_listing_id.as_str()))
                 .count()
         };
-        inventory = ask(agent, read_inventory(&game_ids, true)).await?;
+        inventory = ask(agent, read_inventory(true)).await?;
         let mut reread = 0;
         while new_count(&inventory) < imported && reread < INVENTORY_REREADS {
-            inventory = ask(agent, read_inventory(&game_ids, true)).await?;
+            inventory = ask(agent, read_inventory(true)).await?;
             reread += 1;
         }
         let touched: Vec<String> = updates

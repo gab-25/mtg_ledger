@@ -59,11 +59,11 @@ describe("RepricingPage", () => {
   });
 
   it("shows the rules in order with their pills, conditions, action and stats", async () => {
-    renderPage("/mtg/repricing");
+    renderPage("/repricing");
     expect(await screen.findByRole("heading", { level: 1, name: "Repricing rules" })).toBeInTheDocument();
     expect(document.title).toBe("Repricing rules · MTG Ledger");
-    expect(screen.getByRole("link", { name: "History" })).toHaveAttribute("href", "/mtg/repricing/history");
-    expect(screen.getByRole("link", { name: "+ New rule" })).toHaveAttribute("href", "/mtg/repricing?rule=new");
+    expect(screen.getByRole("link", { name: "History" })).toHaveAttribute("href", "/repricing/history");
+    expect(screen.getByRole("link", { name: "+ New rule" })).toHaveAttribute("href", "/repricing?rule=new");
     expect(screen.getByText(/first rule that matches a listing sets its price/)).toBeInTheDocument();
 
     const cards = within(screen.getByRole("region", { name: "Rules" })).getAllByRole("listitem");
@@ -75,7 +75,7 @@ describe("RepricingPage", () => {
     expect(within(first).getByText("market −2%", { selector: "[data-slot=then]" })).toBeInTheDocument();
     expect(first).toHaveTextContent("2,140 listings · last run moved 61 prices");
     expect(within(first).getByRole("switch", { name: "Rule High value: match trend on" })).toHaveAttribute("aria-checked", "true");
-    expect(within(first).getByRole("link", { name: "Edit High value: match trend" })).toHaveAttribute("href", "/mtg/repricing?rule=1");
+    expect(within(first).getByRole("link", { name: "Edit High value: match trend" })).toHaveAttribute("href", "/repricing?rule=1");
     expect(within(first).getByRole("button", { name: /up/ })).toBeDisabled();
 
     expect(within(cards[1]).getByText("CardTrader")).toHaveAttribute("data-market", "ct");
@@ -94,11 +94,11 @@ describe("RepricingPage", () => {
     expect(cards[4]).toHaveAttribute("data-state", "draft");
     expect(cards[4]).toHaveTextContent("Draft");
     expect(within(cards[4]).getByRole("button", { name: /down/ })).toBeDisabled();
-    expect(screen.getByRole("link", { name: "+ Add rule" })).toHaveAttribute("href", "/mtg/repricing?rule=new");
+    expect(screen.getByRole("link", { name: "+ Add rule" })).toHaveAttribute("href", "/repricing?rule=new");
   });
 
   it("the switch turns a rule off, on, and a draft on", async () => {
-    renderPage("/mtg/repricing");
+    renderPage("/repricing");
     await userEvent.click(await screen.findByRole("switch", { name: "Rule High value: match trend on" }));
     await waitFor(() => expect(api.updateRule).toHaveBeenCalledWith(1, { enabled: false }));
     await userEvent.click(screen.getByRole("switch", { name: "Rule Stale stock discount on" }));
@@ -109,7 +109,7 @@ describe("RepricingPage", () => {
   });
 
   it("moves a rule up or down and deletes one after confirming", async () => {
-    renderPage("/mtg/repricing");
+    renderPage("/repricing");
     await userEvent.click(await screen.findByRole("button", { name: "Move Same net as Cardmarket up" }));
     await waitFor(() => expect(api.reorderRules).toHaveBeenCalledWith([2, 1, 3, 4, 5]));
     await userEvent.click(screen.getByRole("button", { name: "Move Same net as Cardmarket down" }));
@@ -125,7 +125,7 @@ describe("RepricingPage", () => {
   });
 
   it("the preview shows the totals and the biggest changes; Run now runs the rules and reloads", async () => {
-    renderPage("/mtg/repricing");
+    renderPage("/repricing");
     const aside = await screen.findByRole("complementary", { name: "Preview" });
     expect(aside).toHaveTextContent("Runs when you press Run now, and on each market at every sync, once its prices are read.");
     expect(within(aside).queryByRole("link", { name: "Account" })).toBeNull();
@@ -143,7 +143,7 @@ describe("RepricingPage", () => {
     expect(within(biggest[0]).getByText("€164.60")).toHaveAttribute("data-tone", "ok");
     expect(biggest[1]).toHaveTextContent("Sheoldred · DMU EX foil€61.00€57.00");
     expect(within(biggest[1]).getByText("€57.00")).toHaveAttribute("data-tone", "bad");
-    expect(within(aside).getByRole("link", { name: "Full preview" })).toHaveAttribute("href", "/mtg/repricing/preview");
+    expect(within(aside).getByRole("link", { name: "Full preview" })).toHaveAttribute("href", "/repricing/preview");
 
     expect(api.getRules).toHaveBeenCalledTimes(1);
     await userEvent.click(within(aside).getByRole("button", { name: "Run now" }));
@@ -156,7 +156,7 @@ describe("RepricingPage", () => {
   it("without rules or changes it says so", async () => {
     vi.mocked(api.getRules).mockResolvedValue({ results: [] });
     vi.mocked(api.getPreview).mockResolvedValue(preview({ biggest: [], totals: { changes: 0, raised: 0, lowered: 0, value_delta: "0.00", blocked: 0, by_market: { cm: 0, ct: 0 } } }));
-    renderPage("/mtg/repricing");
+    renderPage("/repricing");
     expect(await screen.findByText("No rules yet: prices change only when you edit them.")).toBeInTheDocument();
     expect(await screen.findByText("No price would change now.")).toBeInTheDocument();
     expect(screen.getByLabelText("Preview totals")).toHaveTextContent("Stock value€0.00");
@@ -170,7 +170,7 @@ describe("RepricingPage", () => {
         from: "0.40", to: "0.25", rule: null, floor_rule: "Bulk floor", blocked_by_floor: true }],
       page: 2,
     }));
-    renderPage("/mtg/repricing/preview?market=ct&page=2");
+    renderPage("/repricing/preview?market=ct&page=2");
     expect(await screen.findByRole("heading", { level: 1, name: "Full preview" })).toBeInTheDocument();
     expect(api.getPreview).toHaveBeenCalledWith(new URLSearchParams("market=ct&page=2"));
     expect(screen.getByText(/What Run now would change: 486 prices \(173 up, 313 down, stock value \+€1,212.40\)/)).toBeInTheDocument();
@@ -179,7 +179,7 @@ describe("RepricingPage", () => {
     expect(rows[2]).toHaveTextContent("Llanowar ElvesM19 · EX · ITfoilCT€0.40€0.25No price rule· floor: Bulk floorHeld by floor");
     expect(within(rows[2]).getByText("Held by floor")).toHaveAttribute("data-tone", "warn");
     expect(screen.getByText("Showing 2 of 486")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Next" })).toHaveAttribute("href", "/mtg/repricing/preview?market=ct&page=3");
+    expect(screen.getByRole("link", { name: "Next" })).toHaveAttribute("href", "/repricing/preview?market=ct&page=3");
   });
 
   it("the full preview sorts and filters from the headers (market, set, card search), back to the first page", async () => {
@@ -189,7 +189,7 @@ describe("RepricingPage", () => {
       page: 2,
     }));
     const user = userEvent.setup();
-    renderPage("/mtg/repricing/preview?page=2");
+    renderPage("/repricing/preview?page=2");
     await user.click(await screen.findByRole("button", { name: /^From, / }));
     await user.click(await screen.findByRole("button", { name: "Ascending" }));
     await waitFor(() => expect(api.getPreview).toHaveBeenLastCalledWith(new URLSearchParams("ordering=old")));
@@ -207,7 +207,7 @@ describe("RepricingPage", () => {
 
   it("no preview changes for a filter keep the headers and the chips", async () => {
     vi.mocked(api.getPreview).mockResolvedValue(preview({ results: [], count: 0, num_pages: 1 }));
-    renderPage("/mtg/repricing/preview?market=ct");
+    renderPage("/repricing/preview?market=ct");
     expect(await screen.findByText("No price changes match the filters.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Market, / })).toBeInTheDocument();
     expect(screen.getByText("Market: CardTrader")).toBeInTheDocument();
@@ -216,8 +216,6 @@ describe("RepricingPage", () => {
 
 describe("rule texts", () => {
   it("renders the conditions and the action as the cards say them", () => {
-    const games = [{ slug: "pokemon", name: "Pokémon" }, { slug: "mtg", name: "Magic" }];
-    expect(conditionText({ field: "game", op: "in", value: ["pokemon", "mtg"] }, games)).toBe("Pokémon or Magic");
     expect(conditionText({ field: "set", op: "in", value: ["MH2", "LTR"] })).toBe("set MH2 or LTR");
     expect(conditionText({ field: "foil", op: "eq", value: false })).toBe("Not foil");
     expect(conditionText({ field: "is_product", op: "eq", value: true })).toBe("Sealed");
@@ -239,15 +237,15 @@ describe("URL", () => {
 
   it("?rule=abc opens no dialog and is dropped, with the unknown params", async () => {
     mockMe();
-    renderPage("/mtg/repricing?rule=abc&zzz=1", <Probe />);
+    renderPage("/repricing?rule=abc&zzz=1", <Probe />);
     await screen.findByRole("heading", { level: 1, name: "Repricing rules" });
-    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/mtg\/repricing$/));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/repricing$/));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("?rule=new opens the new rule dialog", async () => {
     mockMe();
-    renderPage("/mtg/repricing?rule=new");
+    renderPage("/repricing?rule=new");
     expect(await screen.findByRole("heading", { name: "New repricing rule" })).toBeInTheDocument();
   });
 });

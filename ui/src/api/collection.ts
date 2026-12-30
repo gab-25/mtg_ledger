@@ -3,7 +3,7 @@ import type { MarketReading } from "../components/MarketPrices";
 import type { BadgeData } from "./types";
 import type { Done } from "./account";
 import type { PrintingFields } from "./catalog";
-import { gameQuery, request } from "./client";
+import { queryString, request } from "./client";
 import type { ListingStatus, Market } from "./sale";
 
 export type Choice = [string, string];
@@ -13,7 +13,7 @@ export type Page<T> = { results: T[]; count: number; page: number; num_pages: nu
 
 export type CollectionRow = PrintingFields & {
   id: number;
-  /** The id of the printing the copies are of (`<game>:<set>:<number>[:<variant>]`). */
+  /** The id of the printing the copies are of (`mtg:<set>:<number>[:<variant>]`). */
   printing: string;
   set_code: string;
   foil: boolean;
@@ -49,7 +49,7 @@ export type CollectionRow = PrintingFields & {
 export type InventoryView = "all" | "below_market" | "not_listed" | "stale" | "bulk";
 
 export type Collection = Page<CollectionRow> & {
-  /** Whole game, filters ignored. */
+  /** Whole collection, filters ignored. */
   stats: {
     total: number | null; unique: number; for_sale: number;
     cost_value: string | null; below_market: number; not_listed: number; stale: number;
@@ -104,13 +104,12 @@ export type Item = Omit<ItemFields, "quantity" | "cost" | "location" | "lot"> & 
   market_price: string | null;
   market: MarketReading[];
   has_listing: boolean;
-  game: string;
   cost: string | null;
   location: string;
   lot: string | null;
 };
 
-/** Bulk change of the user's items in a game; list puts them on sale at the price the repricing rules quote, or
+/** Bulk change of the user's items; list puts them on sale at the price the repricing rules quote, or
  * unpriced (priced at the next sync from the market). */
 export type BulkFields = {
   action: "set_location" | "delete" | "list"; ids: number[]; location?: string;
@@ -118,31 +117,31 @@ export type BulkFields = {
   markets?: Market[];
 };
 
-export const exportUrl = (game: string) => `/api/collection/export/${gameQuery(game)}`;
+export const exportUrl = () => "/api/collection/export/";
 
 export const getChoices = () => request<Choices>("GET", "choices/");
-export const getCollection = (game: string, params: URLSearchParams) =>
-  request<Collection>("GET", `collection/${gameQuery(game, params)}`);
+export const getCollection = (params: URLSearchParams) =>
+  request<Collection>("GET", `collection/${queryString(params)}`);
 export const getItem = (pk: number) => request<Item>("GET", `collection/${pk}/`);
 export const addToCollection = (data: CatalogItemFields) =>
   request<Done & { id: number }>("POST", "collection/", data);
 export const updateItem = (pk: number, data: ItemFields) => request<Done>("PUT", `collection/${pk}/`, data);
 export const deleteItem = (pk: number) => request<Done>("DELETE", `collection/${pk}/`);
-export const bulkUpdate = (game: string, data: BulkFields) =>
-  request<Done & { count: number }>("POST", `collection/bulk/${gameQuery(game)}`, data);
+export const bulkUpdate = (data: BulkFields) =>
+  request<Done & { count: number }>("POST", "collection/bulk/", data);
 export const getImportColumns = () => request<{ columns: string[] }>("GET", "collection/import/");
-export function importCsv(game: string, file: File | null) {
+export function importCsv(file: File | null) {
   const form = new FormData();
   if (file) form.append("file", file);
-  return request<Done>("POST", `collection/import/${gameQuery(game)}`, form);
+  return request<Done>("POST", "collection/import/", form);
 }
 
 /** A view of the inventory saved by the user: a name for a query string (filters, view, search; never the page). */
 export type SavedView = { id: number; name: string; query: string; position: number };
 
-export const getViews = (game: string) => request<{ results: SavedView[] }>("GET", `collection/views/${gameQuery(game)}`);
-export const createView = (game: string, data: { name: string; query: string }) =>
-  request<SavedView>("POST", `collection/views/${gameQuery(game)}`, data);
+export const getViews = () => request<{ results: SavedView[] }>("GET", "collection/views/");
+export const createView = (data: { name: string; query: string }) =>
+  request<SavedView>("POST", "collection/views/", data);
 export const updateView = (pk: number, data: Partial<Pick<SavedView, "name" | "query" | "position">>) =>
   request<SavedView>("PATCH", `collection/views/${pk}/`, data);
 export const deleteView = (pk: number) => request<Done>("DELETE", `collection/views/${pk}/`);

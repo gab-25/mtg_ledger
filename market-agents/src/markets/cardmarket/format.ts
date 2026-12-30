@@ -28,59 +28,42 @@ export const MAX_OFFER_PAGES = 50;
 /** At most this many pages of each sales list are read per run. */
 export const MAX_ORDER_PAGES = 5;
 
-// ASSUMPTION: each game has its own section of the site, named like this in the URL (/en/Magic/...).
-// VERIFY: the game switcher links on cardmarket.com. CardLedger slugs not listed here are not synced on Cardmarket.
-export const CM_GAMES: Record<string, string> = {
-  mtg: "Magic",
-  pokemon: "Pokemon",
-  yugioh: "YuGiOh",
-  onepiece: "OnePiece",
-  lorcana: "Lorcana",
-  riftbound: "Riftbound",
-  fab: "FleshAndBlood",
-  swu: "StarWarsUnlimited",
-  dbs: "DragonBallSuper",
-  digimon: "Digimon",
-};
-
-export function gamePath(slug: string): string {
-  const path = CM_GAMES[slug];
-  if (!path) throw new Error(`Game "${slug}" is not known on Cardmarket (see CM_GAMES in cardmarket/format.ts).`);
-  return path;
-}
+/** VERIFIED: the site's section of Magic, in every URL (/en/Magic/...). */
+export const SECTION = "Magic";
+const BASE = `${ORIGIN}/${SITE_LANGUAGE}/${SECTION}`;
 
 // VERIFIED (2026-11-26): stock, product and sales URLs. ASSUMPTION: the order page URL (no order yet to check).
 export const URLS = {
-  home: () => `${ORIGIN}/${SITE_LANGUAGE}/Magic`,
+  home: () => BASE,
   /** "My Offers": one box per category with offers (Singles, ...), linking to offersCategory. */
-  offers: (game: string) => `${ORIGIN}/${SITE_LANGUAGE}/${gamePath(game)}/Stock/Offers`,
+  offers: () => `${BASE}/Stock/Offers`,
   /** One category of the seller's offers ("Singles"), paginated with ?site=N (1-based). */
-  offersCategory: (game: string, category: string, page = 1) =>
-    `${ORIGIN}/${SITE_LANGUAGE}/${gamePath(game)}/Stock/Offers/${encodeURIComponent(category)}${page > 1 ? `?site=${page}` : ""}`,
+  offersCategory: (category: string, page = 1) =>
+    `${BASE}/Stock/Offers/${encodeURIComponent(category)}${page > 1 ? `?site=${page}` : ""}`,
   /** Redirects to the product page (which has the sell form). */
-  product: (game: string, productId: number) => `${ORIGIN}/${SITE_LANGUAGE}/${gamePath(game)}/Products?idProduct=${productId}`,
+  product: (productId: number) => `${BASE}/Products?idProduct=${productId}`,
   /** The product page's offers filtered (see "product offers" below): `product` plus offersQuery(filter). */
-  productOffers: (game: string, productId: number, filter: OffersFilter) =>
-    `${URLS.product(game, productId)}&${offersQuery(filter)}`,
+  productOffers: (productId: number, filter: OffersFilter) =>
+    `${URLS.product(productId)}&${offersQuery(filter)}`,
   /** AJAX actions: a form's data-ajax-action is posted to /AjaxAction/<action>; the +/- buttons post `args` to /AjaxAction. */
-  ajax: (game: string, action?: string) => `${ORIGIN}/${SITE_LANGUAGE}/${gamePath(game)}/AjaxAction${action ? `/${action}` : ""}`,
+  ajax: (action?: string) => `${BASE}/AjaxAction${action ? `/${action}` : ""}`,
   /** Sales by state, paginated with ?site=N (1-based). */
-  sales: (game: string, state: "Paid" | "Sent", page = 1) =>
-    `${ORIGIN}/${SITE_LANGUAGE}/${gamePath(game)}/Orders/Sales/${state}${page > 1 ? `?site=${page}` : ""}`,
-  order: (game: string, orderId: string) => `${ORIGIN}/${SITE_LANGUAGE}/${gamePath(game)}/Orders/${orderId}`,
-  /** VERIFIED (2026-12-11): the account's movements of one order (sale, commission, refunds); account-wide, any game. */
-  orderTransactions: (game: string, orderId: string) =>
-    `${ORIGIN}/${SITE_LANGUAGE}/${gamePath(game)}/Account/Transactions/Details?referenceId=${encodeURIComponent(orderId)}`,
+  sales: (state: "Paid" | "Sent", page = 1) =>
+    `${BASE}/Orders/Sales/${state}${page > 1 ? `?site=${page}` : ""}`,
+  order: (orderId: string) => `${BASE}/Orders/${orderId}`,
+  /** VERIFIED (2026-12-11): the account's movements of one order (sale, commission, refunds); account-wide. */
+  orderTransactions: (orderId: string) =>
+    `${BASE}/Account/Transactions/Details?referenceId=${encodeURIComponent(orderId)}`,
   /**
    * "List bulk cards" (see "bulk listing" below): without an expansion, only the expansion select; with one, its
    * products 100 per page (&site=N, 1-based).
    */
-  bulkListing: (game: string, idExpansion?: number, page = 1) =>
-    `${ORIGIN}/${SITE_LANGUAGE}/${gamePath(game)}/Stock/ListingMethods/BulkListing` +
+  bulkListing: (idExpansion?: number, page = 1) =>
+    `${BASE}/Stock/ListingMethods/BulkListing` +
     (idExpansion === undefined ? "" : `?idExpansion=${idExpansion}&idRarity=&sortBy=number${page > 1 ? `&site=${page}` : ""}`),
   /** The product search in list mode (see "product search" below), paginated with &site=N (1-based). */
-  search: (game: string, name: string, page = 1) =>
-    `${ORIGIN}/${SITE_LANGUAGE}/${gamePath(game)}/Products/Search?` +
+  search: (name: string, page = 1) =>
+    `${BASE}/Products/Search?` +
     new URLSearchParams({ searchString: name, mode: "list", ...(page > 1 ? { site: String(page) } : {}) }).toString(),
 };
 
@@ -107,7 +90,7 @@ export const SEL = {
     /** One row per article; its id is "stockRow<idArticle>". */
     row: ".article-row[id^='stockRow']",
     name: ".col-seller a",
-    /** data-bs-title holds an <img> whose src is .../<game>/<set code>/<idProduct>/<idProduct>.jpg */
+    /** data-bs-title holds an <img> whose src is .../1/<set code>/<idProduct>/<idProduct>.jpg (1: Magic) */
     thumbnail: ".col-thumbnail [data-bs-title]",
     /** Badge with the condition code ("NM"). */
     condition: ".article-condition .badge",
@@ -549,7 +532,7 @@ export function parseOffersPage(doc: Document): StockRow[] {
     const articleId = el.id.replace(/^stockRow/, "");
     if (!/^\d+$/.test(articleId)) continue;
     const image = el.querySelector(SEL.offers.thumbnail)?.getAttribute("data-bs-title") ?? "";
-    // .../1/DOM/319744/319744.jpg: game, set code, product id
+    // .../1/DOM/319744/319744.jpg: Cardmarket's id of Magic (1), set code, product id
     const img = /\/\d+\/([^/]+)\/(\d+)\/[^/"]+\.(?:jpg|jpeg|png|webp)/i.exec(image);
     const titles = [...el.querySelectorAll(SEL.offers.attributes)].map((a) => a.getAttribute("title") ?? "");
     rows.push({
@@ -578,7 +561,7 @@ export function parseAmountArgsPrefix(html: string): string | null {
   return m ? m[1]! : null;
 }
 
-/** The `args` field posted to URLS.ajax(game) to add (delta > 0) or remove (delta < 0) copies of an article. */
+/** The `args` field posted to URLS.ajax() to add (delta > 0) or remove (delta < 0) copies of an article. */
 export function amountArgs(prefix: string, articleId: string, delta: number): string {
   const json = JSON.stringify({ showUserOffersRow: "1", sign: delta < 0 ? "-1" : "1", idArticle: articleId, amount: String(Math.abs(delta)) });
   return prefix + btoa(json);
@@ -781,8 +764,8 @@ export function parseOrderCommission(doc: Document, orderId: string): string | n
 //   idLanguage[i], idCondition[i], isFoil[i], isSigned[i], comments[i], amount[i] (max 32), price[i]. The page warns:
 //   "If you try to list more than 100 different articles, some articles may not be listed. Please list no more than
 //   100 single articles." The page without an expansion has only the expansion select (no __cmtkn).
-// - The rows are posted (form #BulkListingForm, data-ajax-action) to URLS.ajax(game, BULK_ACTION) with the session's
-//   __cmtkn: any products of the game (rows of several expansions, the same product twice with other conditions), the
+// - The rows are posted (form #BulkListingForm, data-ajax-action) to URLS.ajax(BULK_ACTION) with the session's
+//   __cmtkn: any products (rows of several expansions, the same product twice with other conditions), the
 //   bulk page need not be open. isFoil[i]=on lists a foil article (the offers row then has an icon titled "Foil").
 // - The answer is the usual <ajaxResponse>: resultType "success" ("Your articles are on sale now.") with
 //   newArticleRows, the new articles as "My Offers" rows. When some rows are refused, resultType is "error" with a
@@ -791,7 +774,7 @@ export function parseOrderCommission(doc: Document, orderId: string): string | n
 //   expired. Please try again. Please refresh the page" (Italian site: "Il form non è più valido"), nothing created.
 // - __cmtkn is on pages with a form (product pages, a bulk page of an expansion, "My Offers" with articles), not on
 //   an empty "My Offers" nor on the bulk page without an expansion.
-// - An article is edited with one post to URLS.ajax(game, EDIT_ACTION): __cmtkn, idArticle and editFields() (no need
+// - An article is edited with one post to URLS.ajax(EDIT_ACTION): __cmtkn, idArticle and editFields() (no need
 //   to open the "Edit article" modal): resultType "success", "Your request was executed successfully".
 
 export const BULK_MAX_ROWS = 100;
@@ -804,7 +787,7 @@ export interface CmExpansionOption {
   name: string;
 }
 
-/** The game's expansions in the bulk listing's select (the page has it twice: desktop and mobile). */
+/** The expansions in the bulk listing's select (the page has it twice: desktop and mobile). */
 export function parseBulkExpansions(doc: Document): CmExpansionOption[] {
   const out: CmExpansionOption[] = [];
   for (const o of doc.querySelectorAll<HTMLOptionElement>("select[name='idExpansion'] option")) {

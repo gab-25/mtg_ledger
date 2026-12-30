@@ -468,7 +468,7 @@ async fn new_listing_defaults_and_detail() {
     let id = item(&h, SHEOLDRED, json!({"quantity": 2})).await;
     let (status, data) = h.get_raw(&format!("/api/listings/{id}/"), true).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(data["game"], "mtg");
+    assert!(data.get("game").is_none());
     assert_eq!(data["item"]["name"], "Sheoldred, the Apocalypse");
     assert_eq!(data["item"]["set_code"], "DMU");
     assert_eq!(data["item"]["quantity"], 2);

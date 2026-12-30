@@ -23,7 +23,6 @@ import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { MARKETS } from "./MarketFilter";
 import { buyerOf, OrderStatus, OrderTotals, PANEL_H2, PickList, pickedCopies, usePicked } from "./OrderDetailPage";
 import ShipDialog from "./ShipDialog";
-import { useShownGame } from "../game";
 
 /** The order's pack number, as a chip (only while it can be shipped). */
 function PackChip({ order }: { order: Pick<OrderRow, "packing_number" | "can_ship"> }) {
@@ -39,9 +38,9 @@ function PackChip({ order }: { order: Pick<OrderRow, "packing_number" | "can_shi
 const where = (o: Pick<OrderRow, "ship_city" | "ship_country_code">) => [o.ship_city, o.ship_country_code].filter(Boolean).join(", ");
 const shipping = (o: OrderRow) => `${o.shipping_method || "Shipping method n/a"}${o.tracked ? " · tracked" : ""}`;
 
-const route = getRouteApi("/_app/$game/orders/");
+const route = getRouteApi("/_app/orders/");
 /** Where the page's links start from: `to="."` is the Orders with another query. */
-const FROM = "/$game/orders/";
+const FROM = "/orders/";
 
 /** The Orders with another tab: no aside, the other filters kept. */
 const tabSearch = (search: OrdersSearch, tab: OrdersSearch["tab"]): OrdersSearch => ({ ...search, tab, order: undefined });
@@ -62,7 +61,7 @@ export default function OrdersPage() {
   const { order: _order, ...filters } = search;
   const params = toParams(filters);
   const paramsKey = params.toString();
-  // The orders are the same for every game; the previous list stays on screen while the next loads.
+  // The previous list stays on screen while the next loads.
   const query = useQuery({ queryKey: ["orders", paramsKey], queryFn: () => getOrders(params), placeholderData: (prev) => prev });
   if (!query.data) return <PageState error={query.error} />;
   // A new tab or filter starts with nothing selected.
@@ -253,10 +252,9 @@ const columns = (orders: OrderRow[], sel: Selection, countries: string[]): Colum
 };
 
 function OrderCode({ order: o }: { order: OrderRow }) {
-  const game = useShownGame();
   return (
     <span className="flex items-center gap-2.5">
-      <PlainLink to="/$game/orders/$pk" params={{ game, pk: o.id }} className="font-mono font-medium text-foreground no-underline hover:text-brand"
+      <PlainLink to="/orders/$pk" params={{ pk: o.id }} className="font-mono font-medium text-foreground no-underline hover:text-brand"
         onClick={(e) => e.stopPropagation()}>
         #{o.code}
       </PlainLink>
@@ -303,7 +301,6 @@ function OrderAside({ pk }: { pk: number | null }) {
 }
 
 function OrderPreview({ order }: { order: OrderDetail }) {
-  const game = useShownGame();
   const [picked, toggle] = usePicked(order);
   const { copies, done } = pickedCopies(order.items, picked);
   const navigate = useNavigate({ from: FROM });
@@ -358,7 +355,7 @@ function OrderPreview({ order }: { order: OrderDetail }) {
           </Button>
         ) : (
           <Button asChild variant="primary" className="min-h-10 flex-1 text-[13px]">
-            <PlainLink to="/$game/orders/$pk" params={{ game, pk: order.id }}>Open order</PlainLink>
+            <PlainLink to="/orders/$pk" params={{ pk: order.id }}>Open order</PlainLink>
           </Button>
         )}
       </div>

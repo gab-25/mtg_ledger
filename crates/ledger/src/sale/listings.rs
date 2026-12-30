@@ -625,7 +625,6 @@ pub fn detail(conn: &Connection, item_id: i64) -> Result<Option<Value>> {
         None => json!({"exists": false, "quantity": 1, "price": null, "status": "to_publish"}),
     };
     Ok(Some(json!({
-        "game": "mtg",
         "item": {
             "id": item_id, "name": name, "set_code": set_code.to_uppercase(), "condition": condition,
             "language": language, "foil": foil, "quantity": quantity,

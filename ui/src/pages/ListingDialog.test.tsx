@@ -1,5 +1,4 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { useShownUrl } from "@/test/location";
 import userEvent from "@testing-library/user-event";
 import { ApiError } from "../api/client";
 import * as collection from "../api/collection";
@@ -36,17 +35,10 @@ const ct = (over: Partial<MarketListing> = {}): MarketListing => ({
 
 function detail(markets: MarketListing[] = [ct()], over: Partial<ListingDetail> = {}): ListingDetail {
   return {
-    game: "mtg",
     item: { id: 7, name: "Counterspell", set_code: "DMR", condition: "NM", language: "EN", foil: false, quantity: 2 },
     listings: markets,
     ...over,
   };
-}
-
-/** Shows where the app is. */
-function Probe() {
-  const { pathname, search } = useShownUrl();
-  return <output data-testid="location">{pathname + search}</output>;
 }
 
 beforeEach(() => {
@@ -65,20 +57,12 @@ async function dialogAt(path: string) {
 const section = (dialog: HTMLElement, market: "Cardmarket" | "CardTrader") => within(dialog).getByRole("region", { name: `${market} listing` });
 
 describe("ListingDialog", () => {
-  it("moves to the game of the card when opened under another game", async () => {
-    vi.mocked(api.getListing).mockResolvedValue(detail([ct()], { game: "pokemon" }));
-    renderPage("/mtg/sale?sell=7", <Probe />);
-    await screen.findByRole("dialog", { name: "Counterspell" });
-    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/pokemon/sale?sell=7"));
-    expect(await screen.findByRole("dialog", { name: "Counterspell" })).toBeInTheDocument();
-  });
-
   it("opens from Edit: a section per market; saves the CardTrader listing", async () => {
     vi.mocked(api.getListing).mockResolvedValue(detail());
     vi.mocked(api.saveListing).mockResolvedValue({ messages: [{ level: "success", text: "Listing for Counterspell saved." }] });
-    renderPage("/mtg/sale/");
+    renderPage("/sale/");
     const link = await screen.findByRole("link", { name: "Edit Counterspell on CardTrader" });
-    expect(link).toHaveAttribute("href", "/mtg/sale?sell=7");
+    expect(link).toHaveAttribute("href", "/sale?sell=7");
     await userEvent.click(link);
     const dialog = await screen.findByRole("dialog", { name: "Counterspell" });
     expect(within(dialog).getByText("DMR · NM · EN · 2 owned")).toBeInTheDocument();
@@ -106,7 +90,7 @@ describe("ListingDialog", () => {
   it("lists on another market: the copies owned, at the other market's price", async () => {
     vi.mocked(api.getListing).mockResolvedValue(detail());
     vi.mocked(api.saveListing).mockResolvedValue({ messages: [] });
-    const dialog = await dialogAt("/mtg/sale?sell=7");
+    const dialog = await dialogAt("/sale?sell=7");
     const cardmarket = within(section(dialog, "Cardmarket"));
     await userEvent.click(cardmarket.getByRole("button", { name: "List on Cardmarket" }));
     expect(cardmarket.getByRole("spinbutton", { name: "Quantity" })).toHaveValue(2);
@@ -123,7 +107,7 @@ describe("ListingDialog", () => {
 
   it("not for sale anywhere: both markets offer to list, no Cardmarket trend", async () => {
     vi.mocked(api.getListing).mockResolvedValue(detail([]));
-    const dialog = await dialogAt("/mtg/sale?sell=7");
+    const dialog = await dialogAt("/sale?sell=7");
     expect(within(section(dialog, "CardTrader")).getByRole("button", { name: "List on CardTrader" })).toBeInTheDocument();
     expect(within(section(dialog, "Cardmarket")).getByRole("button", { name: "List on Cardmarket" })).toBeInTheDocument();
     expect(within(dialog).queryByText(/trend/i)).not.toBeInTheDocument();
@@ -133,7 +117,7 @@ describe("ListingDialog", () => {
   it("a new listing starts without a price: it is priced at the next sync", async () => {
     vi.mocked(api.getListing).mockResolvedValue(detail([]));
     vi.mocked(api.saveListing).mockResolvedValue({ messages: [] });
-    const dialog = await dialogAt("/mtg/sale?sell=7");
+    const dialog = await dialogAt("/sale?sell=7");
     const cardtrader = within(section(dialog, "CardTrader"));
     await userEvent.click(cardtrader.getByRole("button", { name: "List on CardTrader" }));
     const price = cardtrader.getByRole("spinbutton", { name: "Price" });
@@ -150,7 +134,7 @@ describe("ListingDialog", () => {
       ct({ market_price: "2.50", market_offers: 4, market_price_at: at }),
       ct({ market: "cm", price: "2.90" }),
     ]));
-    const dialog = await dialogAt("/mtg/sale?sell=7");
+    const dialog = await dialogAt("/sale?sell=7");
     const ctPrice = within(within(section(dialog, "CardTrader")).getByRole("group", { name: "Market price" }));
     expect(ctPrice.getByText("€2.50")).toBeInTheDocument();
     expect(ctPrice.getByText("· 4 offers")).toBeInTheDocument();
@@ -161,7 +145,7 @@ describe("ListingDialog", () => {
 
   it("a listing read with no offer says so", async () => {
     vi.mocked(api.getListing).mockResolvedValue(detail([ct({ market_price: null, market_offers: 0, market_price_at: new Date().toISOString() })]));
-    const dialog = await dialogAt("/mtg/sale?sell=7");
+    const dialog = await dialogAt("/sale?sell=7");
     const ctPrice = within(within(section(dialog, "CardTrader")).getByRole("group", { name: "Market price" }));
     expect(ctPrice.getByText("no offer")).toBeInTheDocument();
   });
@@ -171,7 +155,7 @@ describe("ListingDialog", () => {
     vi.mocked(api.saveListing).mockRejectedValueOnce(
       new ApiError("Invalid", 400, "invalid", undefined, { price: ["A listing on its market needs a price."] }),
     );
-    const dialog = await dialogAt("/mtg/sale?sell=7");
+    const dialog = await dialogAt("/sale?sell=7");
     const cardtrader = section(dialog, "CardTrader");
     const price = within(cardtrader).getByRole("spinbutton", { name: "Price" });
     expect(within(cardtrader).queryByText("Leave empty: priced at the next sync from the market.")).not.toBeInTheDocument();
@@ -186,7 +170,7 @@ describe("ListingDialog", () => {
     vi.mocked(api.getListing).mockResolvedValue(
       detail([ct()], { item: { id: 7, name: "Counterspell", set_code: "DMR", condition: "NM", language: "EN", foil: true, quantity: 2 } }),
     );
-    const dialog = await dialogAt("/mtg/sale?sell=7");
+    const dialog = await dialogAt("/sale?sell=7");
     expect(within(dialog).getByText("DMR · NM · EN · FOIL · 2 owned")).toBeInTheDocument();
   });
 
@@ -195,7 +179,7 @@ describe("ListingDialog", () => {
     vi.mocked(api.saveListing)
       .mockRejectedValueOnce(new ApiError("Invalid", 400, "invalid", undefined, { quantity: ["You only own 2 copies."] }))
       .mockRejectedValueOnce(new ApiError("Listing not saved: down", 502, "service_error"));
-    const dialog = await dialogAt("/mtg/sale?sell=7");
+    const dialog = await dialogAt("/sale?sell=7");
     const cardtrader = section(dialog, "CardTrader");
     await userEvent.type(within(cardtrader).getByRole("spinbutton", { name: "Quantity" }), "0");
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
@@ -210,7 +194,7 @@ describe("ListingDialog", () => {
     vi.mocked(api.getListing).mockResolvedValue(detail([ct(), ct({ market: "cm", price: "2.90" })]));
     vi.mocked(api.deleteListing).mockResolvedValue({ messages: [{ level: "success", text: "Listing removed." }] });
     const confirm = vi.spyOn(window, "confirm");
-    const dialog = await dialogAt("/mtg/sale?sell=7");
+    const dialog = await dialogAt("/sale?sell=7");
     const cardmarket = within(section(dialog, "Cardmarket"));
     expect(cardmarket.getByRole("spinbutton", { name: "Price" })).toHaveValue(2.9);
     await userEvent.click(cardmarket.getByRole("button", { name: "Remove listing" }));
@@ -233,7 +217,7 @@ describe("ListingDialog", () => {
     vi.mocked(api.getListing).mockResolvedValue(detail([ct(), ct({ market: "cm", price: "2.90" })]));
     vi.mocked(api.saveListing).mockResolvedValue({ messages: [{ level: "success", text: "Listing saved." }] });
     vi.mocked(api.deleteListing).mockResolvedValue({ messages: [{ level: "success", text: "Listing removed." }] });
-    const dialog = await dialogAt("/mtg/sale?sell=7");
+    const dialog = await dialogAt("/sale?sell=7");
     const cardtrader = within(section(dialog, "CardTrader"));
     await userEvent.clear(cardtrader.getByRole("spinbutton", { name: "Price" }));
     await userEvent.type(cardtrader.getByRole("spinbutton", { name: "Price" }), "2.5");
@@ -252,7 +236,7 @@ describe("ListingDialog", () => {
       if (data.market === "ct") throw new ApiError("Listing not saved: down", 502, "service_error");
       return { messages: [{ level: "success", text: "Cardmarket saved." }] };
     });
-    const dialog = await dialogAt("/mtg/sale?sell=7");
+    const dialog = await dialogAt("/sale?sell=7");
     for (const market of ["Cardmarket", "CardTrader"] as const) {
       const price = within(section(dialog, market)).getByRole("spinbutton", { name: "Price" });
       await userEvent.clear(price);
@@ -272,7 +256,7 @@ describe("ListingDialog", () => {
 
   it("a rejected listing says why", async () => {
     vi.mocked(api.getListing).mockResolvedValue(detail([ct({ market: "cm", status: "error", error_message: "Price below the €0.02 minimum." })]));
-    const dialog = await dialogAt("/mtg/sale?sell=7");
+    const dialog = await dialogAt("/sale?sell=7");
     const cardmarket = section(dialog, "Cardmarket");
     expect(within(cardmarket).getByRole("alert")).toHaveTextContent("Rejected by Cardmarket: Price below the €0.02 minimum.");
     expect(within(cardmarket).getByText("Error", { selector: "[data-tone]" })).toHaveAttribute("data-tone", "bad");
@@ -283,7 +267,7 @@ describe("ListingDialog", () => {
         { name: "Kirk, Commanding Officer - Borderless", expansion: "Star Trek Collectors", number: "355", id: 419873 },
         { name: "Kirk, Commanding Officer", expansion: "Star Trek", number: "243", id: null },
       ] } })]));
-    const dialog = await dialogAt("/mtg/sale?sell=7");
+    const dialog = await dialogAt("/sale?sell=7");
     const alert = within(section(dialog, "CardTrader")).getByRole("alert");
     expect(alert).toHaveTextContent("Not found on CardTrader: no certain CardTrader blueprint (none found)");
     expect(alert).toHaveTextContent("Closest on CardTrader:");
@@ -299,7 +283,7 @@ describe("ListingDialog", () => {
 
     it("shows the linked product with a link to it on the market", async () => {
       vi.mocked(api.getListing).mockResolvedValue(detail([ct({ market_link: linked })]));
-      const dialog = await dialogAt("/mtg/sale?sell=7");
+      const dialog = await dialogAt("/sale?sell=7");
       const product = within(section(dialog, "CardTrader")).getByRole("group", { name: "Market product" });
       expect(product).toHaveTextContent("#405356");
       expect(within(product).getByRole("link", { name: "Open on CardTrader" })).toHaveAttribute("href", linked.url);
@@ -311,7 +295,7 @@ describe("ListingDialog", () => {
         { ...ct(), market: "cm", market_link: { product_id: null, pending_url: url, url: null } },
         ct({ market_link: { product_id: null, pending_url: null, url: null } }),
       ]));
-      const dialog = await dialogAt("/mtg/sale?sell=7");
+      const dialog = await dialogAt("/sale?sell=7");
       expect(within(section(dialog, "Cardmarket")).getByRole("group", { name: "Market product" }))
         .toHaveTextContent(`Waiting to be read at the next sync: ${url}`);
       expect(within(section(dialog, "CardTrader")).getByRole("group", { name: "Market product" }))
@@ -320,14 +304,14 @@ describe("ListingDialog", () => {
 
     it("an older server without market_link shows no product row", async () => {
       vi.mocked(api.getListing).mockResolvedValue(detail([ct()]));
-      const dialog = await dialogAt("/mtg/sale?sell=7");
+      const dialog = await dialogAt("/sale?sell=7");
       expect(within(section(dialog, "CardTrader")).queryByRole("group", { name: "Market product" })).toBeNull();
     });
 
     it("Change, then Link sends the pasted URL for that market", async () => {
       vi.mocked(api.getListing).mockResolvedValue(detail([ct({ market_link: linked })]));
       vi.mocked(api.setMarketLink).mockResolvedValue({ market_link: { ...linked, product_id: 419927 } });
-      const dialog = await dialogAt("/mtg/sale?sell=7");
+      const dialog = await dialogAt("/sale?sell=7");
       const ctSection = section(dialog, "CardTrader");
       await userEvent.click(within(ctSection).getByRole("button", { name: "Change" }));
       await userEvent.type(within(ctSection).getByLabelText("Product URL"), "https://www.cardtrader.com/it-IT/cards/419927-x");
@@ -339,7 +323,7 @@ describe("ListingDialog", () => {
     it("Clear link sends an empty URL", async () => {
       vi.mocked(api.getListing).mockResolvedValue(detail([ct({ market_link: linked })]));
       vi.mocked(api.setMarketLink).mockResolvedValue({ market_link: { product_id: null, pending_url: null, url: null } });
-      const dialog = await dialogAt("/mtg/sale?sell=7");
+      const dialog = await dialogAt("/sale?sell=7");
       const ctSection = section(dialog, "CardTrader");
       await userEvent.click(within(ctSection).getByRole("button", { name: "Change" }));
       await userEvent.click(within(ctSection).getByRole("button", { name: "Clear link" }));
@@ -350,7 +334,7 @@ describe("ListingDialog", () => {
       vi.mocked(api.getListing).mockResolvedValue(detail([ct({ market_link: linked })]));
       vi.mocked(api.setMarketLink).mockRejectedValue(
         new ApiError("Invalid input.", 400, "invalid", undefined, { url: ["Not a CardTrader card URL."] }));
-      const dialog = await dialogAt("/mtg/sale?sell=7");
+      const dialog = await dialogAt("/sale?sell=7");
       const ctSection = section(dialog, "CardTrader");
       await userEvent.click(within(ctSection).getByRole("button", { name: "Change" }));
       await userEvent.type(within(ctSection).getByLabelText("Product URL"), "https://example.com/x");
@@ -363,7 +347,7 @@ describe("ListingDialog", () => {
       vi.mocked(api.getListing).mockResolvedValue(detail([ct({ market_link: linked })]));
       const blocked = "Pause or remove the listings on CardTrader and sync first: the market still shows them on the old product.";
       vi.mocked(api.setMarketLink).mockRejectedValue(new ApiError(blocked, 409, "blocked"));
-      const dialog = await dialogAt("/mtg/sale?sell=7");
+      const dialog = await dialogAt("/sale?sell=7");
       const ctSection = section(dialog, "CardTrader");
       await userEvent.click(within(ctSection).getByRole("button", { name: "Change" }));
       await userEvent.type(within(ctSection).getByLabelText("Product URL"), "https://www.cardtrader.com/en/cards/419927");
@@ -376,7 +360,7 @@ describe("ListingDialog", () => {
       vi.mocked(api.getListing).mockResolvedValue(detail([ct({ price: null, status: "to_publish", market_listing_id: "",
         market_link: { product_id: null, pending_url: null, url: null },
         market_issue: { text: "no certain CardTrader blueprint (none found)", at: null, candidates: [] } })]));
-      const dialog = await dialogAt("/mtg/sale?sell=7");
+      const dialog = await dialogAt("/sale?sell=7");
       const ctSection = section(dialog, "CardTrader");
       expect(within(ctSection).getByRole("alert")).toHaveTextContent("Paste the right product’s URL in Market product below.");
       expect(within(ctSection).getByLabelText("Product URL")).toBeInTheDocument();
@@ -385,7 +369,7 @@ describe("ListingDialog", () => {
 
   it("a listing that fails to load says so", async () => {
     vi.mocked(api.getListing).mockRejectedValue(new ApiError("Not found.", 404, "not_found"));
-    renderPage("/mtg/sale/?sell=7");
+    renderPage("/sale/?sell=7");
     const dialog = await screen.findByRole("dialog");
     expect(await within(dialog).findByText("Not found.")).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
@@ -395,16 +379,16 @@ describe("ListingDialog", () => {
   it("Cancel on a directly loaded URL keeps the other params", async () => {
     vi.mocked(api.getListing).mockResolvedValue(detail());
     vi.mocked(api.getListings).mockResolvedValue(listings({ status: "published" }));
-    const dialog = await dialogAt("/mtg/sale?status=published&sell=7");
+    const dialog = await dialogAt("/sale?status=published&sell=7");
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Live" })).toHaveAttribute("aria-current", "true");
     // The list asked for stays the Live one ("": every listing, the Set filter's options).
-    expect(new Set(vi.mocked(api.getListings).mock.calls.map(([, params]) => params.toString()))).toEqual(new Set(["status=published", ""]));
+    expect(new Set(vi.mocked(api.getListings).mock.calls.map(([params]) => params.toString()))).toEqual(new Set(["status=published", ""]));
   });
 
   it("?sell=abc opens nothing", async () => {
-    renderPage("/mtg/sale/?sell=abc");
+    renderPage("/sale/?sell=abc");
     expect(await screen.findByRole("heading", { name: "Listings" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(api.getListing).not.toHaveBeenCalled();
@@ -412,14 +396,14 @@ describe("ListingDialog", () => {
 
   it("an existing listing not yet published says it isn't on the market", async () => {
     vi.mocked(api.getListing).mockResolvedValue(detail([ct({ status: "to_publish" })]));
-    const dialog = await dialogAt("/mtg/sale?sell=7");
+    const dialog = await dialogAt("/sale?sell=7");
     expect(within(dialog).getByText("Not on CardTrader yet: it goes there at the next sync.")).toBeInTheDocument();
     expect(within(dialog).queryByText(/Changes to a published listing/)).not.toBeInTheDocument();
   });
 
   it("a sold listing has no note", async () => {
     vi.mocked(api.getListing).mockResolvedValue(detail([ct({ status: "sold" })]));
-    const dialog = await dialogAt("/mtg/sale?sell=7");
+    const dialog = await dialogAt("/sale?sell=7");
     expect(within(section(dialog, "CardTrader")).queryByText(/next sync/)).not.toBeInTheDocument();
     expect(within(dialog).getByText("Sold", { selector: "[data-tone]" })).toHaveAttribute("data-tone", "off");
   });

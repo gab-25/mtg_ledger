@@ -313,7 +313,6 @@ async fn session_creation_and_validation() {
     assert_eq!(
         (
             &session["status"],
-            &session["game"],
             &session["count"],
             &session["default_condition"],
             &session["default_language"],
@@ -323,7 +322,6 @@ async fn session_creation_and_validation() {
         ),
         (
             &json!("open"),
-            &json!("mtg"),
             &json!(0),
             &json!("EX"),
             &json!("IT"),
@@ -473,7 +471,7 @@ async fn session_list_is_open_sessions_by_recent_activity_capped() {
             .map(|s| s["uuid"].as_str().unwrap().to_owned())
             .collect()
     };
-    let (_, body) = get(&h, "/api/scan/sessions/?game=mtg").await;
+    let (_, body) = get(&h, "/api/scan/sessions/").await;
     assert_eq!(uuids(&body), [newer.clone(), older.clone()]);
     assert!(body["results"][0]["created_at"].is_string());
     // a card scanned in the older one is activity
@@ -496,11 +494,6 @@ async fn session_list_is_open_sessions_by_recent_activity_capped() {
             .unwrap()
             .len(),
         10
-    );
-    assert_error(
-        &get(&h, "/api/scan/sessions/?game=pokemon").await,
-        StatusCode::NOT_FOUND,
-        "not_found",
     );
 }
 
@@ -1448,7 +1441,7 @@ async fn saving_creates_collection_items_with_the_lot() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
         body,
-        json!({"saved": 3, "redirect": "/mtg/inventory", "messages": [{"level": "success", "text": "Saved 3 cards."}]})
+        json!({"saved": 3, "redirect": "/inventory", "messages": [{"level": "success", "text": "Saved 3 cards."}]})
     );
     let items: Vec<(String, String, String, i64, i64, Option<String>)> = h
         .db
@@ -1602,25 +1595,6 @@ async fn the_scan_api_needs_the_session() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::FORBIDDEN);
-}
-
-#[tokio::test]
-async fn the_game_parameter_is_magic_only() {
-    let h = harness().await;
-    assert_eq!(get(&h, "/api/scan/setup/?game=mtg").await.0, StatusCode::OK);
-    assert_eq!(
-        get(&h, "/api/scan/setup/?game=pokemon").await.0,
-        StatusCode::NOT_FOUND
-    );
-    let res = post(&h, "/api/scan/sessions/", json!({"game": "chess"})).await;
-    assert_invalid(&res, &["game"]);
-    assert_eq!(res.1["game"], json!(["Unknown game 'chess'."]));
-    assert_eq!(
-        post(&h, "/api/scan/sessions/", json!({"game": "mtg"}))
-            .await
-            .0,
-        StatusCode::CREATED
-    );
 }
 
 #[tokio::test]

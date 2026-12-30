@@ -6,21 +6,18 @@ import { Archive, BarChart3, BookOpen, Boxes, LayoutDashboard, RefreshCw, Shoppi
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { Me, MarketStatus } from "../api/account";
-import GameSelect from "../components/GameSelect";
 import MarketBadge from "../components/MarketBadge";
 import PageState from "../components/PageState";
 import { Logo, Wordmark } from "../components/icons";
 import { intcomma } from "../format";
-import { splitGamePath, useShownGame } from "../game";
 import { useMe } from "../hooks/useMe";
 import { Messages } from "../notifications";
 
 type Section = "overview" | "collection" | "sale" | "catalog" | "orders" | "shipments" | "repricing" | "purchases" | "reports" | "locations" | "sync" | "settings" | null;
 
-/** Which sidebar link a page belongs to (base.html's "nav"): `/<game>/…` is read from what follows the game. */
+/** Which sidebar link a page belongs to (base.html's "nav"), from the path's first segment. */
 export function section(pathname: string): Section {
-  const [, rest = ""] = splitGamePath(pathname) ?? [null, pathname.replace(/^\/+/, "")];
-  const first = rest.split("/")[0];
+  const first = pathname.replace(/^\/+/, "").split("/")[0];
   if (first === "inventory" || first === "cards") return "collection";
   if (first === "") return "overview";
   if (first === "overview") return "overview";
@@ -50,20 +47,18 @@ const MARKET_STATE: Record<MarketStatus["status"], { text: string; dot: string }
 
 /**
  * base.html: the dark sidebar (sections with counters, Settings, the marketplaces' sync), messages, then the page.
- * The game is chosen once for every page in the sidebar (`GameSelect`), at the head of the pages it filters.
  */
 export default function Layout({ children }: { children?: ReactNode }) {
   const { data: me, error } = useMe();
   // The page on screen's, not the one a navigation is loading.
   const nav = section(useCommittedLocation((l) => l.pathname));
-  const game = useShownGame();
   if (!me) {
     return <PageState error={error} />;
   }
 
   return (
     <div className="flex min-h-screen bg-[linear-gradient(to_right,var(--color-sidebar)_232px,var(--color-background)_232px)] max-[1099px]:bg-[linear-gradient(to_right,var(--color-sidebar)_64px,var(--color-background)_64px)] print:block print:bg-none">
-      <Sidebar me={me} game={game} nav={nav} />
+      <Sidebar me={me} nav={nav} />
       <main className="flex min-w-0 flex-1 flex-col gap-7 px-[clamp(16px,3vw,48px)] py-8 print:p-0">
         <Messages />
         {children ?? <Outlet />}
@@ -72,13 +67,13 @@ export default function Layout({ children }: { children?: ReactNode }) {
   );
 }
 
-type NavProps = { me: Me; game: string; nav: Section };
+type NavProps = { me: Me; nav: Section };
 
 /** Under 1100px the sidebar is a column of icons (`max-[1099px]:`): names in tooltips, only the alert counters. */
 const COMPACT = "max-[1099px]:sr-only";
 
 /** The sidebar: dark in both themes, so its contents take the dark tokens. Under 1100px, a column of icons. */
-function Sidebar({ me, game, nav }: NavProps) {
+function Sidebar({ me, nav }: NavProps) {
   const { user, counts, markets } = me;
   return (
     <nav
@@ -86,33 +81,28 @@ function Sidebar({ me, game, nav }: NavProps) {
       aria-label="Main navigation"
       className="sticky top-0 z-40 flex h-screen w-[232px] flex-none flex-col gap-5 overflow-y-auto border-r border-side-line bg-sidebar px-3 py-[18px] text-side-fg max-[1099px]:w-16 max-[1099px]:px-2 print:hidden"
     >
-      <PlainLink className="flex items-center gap-2.5 px-2 py-1 text-white no-underline hover:text-white max-[1099px]:justify-center max-[1099px]:px-0" to="/$game/overview" params={{ game }}>
+      <PlainLink className="flex items-center gap-2.5 px-2 py-1 text-white no-underline hover:text-white max-[1099px]:justify-center max-[1099px]:px-0" to="/overview">
         <Logo size={28} />
         <Wordmark className={cn("text-[15px]", COMPACT)} />
       </PlainLink>
       <TooltipProvider>
-        {/* The game selector heads the pages it filters; the pages the same for every game (SAME_FOR_EVERY_GAME) follow, outside the box. */}
-        <div role="group" aria-label="Pages of this game" className="flex flex-col gap-0.5 rounded-lg border border-side-line p-1.5 max-[1099px]:p-1">
-          <GameSelect className="mb-1.5 w-full border-side-line bg-side-hover text-[13px] text-white max-[1099px]:justify-center max-[1099px]:px-1 max-[1099px]:text-[11px] max-[1099px]:[&>svg]:hidden" />
-          <SideLink game={game} to="/$game/overview" active={nav === "overview"} icon={<LayoutDashboard size={18} aria-hidden="true" />} label="Overview" />
-          <SideLink game={game} to="/$game/inventory" active={nav === "collection"} icon={<Boxes size={18} aria-hidden="true" />} label="Inventory">
+        <div className="flex flex-col gap-0.5">
+          <SideLink to="/overview" active={nav === "overview"} icon={<LayoutDashboard size={18} aria-hidden="true" />} label="Overview" />
+          <SideLink to="/inventory" active={nav === "collection"} icon={<Boxes size={18} aria-hidden="true" />} label="Inventory">
             {counts.copies > 0 && <NavCount value={counts.copies} label="copies" variant="muted" />}
           </SideLink>
-          <SideLink game={game} to="/$game/catalog" active={nav === "catalog"} icon={<BookOpen size={18} aria-hidden="true" />} label="Catalog" />
-          <SideLink game={game} to="/$game/sale" active={nav === "sale"} icon={<Tag size={18} aria-hidden="true" />} label="Listings">
+          <SideLink to="/catalog" active={nav === "catalog"} icon={<BookOpen size={18} aria-hidden="true" />} label="Catalog" />
+          <SideLink to="/sale" active={nav === "sale"} icon={<Tag size={18} aria-hidden="true" />} label="Listings">
             {counts.live_listings > 0 && <NavCount value={counts.live_listings} label="live listings" variant="muted" />}
           </SideLink>
-          <SideLink game={game} to="/$game/reports" active={nav === "reports"} icon={<BarChart3 size={18} aria-hidden="true" />} label="Reports" />
-        </div>
-
-        <div className="-mt-2 flex flex-col gap-0.5">
-          <SideLink game={game} to="/$game/orders" active={nav === "orders"} icon={<ShoppingCart size={18} aria-hidden="true" />} label="Orders">
+          <SideLink to="/reports" active={nav === "reports"} icon={<BarChart3 size={18} aria-hidden="true" />} label="Reports" />
+          <SideLink to="/orders" active={nav === "orders"} icon={<ShoppingCart size={18} aria-hidden="true" />} label="Orders">
             {toPack(counts) > 0 && <NavCount value={toPack(counts)} label="orders to pack" variant="gold" />}
           </SideLink>
-          <SideLink game={game} to="/$game/shipments" active={nav === "shipments"} icon={<Truck size={18} aria-hidden="true" />} label="Shipments">
+          <SideLink to="/shipments" active={nav === "shipments"} icon={<Truck size={18} aria-hidden="true" />} label="Shipments">
             {counts.shipment_problems > 0 && <NavCount value={counts.shipment_problems} label="shipment problems" variant="bad" />}
           </SideLink>
-          <SideLink game={game} to="/$game/repricing" active={nav === "repricing"} icon={<TrendingUp size={18} aria-hidden="true" />} label="Repricing rules">
+          <SideLink to="/repricing" active={nav === "repricing"} icon={<TrendingUp size={18} aria-hidden="true" />} label="Repricing rules">
             {(counts.rules_total ?? 0) > 0 && (
               <span data-variant="muted" className="ml-auto font-mono text-[11px] text-side-muted tabular-nums max-[1099px]:hidden">
                 {intcomma(counts.rules_on ?? 0)}/{intcomma(counts.rules_total)}
@@ -120,18 +110,18 @@ function Sidebar({ me, game, nav }: NavProps) {
               </span>
             )}
           </SideLink>
-          <SideLink game={game} to="/$game/purchases" active={nav === "purchases"} icon={<ShoppingBag size={18} aria-hidden="true" />} label="Purchases">
+          <SideLink to="/purchases" active={nav === "purchases"} icon={<ShoppingBag size={18} aria-hidden="true" />} label="Purchases">
             {(counts.lots_to_process ?? 0) > 0 && <NavCount value={counts.lots_to_process} label="lots to process" variant="muted" />}
           </SideLink>
-          <SideLink game={game} to="/$game/locations" active={nav === "locations"} icon={<Archive size={18} aria-hidden="true" />} label="Locations" />
-          <SideLink game={game} to="/$game/sync" active={nav === "sync"} icon={<RefreshCw size={18} aria-hidden="true" />} label="Sync">
+          <SideLink to="/locations" active={nav === "locations"} icon={<Archive size={18} aria-hidden="true" />} label="Locations" />
+          <SideLink to="/sync" active={nav === "sync"} icon={<RefreshCw size={18} aria-hidden="true" />} label="Sync">
             {counts.pending_changes > 0 && <NavCount value={counts.pending_changes} label="changes to publish" variant="warn" />}
           </SideLink>
         </div>
 
         <div className="mt-auto flex flex-col gap-1.5 border-t border-side-line px-2 pt-3.5 text-xs max-[1099px]:items-center max-[1099px]:px-0">
           <div className="-mx-2 mb-1.5 max-[1099px]:mx-0 max-[1099px]:w-full">
-            <SideLink game={game} to="/$game/settings" active={nav === "settings"} icon={<Settings size={18} aria-hidden="true" />}
+            <SideLink to="/settings" active={nav === "settings"} icon={<Settings size={18} aria-hidden="true" />}
               label="Settings" sub={user.shop_name || undefined} />
           </div>
           {markets.map((m) => <MarketRow key={m.code} market={m} />)}
@@ -160,27 +150,26 @@ function MarketRow({ market: m }: { market: MarketStatus }) {
   );
 }
 
-/** The sidebar's pages, all under the game. */
+/** The sidebar's pages. */
 type SideTo =
-  | "/$game/overview" | "/$game/inventory" | "/$game/catalog" | "/$game/sale" | "/$game/orders" | "/$game/shipments"
-  | "/$game/repricing" | "/$game/purchases" | "/$game/locations" | "/$game/reports" | "/$game/sync" | "/$game/settings";
+  | "/overview" | "/inventory" | "/catalog" | "/sale" | "/orders" | "/shipments" | "/repricing" | "/purchases"
+  | "/locations" | "/reports" | "/sync" | "/settings";
 
 type SideLinkProps = {
-  game: string; to: SideTo; active: boolean; icon: ReactNode; label: string;
+  to: SideTo; active: boolean; icon: ReactNode; label: string;
   /** A small line under the name (the shop name under Settings), hidden with the name under 1100px. */
   sub?: string;
   children?: ReactNode;
 };
 
 /** A section: its icon and name, then its counter; under 1100px only the icon, the name in a tooltip. */
-function SideLink({ game, to, active, icon, label, sub, children }: SideLinkProps) {
+function SideLink({ to, active, icon, label, sub, children }: SideLinkProps) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <PlainLink
           className="relative flex items-center gap-2.5 rounded-md px-3 py-2 text-[13.5px] text-side-fg no-underline hover:bg-side-hover hover:text-white aria-[current=page]:bg-side-active aria-[current=page]:text-white max-[1099px]:justify-center max-[1099px]:px-0 max-[1099px]:py-2.5"
           to={to}
-          params={{ game }}
           current={active}
         >
           {icon}

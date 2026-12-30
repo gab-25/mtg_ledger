@@ -23,8 +23,6 @@ use crate::{Db, Error, Result};
 
 /// Longest tracking code stored on an order.
 const TRACKING_MAX: usize = 120;
-/// The game of the Cardmarket orders: only Magic.
-const GAME: &str = "mtg";
 
 /// Records that the order `market_order_id` of `market` was marked shipped on its market: its tracking code (when
 /// given) and, if it was still to ship (`paid`, `hub_pending`), the state `sent` with `sent_at`; then the shipment.
@@ -342,7 +340,7 @@ impl Inner {
                     cardtrader::ship(&mut agent, &t.market_order_id, &t.tracking_code).await
                 }
                 MarketCode::Cm => {
-                    cardmarket::ship(&mut agent, GAME, &t.market_order_id, &t.tracking_code).await
+                    cardmarket::ship(&mut agent, &t.market_order_id, &t.tracking_code).await
                 }
             };
             match on_market {

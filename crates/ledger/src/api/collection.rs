@@ -8,7 +8,6 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Value};
 
-use super::game::GameParam;
 use super::{ApiError, AppState};
 use crate::collection::csv;
 use crate::collection::items::{self, AddForm, ItemError, ItemForm};
@@ -16,7 +15,6 @@ use crate::collection::query;
 use crate::domain::{Condition, Language, ListingStatus};
 
 pub async fn list(
-    _: GameParam,
     State(state): State<AppState>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
@@ -28,7 +26,7 @@ pub async fn list(
 }
 
 /// The choices of the card and listing forms: conditions, languages, listing statuses.
-pub async fn choices(_: GameParam) -> Json<Value> {
+pub async fn choices() -> Json<Value> {
     macro_rules! pairs {
         ($t:ty) => {
             <$t>::ALL
@@ -126,7 +124,7 @@ pub async fn item(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     let id = item_id(&id)?;
-    let mut row = blocking(&state, move |conn| {
+    let row = blocking(&state, move |conn| {
         let Some(mut row) = query::row(conn, id)? else {
             return Err(ApiError::NotFound);
         };
@@ -141,7 +139,6 @@ pub async fn item(
         Ok(row)
     })
     .await?;
-    row["game"] = json!("mtg");
     Ok(Json(row))
 }
 
@@ -180,7 +177,6 @@ fn plural(n: i64, word: &str) -> String {
 
 /// `POST /api/collection/bulk/`: an action on several items; ids that are not in the collection are ignored.
 pub async fn bulk(
-    _: GameParam,
     State(state): State<AppState>,
     Json(body): Json<Value>,
 ) -> Result<Response, ApiError> {
@@ -262,13 +258,12 @@ fn file_error(message: &str) -> ApiError {
 }
 
 /// `GET /api/collection/import/`: the columns of the CSV.
-pub async fn import_columns(_: GameParam) -> Json<Value> {
+pub async fn import_columns() -> Json<Value> {
     Json(json!({"columns": csv::FIELDS}))
 }
 
 /// `POST /api/collection/import/`: the multipart field `file` is a CSV; all of it is imported or none.
 pub async fn import(
-    _: GameParam,
     State(state): State<AppState>,
     mut multipart: Multipart,
 ) -> Result<Response, ApiError> {
@@ -324,7 +319,7 @@ pub async fn import(
 }
 
 /// `GET /api/collection/export/`: the whole collection as a CSV download.
-pub async fn export(_: GameParam, State(state): State<AppState>) -> Result<Response, ApiError> {
+pub async fn export(State(state): State<AppState>) -> Result<Response, ApiError> {
     let body = blocking(&state, |conn| {
         let mut out = Vec::new();
         csv::export(conn, &mut out)?;

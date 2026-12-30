@@ -59,7 +59,7 @@ describe("Cardmarket agent", () => {
       "GET /en/Magic/Stock/Offers/Singles": page("offers-singles.html"),
       "GET /en/Magic/Stock/Offers/Singles?site=2": page("offers-singles-2.html"),
     });
-    const out = await agent.handle({ cmd: "readStock", game: "mtg" });
+    const out = await agent.handle({ cmd: "readStock" });
     expect(out.ok && (out.value as Array<{ market_listing_id: string }>).map((r) => r.market_listing_id)).toEqual(["2212569958", "2212570001"]);
     expect(requests.map(path)).toEqual([
       "GET /en/Magic/Stock/Offers",
@@ -76,7 +76,7 @@ describe("Cardmarket agent", () => {
       ...tokenPages,
       "POST /en/Magic/AjaxAction/Article_EditSingleArticle": xml("ajax-edit-direct-ok.xml"),
     });
-    expect(await agent.handle({ cmd: "editArticle", game: "mtg", articleId: "2212569958", copies: 1, ...article })).toEqual({
+    expect(await agent.handle({ cmd: "editArticle", articleId: "2212569958", copies: 1, ...article })).toEqual({
       ok: true, value: { message: "Your request was executed successfully" },
     });
     expect(requests.map(path)).toEqual([...tokenPaths, "POST /en/Magic/AjaxAction/Article_EditSingleArticle"]);
@@ -93,9 +93,9 @@ describe("Cardmarket agent", () => {
       "GET /en/Magic/Stock/ListingMethods/BulkListing?idExpansion=5658&idRarity=&sortBy=number&site=3": page("bulk-listing-page.html"),
       "POST /en/Magic/AjaxAction/Article_BulkListProduct": xml("ajax-bulk-ok.xml"),
     });
-    const read = await agent.handle({ cmd: "readBulkExpansion", game: "mtg", idExpansion: 5658 });
+    const read = await agent.handle({ cmd: "readBulkExpansion", idExpansion: 5658 });
     expect(read.ok && (read.value as unknown[]).length).toBe(81); // the fixture's 81 products on each page, once
-    const out = await agent.handle({ cmd: "bulkList", game: "mtg", rows: [bulkRow(778509, true), bulkRow(6061, false)] });
+    const out = await agent.handle({ cmd: "bulkList", rows: [bulkRow(778509, true), bulkRow(6061, false)] });
     expect(out.ok && out.value).toMatchObject({ ok: true, rows: [{ market_listing_id: "2215315667", foil: true }] });
     expect(requests.map(path).slice(3)).toEqual(["POST /en/Magic/AjaxAction/Article_BulkListProduct"]);
     const body = requests[3]!.body!;
@@ -107,7 +107,7 @@ describe("Cardmarket agent", () => {
 
   it("reads a page with a token before the first post when it has none", async () => {
     const { agent, requests } = site({ ...tokenPages, "POST /en/Magic/AjaxAction/Article_BulkListProduct": xml("ajax-bulk-ok.xml") });
-    const out = await agent.handle({ cmd: "bulkList", game: "mtg", rows: [bulkRow(778509, true)] });
+    const out = await agent.handle({ cmd: "bulkList", rows: [bulkRow(778509, true)] });
     expect(out.ok && (out.value as { ok: boolean }).ok).toBe(true);
     expect(requests.map(path)).toEqual([...tokenPaths, "POST /en/Magic/AjaxAction/Article_BulkListProduct"]);
   });
@@ -119,7 +119,7 @@ describe("Cardmarket agent", () => {
       "GET /en/Magic/Stock/ListingMethods/BulkListing?idExpansion=1391&idRarity=&sortBy=number": [page("bulk-listing-page.html"), page("bulk-listing-page.html")],
       "POST /en/Magic/AjaxAction/Article_BulkListProduct": [xml("ajax-bulk-invalid-form.xml"), xml("ajax-bulk-ok.xml")],
     });
-    const ok = await twice.agent.handle({ cmd: "bulkList", game: "mtg", rows: [bulkRow(778509, true)] });
+    const ok = await twice.agent.handle({ cmd: "bulkList", rows: [bulkRow(778509, true)] });
     expect(ok.ok && (ok.value as { ok: boolean }).ok).toBe(true);
     expect(twice.requests.map(path)).toEqual([...tokenPaths, "POST /en/Magic/AjaxAction/Article_BulkListProduct", ...tokenPaths, "POST /en/Magic/AjaxAction/Article_BulkListProduct"]);
 
@@ -128,7 +128,7 @@ describe("Cardmarket agent", () => {
       "GET /en/Magic/Stock/ListingMethods/BulkListing?idExpansion=1391&idRarity=&sortBy=number": [page("bulk-listing-page.html"), page("bulk-listing-page.html")],
       "POST /en/Magic/AjaxAction/Article_BulkListProduct": [xml("ajax-bulk-invalid-form.xml"), xml("ajax-bulk-invalid-form.xml")],
     });
-    const out = await never.agent.handle({ cmd: "bulkList", game: "mtg", rows: [bulkRow(778509, true)] });
+    const out = await never.agent.handle({ cmd: "bulkList", rows: [bulkRow(778509, true)] });
     expect(out.ok && out.value).toMatchObject({ ok: false, rows: [] });
     expect(never.requests.filter((r) => r.method === "POST")).toHaveLength(2);
   });
@@ -138,7 +138,7 @@ describe("Cardmarket agent", () => {
       ...tokenPages,
       "POST /en/Magic/AjaxAction/Article_BulkListProduct": [xml("ajax-bulk-invalid-form.xml"), xml("ajax-bulk-ok.xml")],
     }, "bulk-listing-page.html");
-    const out = await agent.handle({ cmd: "bulkList", game: "mtg", rows: [bulkRow(778509, true)] });
+    const out = await agent.handle({ cmd: "bulkList", rows: [bulkRow(778509, true)] });
     expect(out.ok && (out.value as { ok: boolean }).ok).toBe(true);
     expect(requests.map(path)).toEqual(["POST /en/Magic/AjaxAction/Article_BulkListProduct", ...tokenPaths, "POST /en/Magic/AjaxAction/Article_BulkListProduct"]);
   });
@@ -148,7 +148,7 @@ describe("Cardmarket agent", () => {
       "GET /en/Magic/Products?idProduct=319744": { ...page("product-page.html"), url: "https://www.cardmarket.com/en/Magic/Products/Singles/Dominaria/Llanowar-Elves" },
       "POST /en/Magic/PostGetAction/Article_ListProduct": page("list-done.html"),
     });
-    expect(await agent.handle({ cmd: "listArticle", game: "mtg", productId: 319744, quantity: 2, ...article })).toEqual({
+    expect(await agent.handle({ cmd: "listArticle", productId: 319744, quantity: 2, ...article })).toEqual({
       ok: true, value: { message: "Your item(s) have been listed!" },
     });
     expect(Object.fromEntries([...requests[1]!.body!.entries()].filter(([, v]) => typeof v === "string"))).toEqual({
@@ -159,7 +159,7 @@ describe("Cardmarket agent", () => {
       "GET /en/Magic/Products?idProduct=319744": page("product-page.html"),
       "POST /en/Magic/PostGetAction/Article_ListProduct": page("list-refused.html"),
     });
-    expect(await refused.agent.handle({ cmd: "listArticle", game: "mtg", productId: 319744, quantity: 1, ...article, foil: false })).toEqual({
+    expect(await refused.agent.handle({ cmd: "listArticle", productId: 319744, quantity: 1, ...article, foil: false })).toEqual({
       ok: false, error: "Cardmarket did not list product 319744: The price must be at least 0,02 €.",
     });
   });
@@ -169,13 +169,13 @@ describe("Cardmarket agent", () => {
       ...tokenPages,
       "POST /en/Magic/AjaxAction/Article_BulkListProduct": { body: "<!DOCTYPE html><title>Just a moment...</title>", status: 403, headers: { "cf-mitigated": "challenge" } },
     });
-    const out = await agent.handle({ cmd: "bulkList", game: "mtg", rows: [bulkRow(778509, true)] });
+    const out = await agent.handle({ cmd: "bulkList", rows: [bulkRow(778509, true)] });
     expect(out).toEqual({ ok: false, error: "Cardmarket asks you to confirm you're human: complete the check in the Cardmarket tab, then sync again." });
   });
 
-  it("lists the game's expansions from the bulk listing page", async () => {
+  it("lists the expansions from the bulk listing page", async () => {
     const { agent } = site({ "GET /en/Magic/Stock/ListingMethods/BulkListing": page("bulk-listing-index.html") });
-    const out = await agent.handle({ cmd: "bulkExpansions", game: "mtg" });
+    const out = await agent.handle({ cmd: "bulkExpansions" });
     expect(out.ok && out.value).toContainEqual({ id: 5658, name: "Bloomburrow" });
   });
 
@@ -185,8 +185,8 @@ describe("Cardmarket agent", () => {
       "GET /en/Magic/Stock/Offers/Singles": page("offers-singles.html"),
       "POST /en/Magic/AjaxAction": [xml("ajax-amount-ok.xml"), xml("ajax-amount-ok.xml")],
     });
-    expect(await agent.handle({ cmd: "changeAmount", game: "mtg", articleId: "2212569958", delta: -1 })).toEqual({ ok: true, value: { message: null } });
-    expect(await agent.handle({ cmd: "changeAmount", game: "mtg", articleId: "2212569958", delta: 3 })).toEqual({ ok: true, value: { message: null } });
+    expect(await agent.handle({ cmd: "changeAmount", articleId: "2212569958", delta: -1 })).toEqual({ ok: true, value: { message: null } });
+    expect(await agent.handle({ cmd: "changeAmount", articleId: "2212569958", delta: 3 })).toEqual({ ok: true, value: { message: null } });
     expect(requests.map(path)).toEqual(["GET /en/Magic/Stock/Offers", "GET /en/Magic/Stock/Offers/Singles", "POST /en/Magic/AjaxAction", "POST /en/Magic/AjaxAction"]);
     const args = (i: number) => String(requests[i]!.body!.get("args"));
     expect(args(2).startsWith("%23%11%10%0C")).toBe(true);
@@ -202,11 +202,11 @@ describe("Cardmarket agent", () => {
         type: "text/xml",
       },
     });
-    expect(await refused.agent.handle({ cmd: "editArticle", game: "mtg", articleId: "1", copies: 1, ...article })).toEqual({
+    expect(await refused.agent.handle({ cmd: "editArticle", articleId: "1", copies: 1, ...article })).toEqual({
       ok: false, error: "Cardmarket refused to edit article 1: Invalid price",
     });
     const out = site({ "GET /en/Magic/Orders/Sales/Paid": page("logged-out.html") });
-    const res = await out.agent.handle({ cmd: "listOrders", game: "mtg", state: "Paid" });
+    const res = await out.agent.handle({ cmd: "listOrders", state: "Paid" });
     expect(res).toEqual({ ok: false, error: "Not logged in to Cardmarket: log in in this tab and sync again." });
   });
 
@@ -215,7 +215,7 @@ describe("Cardmarket agent", () => {
       "GET /en/Magic/Orders/Sales/Paid": page("sales-paid.html"),
       "GET /en/Magic/Orders/Sales/Paid?site=2": page("sales-paid.html"),
     });
-    expect(await agent.handle({ cmd: "listOrders", game: "mtg", state: "Paid" })).toEqual({ ok: true, value: ["1172001", "1172002"] });
+    expect(await agent.handle({ cmd: "listOrders", state: "Paid" })).toEqual({ ok: true, value: ["1172001", "1172002"] });
     expect(requests).toHaveLength(2);
   });
 
@@ -225,9 +225,9 @@ describe("Cardmarket agent", () => {
       "POST /en/Magic/PostGetAction/Order_SetTrackingNumber": page("list-done.html"),
       "POST /en/Magic/PostGetAction/Order_Send": page("list-done.html"),
     });
-    const order = await agent.handle({ cmd: "readOrder", game: "mtg", orderId: "1172001", state: "paid" });
+    const order = await agent.handle({ cmd: "readOrder", orderId: "1172001", state: "paid" });
     expect(order.ok && (order.value as { total: string }).total).toBe("51.30");
-    expect(await agent.handle({ cmd: "markShipped", game: "mtg", orderId: "1172001", trackingCode: "RR123IT" })).toEqual({ ok: true, value: undefined });
+    expect(await agent.handle({ cmd: "markShipped", orderId: "1172001", trackingCode: "RR123IT" })).toEqual({ ok: true, value: undefined });
     expect(requests.map((r) => r.method)).toEqual(["GET", "GET", "POST", "GET", "POST"]);
     expect(requests[2]!.body!.get("trackingNumber")).toBe("RR123IT");
     expect(requests[4]!.body!.get("idOrder")).toBe("1172001");
@@ -237,17 +237,17 @@ describe("Cardmarket agent", () => {
     const { agent, requests } = site({
       "GET /en/Magic/Account/Transactions/Details?referenceId=1172002": page("transactions-order.html"),
     });
-    expect(await agent.handle({ cmd: "readCommission", game: "mtg", orderId: "1172002" })).toEqual({ ok: true, value: "0.23" });
+    expect(await agent.handle({ cmd: "readCommission", orderId: "1172002" })).toEqual({ ok: true, value: "0.23" });
     expect(requests).toHaveLength(1);
   });
 
-  const SEARCH = "GET /en/Pokemon/Products/Search?searchString=Pikachu&mode=list";
+  const SEARCH = "GET /en/Magic/Products/Search?searchString=Pikachu&mode=list";
 
   it("reads every page of a search up to the hits, at a human pace", async () => {
     const routes: Record<string, Route> = { [SEARCH]: page("search-pikachu.html") };
     for (let p = 2; p <= 10; p++) routes[`${SEARCH}&site=${p}`] = page("search-pikachu.html"); // 297 hits → 10 pages
     const { agent, requests } = site(routes);
-    const out = await agent.handle({ cmd: "searchProducts", game: "pokemon", name: "Pikachu" });
+    const out = await agent.handle({ cmd: "searchProducts", name: "Pikachu" });
     expect(out.ok && (out.value as CmSearch)).toMatchObject({ hits: 297, complete: true });
     expect(requests).toHaveLength(10);
     requests.slice(1).forEach((r, i) => expect(r.at - requests[i]!.at).toBeGreaterThanOrEqual(MIN_REQUEST_GAP_MS));
@@ -255,13 +255,13 @@ describe("Cardmarket agent", () => {
 
   it("stops after page 1 when the hits exceed the cap", async () => {
     const { agent, requests } = site({ [SEARCH]: { body: fixture("cardmarket/search-pikachu.html").replace("297 Hits", "301 Hits") } });
-    expect(await agent.handle({ cmd: "searchProducts", game: "pokemon", name: "Pikachu" })).toEqual({ ok: true, value: { hits: 301, rows: [], complete: false } });
+    expect(await agent.handle({ cmd: "searchProducts", name: "Pikachu" })).toEqual({ ok: true, value: { hits: 301, rows: [], complete: false } });
     expect(requests).toHaveLength(1);
   });
 
   it("a short last page ends the search", async () => {
-    const { agent, requests } = site({ "GET /en/Pokemon/Products/Search?searchString=Evolving+Skies+Booster+Box&mode=list": page("search-evolving-skies-booster-box.html") });
-    const out = await agent.handle({ cmd: "searchProducts", game: "pokemon", name: "Evolving Skies Booster Box" });
+    const { agent, requests } = site({ "GET /en/Magic/Products/Search?searchString=Evolving+Skies+Booster+Box&mode=list": page("search-evolving-skies-booster-box.html") });
+    const out = await agent.handle({ cmd: "searchProducts", name: "Evolving Skies Booster Box" });
     expect(out.ok && (out.value as CmSearch).rows).toHaveLength(3);
     expect(requests).toHaveLength(1);
   });
@@ -269,14 +269,14 @@ describe("Cardmarket agent", () => {
   it("a search redirected to a product page gives that product", async () => {
     const url = "https://www.cardmarket.com/en/Magic/Products/Singles/Magic-2011/Lightning-Bolt";
     const { agent } = site({ "GET /en/Magic/Products/Search?searchString=Lightning+Bolt&mode=list": { body: fixture("cardmarket/product-m11-lightning-bolt.html"), url } });
-    const out = await agent.handle({ cmd: "searchProducts", game: "mtg", name: "Lightning Bolt" });
+    const out = await agent.handle({ cmd: "searchProducts", name: "Lightning Bolt" });
     expect(out.ok && (out.value as CmSearch)).toMatchObject({ hits: 1, complete: true, rows: [{ productId: 241866 }] });
   });
   // The fixtures were captured logged out: without the login forms they read as a logged-in page.
   const loggedIn = (name: string): Route => ({ body: fixture(`cardmarket/${name}`).replaceAll("User_Login", "User_Logout") });
   const BOLT = "https://www.cardmarket.com/en/Magic/Products/Singles/Fourth-Edition/Lightning-Bolt";
   const OFFERS = "GET /en/Magic/Products?idProduct=6213&language=1&minCondition=2&isFoil=N&isSigned=N&isAltered=N";
-  const want = { game: "mtg", productId: 6213, language: "EN", condition: "NM", foil: false };
+  const want = { productId: 6213, language: "EN", condition: "NM", foil: false };
 
   it("reads a product's offers with one paced GET of the filtered URL", async () => {
     const { agent, requests } = site({ [OFFERS]: { ...loggedIn("product-offers.html"), url: `${BOLT}?language=1&minCondition=2&isFoil=N&isSigned=N&isAltered=N` } });

@@ -13,7 +13,6 @@ use serde_json::{json, Map, Value};
 
 use super::catalog::image;
 use super::collection::blocking;
-use super::game::GameParam;
 use super::{ApiError, AppState};
 use crate::collection::items::FieldErrors;
 use crate::collection::query::like_contains;
@@ -354,7 +353,6 @@ fn session_json(conn: &Connection, s: &Session) -> Result<Value, ApiError> {
     Ok(json!({
         "uuid": s.uuid,
         "status": if s.saved { "saved" } else { "open" },
-        "game": "mtg",
         "expansion": s.expansion.as_ref().map(expansion_json),
         "default_condition": s.condition,
         "default_language": s.language,
@@ -413,7 +411,7 @@ const NO_RECOGNITION: &str = "Card recognition is not available until the catalo
 // ---- setup and sessions ----
 
 /// `GET /api/scan/setup/`.
-pub async fn setup(_: GameParam, State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+pub async fn setup(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
     // reading the index may take a while after a rebuild: not while holding the database
     let data_dir = state.data_dir.clone();
     let recognition = tokio::task::spawn_blocking(move || load_current(&data_dir).is_some())
@@ -455,20 +453,8 @@ pub async fn setup(_: GameParam, State(state): State<AppState>) -> Result<Json<V
     Ok(Json(body))
 }
 
-/// `?game=` of a listing: absent or blank is every game, anything but Magic is unknown.
-fn game_filter(params: &HashMap<String, String>) -> Result<(), ApiError> {
-    match params.get("game").map(|g| g.trim()) {
-        None | Some("") | Some("mtg") => Ok(()),
-        Some(_) => Err(ApiError::NotFound),
-    }
-}
-
 /// `GET /api/scan/sessions/`: the open sessions, most recent activity first.
-pub async fn sessions(
-    State(state): State<AppState>,
-    Query(params): Query<HashMap<String, String>>,
-) -> Result<Json<Value>, ApiError> {
-    game_filter(&params)?;
+pub async fn sessions(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
     let body = blocking(&state, |conn| {
         let mut results = Vec::new();
         for (session, activity) in scan::open_sessions(conn, SESSION_LIST_LIMIT)? {
@@ -488,16 +474,6 @@ pub async fn start(State(state): State<AppState>, bytes: Bytes) -> Result<Respon
     let body = body_object(&bytes)?;
     let body = blocking(&state, move |conn| {
         let mut f = Fields::new(&body);
-        match f.value("game", false, true) {
-            Some(Value::String(slug)) if slug == "mtg" => {}
-            Some(other) => {
-                let slug = other
-                    .as_str()
-                    .map_or_else(|| other.to_string(), str::to_owned);
-                f.fail("game", format!("Unknown game '{slug}'."));
-            }
-            None => {}
-        }
         let expansion_key = f.key("expansion_id", false, true);
         let condition = f
             .choice("condition", false, false, Condition::from_code)
@@ -980,7 +956,7 @@ pub async fn save(
         let saved = scan::save_session(conn, &uuid)?.ok_or(ApiError::NotFound)?;
         Ok(json!({
             "saved": saved,
-            "redirect": "/mtg/inventory",
+            "redirect": "/inventory",
             "messages": [{"level": "success", "text": format!("Saved {saved} cards.")}],
         }))
     })

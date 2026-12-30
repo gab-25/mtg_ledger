@@ -2,12 +2,10 @@
 //! certain match.
 
 use super::format::{is_singles_path, CmBulkRow, CmExpansionOption, CmSearch, CmSearchRow};
-use crate::sync::matching::{
-    certain, closest, has_variant, norm_name, number_matches, same_rarity, Certain,
-};
+use crate::sync::matching::{certain, closest, has_variant, norm_name, number_matches, Certain};
 use crate::sync::types::{Candidate, PlanItem};
 
-/// The displayed name without one trailing parenthetical: "Pikachu (JU 60)" -> "Pikachu".
+/// The displayed name without one trailing parenthetical: "Opt (V.2)" -> "Opt".
 // Only a trailing, un-nested "( ... )" is stripped; any other shape is kept and simply fails the name match (safe).
 pub fn cm_base_name(displayed: &str) -> String {
     let t = displayed.trim_end();
@@ -29,8 +27,8 @@ pub fn cm_refusal(item: &PlanItem) -> Option<&'static str> {
 /// The product of a plan item in a product search, only on a certain match: rows of the item's name (a version suffix
 /// stripped), singles for cards and the rest for sealed; (1) in the learned expansion, (2) in the expansion named like
 /// the set, (3) in an expansion whose name is the set's with more words after it, with the item's number, when no row is
-/// in the expansion of the set's own name, (4) with the number anywhere when every row of the name has one (never sealed
-/// or Yu-Gi-Oh!). A failure carries the closest rows.
+/// in the expansion of the set's own name, (4) with the number anywhere when every row of the name has one (never
+/// sealed). A failure carries the closest rows.
 pub fn pick_cm_product(item: &PlanItem, search: &CmSearch) -> Certain<CmSearchRow> {
     if let Some(refusal) = cm_refusal(item) {
         return Certain::Failed {
@@ -45,19 +43,14 @@ pub fn pick_cm_product(item: &PlanItem, search: &CmSearch) -> Certain<CmSearchRo
         };
     }
     let sealed = item.kind == "sealed";
-    let ygo = item.game == "yugioh";
     let name = norm_name(&item.name);
     let candidates: Vec<&CmSearchRow> = search
         .rows
         .iter()
-        .filter(|r| {
-            norm_name(&cm_base_name(&r.name)) == name
-                && is_singles_path(&r.path) != sealed
-                && (sealed || !ygo || same_rarity(&r.rarity, &item.rarity))
-        })
+        .filter(|r| norm_name(&cm_base_name(&r.name)) == name && is_singles_path(&r.path) != sealed)
         .collect();
 
-    let numbered = |r: &CmSearchRow| number_matches(&item.game, &item.collector_number, &r.number);
+    let numbered = |r: &CmSearchRow| number_matches(&item.collector_number, &r.number);
     let tier = |in_expansion: &dyn Fn(&CmSearchRow) -> bool| -> Vec<CmSearchRow> {
         let rows: Vec<&CmSearchRow> = candidates
             .iter()
@@ -110,7 +103,7 @@ pub fn pick_cm_product(item: &PlanItem, search: &CmSearch) -> Certain<CmSearchRo
         },
     ];
     // Rule 4 only when every candidate has a number: the item could be a number-less row of another expansion.
-    if !sealed && !ygo && candidates.iter().all(|r| !r.number.is_empty()) {
+    if !sealed && candidates.iter().all(|r| !r.number.is_empty()) {
         tiers.push(
             candidates
                 .iter()

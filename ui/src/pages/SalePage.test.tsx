@@ -1,7 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { useRouter } from "@tanstack/react-router";
 import userEvent from "@testing-library/user-event";
-import * as account from "../api/account";
 import * as collection from "../api/collection";
 import * as repricing from "../api/repricing";
 import * as api from "../api/sale";
@@ -58,16 +57,9 @@ function Probe({ back }: { back?: boolean }) {
 }
 
 describe("SalePage", () => {
-  it("pending badge is per game", async () => {
-    vi.mocked(api.getListings).mockResolvedValue(listings());
-    renderPage("/pokemon/sale");
-    await screen.findByRole("heading", { name: "Listings" });
-    expect(account.getMe).toHaveBeenCalledWith("pokemon");
-  });
-
   it("shows stats and listings, no Sync button (the Sync page syncs)", async () => {
     vi.mocked(api.getListings).mockResolvedValue(listings());
-    renderPage("/mtg/sale/");
+    renderPage("/sale/");
     expect(await screen.findByRole("heading", { name: "Listings" })).toBeInTheDocument();
     const stats = screen.getByRole("region", { name: "Sales summary" });
     expect(within(stats).getByText("€123")).toBeInTheDocument();
@@ -90,7 +82,7 @@ describe("SalePage", () => {
     expect(within(row).getByText("€0.80")).toBeInTheDocument();
     expect(within(row).getByText("To publish")).toHaveAttribute("data-tone", "warn");
     const edit = within(row).getByRole("link", { name: "Edit Counterspell on CardTrader" });
-    expect(edit).toHaveAttribute("href", "/mtg/sale?sell=7");
+    expect(edit).toHaveAttribute("href", "/sale?sell=7");
     expect(screen.getByRole("link", { name: "All" })).toHaveAttribute("aria-current", "true");
     expect(screen.getByText("Showing 1 listing")).toBeInTheDocument();
     expect(document.title).toBe("Listings · MTG Ledger");
@@ -100,60 +92,60 @@ describe("SalePage", () => {
     vi.mocked(api.getListings).mockResolvedValue(
       listings({ status: "paused", results: [sale({ foil: true, quantity: 2, status: "paused", badge: { label: "Paused", tone: "neutral" } })] }),
     );
-    renderPage("/mtg/sale/?status=paused");
+    renderPage("/sale/?status=paused");
     const row = within(await screen.findByRole("table")).getAllByRole("row")[1];
     expect(within(row).getByText("Foil")).toBeInTheDocument();
     expect(within(row).getByText("2")).toBeInTheDocument();
     expect(within(row).getByText("Paused", { selector: "[data-tone]" })).toHaveAttribute("data-tone", "off");
-    expect(api.getListings).toHaveBeenCalledWith("mtg", new URLSearchParams("status=paused"));
+    expect(api.getListings).toHaveBeenCalledWith(new URLSearchParams("status=paused"));
     const tabs = screen.getByRole("navigation", { name: "Filter by status" });
     expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(["Live", "Underpriced", "To publish", "Paused", "Errors", "All"]);
     expect(within(tabs).getByRole("link", { name: "Paused" })).toHaveAttribute("aria-current", "true");
-    expect(within(tabs).getByRole("link", { name: "Errors" })).toHaveAttribute("href", "/mtg/sale?status=error");
-    expect(within(tabs).getByRole("link", { name: "All" })).toHaveAttribute("href", "/mtg/sale");
+    expect(within(tabs).getByRole("link", { name: "Errors" })).toHaveAttribute("href", "/sale?status=error");
+    expect(within(tabs).getByRole("link", { name: "All" })).toHaveAttribute("href", "/sale");
   });
 
   it("an invalid status, market or listing and an unknown param are ignored, as in the API call and the URL", async () => {
     vi.mocked(api.getListings).mockResolvedValue(listings());
-    renderPage("/mtg/sale?status=boh&market=zz&sell=abc&zzz=1", <Probe />);
+    renderPage("/sale?status=boh&market=zz&sell=abc&zzz=1", <Probe />);
     await screen.findByRole("heading", { name: "Listings" });
-    expect(api.getListings).toHaveBeenLastCalledWith("mtg", new URLSearchParams());
-    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/mtg\/sale$/));
+    expect(api.getListings).toHaveBeenLastCalledWith(new URLSearchParams());
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/sale$/));
   });
 
   it("the Market column replaces the market switch: one market's KPIs, totals with two, kept by the tabs", async () => {
     vi.mocked(api.getListings).mockResolvedValue(listings());
     const user = userEvent.setup();
-    renderPage("/mtg/sale/?status=published", <Probe />);
+    renderPage("/sale/?status=published", <Probe />);
     await screen.findByRole("table");
     expect(screen.queryByRole("radiogroup", { name: "Market" })).not.toBeInTheDocument();
     vi.mocked(api.getListings).mockResolvedValue(listings({ market: "cm", status: "published", results: [sale({ market: "cm" })] }));
     await user.click(screen.getByRole("button", { name: /^Market, / }));
     await user.click(await screen.findByRole("checkbox", { name: "Cardmarket" }));
     await user.click(screen.getByRole("button", { name: "Apply" }));
-    await vi.waitFor(() => expect(api.getListings).toHaveBeenLastCalledWith("mtg", new URLSearchParams("status=published&market=cm")));
+    await vi.waitFor(() => expect(api.getListings).toHaveBeenLastCalledWith(new URLSearchParams("status=published&market=cm")));
     const stats = screen.getByRole("region", { name: "Sales summary" });
     expect(await within(stats).findByText("on Cardmarket")).toBeInTheDocument();
     expect(within(stats).getByText("€23")).toBeInTheDocument();
     expect(within(stats).getByText("all up to date")).toBeInTheDocument();
     const tabs = screen.getByRole("navigation", { name: "Filter by status" });
-    expect(within(tabs).getByRole("link", { name: "Errors" })).toHaveAttribute("href", "/mtg/sale?status=error&market=cm");
+    expect(within(tabs).getByRole("link", { name: "Errors" })).toHaveAttribute("href", "/sale?status=error&market=cm");
   });
 
   it("market=cm,ct shows the totals, not a market's KPIs", async () => {
     vi.mocked(api.getListings).mockResolvedValue(listings());
-    renderPage("/mtg/sale?market=cm,ct");
+    renderPage("/sale?market=cm,ct");
     const stats = await screen.findByRole("region", { name: "Sales summary" });
-    expect(api.getListings).toHaveBeenCalledWith("mtg", new URLSearchParams("market=cm,ct"));
+    expect(api.getListings).toHaveBeenCalledWith(new URLSearchParams("market=cm,ct"));
     expect(within(stats).getByText("€123")).toBeInTheDocument();
     expect(within(stats).getByText("1 Cardmarket · 3 CardTrader")).toBeInTheDocument();
   });
 
   it("to publish tab: its own status, between Live and Paused", async () => {
     vi.mocked(api.getListings).mockResolvedValue(listings());
-    renderPage("/mtg/sale?status=to_publish");
+    renderPage("/sale?status=to_publish");
     const tabs = await screen.findByRole("navigation", { name: "Filter by status" });
-    expect(api.getListings).toHaveBeenCalledWith("mtg", new URLSearchParams("status=to_publish"));
+    expect(api.getListings).toHaveBeenCalledWith(new URLSearchParams("status=to_publish"));
     expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(["Live", "Underpriced", "To publish", "Paused", "Errors", "All"]);
     expect(within(tabs).getByRole("link", { name: "To publish" })).toHaveAttribute("aria-current", "true");
     expect(within(tabs).getByRole("link", { name: "All" })).not.toHaveAttribute("aria-current");
@@ -169,15 +161,15 @@ describe("SalePage", () => {
       },
       results: [sale({ price: "9.00", market_price: "10.00", market_offers: 3, vs_market: "-10.0" })],
     }));
-    renderPage("/mtg/sale?status=published", <Probe />);
+    renderPage("/sale?status=published", <Probe />);
     const tabs = await screen.findByRole("navigation", { name: "Filter by status" });
     const underpriced = within(tabs).getByRole("link", { name: "Underpriced" });
-    expect(underpriced).toHaveAttribute("href", "/mtg/sale?below_market=1");
+    expect(underpriced).toHaveAttribute("href", "/sale?below_market=1");
     await userEvent.click(underpriced);
-    await vi.waitFor(() => expect(api.getListings).toHaveBeenLastCalledWith("mtg", new URLSearchParams("below_market=1")));
+    await vi.waitFor(() => expect(api.getListings).toHaveBeenLastCalledWith(new URLSearchParams("below_market=1")));
     await waitFor(() => expect(within(tabs).getByRole("link", { name: "Underpriced" })).toHaveAttribute("aria-current", "true"));
-    expect(within(tabs).getByRole("link", { name: "Live" })).toHaveAttribute("href", "/mtg/sale?status=published");
-    expect(within(tabs).getByRole("link", { name: "All" })).toHaveAttribute("href", "/mtg/sale");
+    expect(within(tabs).getByRole("link", { name: "Live" })).toHaveAttribute("href", "/sale?status=published");
+    expect(within(tabs).getByRole("link", { name: "All" })).toHaveAttribute("href", "/sale");
     const stats = screen.getByRole("region", { name: "Sales summary" });
     const kpi = within(stats).getByText("Underpriced").parentElement!;
     expect(kpi).toHaveTextContent(/^Underpriced31 Cardmarket · 2 CardTrader$/);
@@ -193,16 +185,16 @@ describe("SalePage", () => {
 
   it("Underpriced with nothing under the market says so; a status tab drops the filter", async () => {
     vi.mocked(api.getListings).mockResolvedValue(listings({ below_market: true, results: [] }));
-    renderPage("/mtg/sale?below_market=1");
+    renderPage("/sale?below_market=1");
     expect(await screen.findByText("No listing is priced under its market price.")).toBeInTheDocument();
     const tabs = screen.getByRole("navigation", { name: "Filter by status" });
-    expect(within(tabs).getByRole("link", { name: "Paused" })).toHaveAttribute("href", "/mtg/sale?status=paused");
+    expect(within(tabs).getByRole("link", { name: "Paused" })).toHaveAttribute("href", "/sale?status=paused");
   });
 
   it("vs market sorts and filters from its header; a dash without a gap", async () => {
     vi.mocked(api.getListings).mockResolvedValue(listings({ results: [sale({ vs_market: "4.0" }), sale({ item_id: 8, name: "Opt" })] }));
     const user = userEvent.setup();
-    renderPage("/mtg/sale");
+    renderPage("/sale");
     const table = await screen.findByRole("table");
     const names = within(table).getAllByRole("columnheader").map((h) => h.textContent);
     const gap = (name: string) => within(within(table).getByText(name).closest("tr")!).getAllByRole("cell")[names.indexOf("vs market")];
@@ -212,19 +204,19 @@ describe("SalePage", () => {
     await user.click(screen.getByRole("button", { name: /^vs market, / }));
     await user.type(await screen.findByLabelText("Max"), "-5");
     await user.click(screen.getByRole("button", { name: "Apply" }));
-    await vi.waitFor(() => expect(api.getListings).toHaveBeenLastCalledWith("mtg", new URLSearchParams("vs_market_max=-5")));
+    await vi.waitFor(() => expect(api.getListings).toHaveBeenLastCalledWith(new URLSearchParams("vs_market_max=-5")));
   });
 
   it("the Status column with two values: sent as a list, no tab active", async () => {
     vi.mocked(api.getListings).mockResolvedValue(listings());
     const user = userEvent.setup();
-    renderPage("/mtg/sale", <Probe />);
+    renderPage("/sale", <Probe />);
     await screen.findByRole("table");
     await user.click(screen.getByRole("button", { name: /^Status, / }));
     await user.click(await screen.findByRole("checkbox", { name: "To publish" }));
     await user.click(screen.getByRole("checkbox", { name: "Error" }));
     await user.click(screen.getByRole("button", { name: "Apply" }));
-    await vi.waitFor(() => expect(api.getListings).toHaveBeenLastCalledWith("mtg", new URLSearchParams("status=to_publish,error")));
+    await vi.waitFor(() => expect(api.getListings).toHaveBeenLastCalledWith(new URLSearchParams("status=to_publish,error")));
     const tabs = screen.getByRole("navigation", { name: "Filter by status" });
     for (const link of within(tabs).getAllByRole("link")) expect(link).not.toHaveAttribute("aria-current");
   });
@@ -232,50 +224,50 @@ describe("SalePage", () => {
   it("the search box writes q and shows its chip", async () => {
     vi.mocked(api.getListings).mockResolvedValue(listings());
     const user = userEvent.setup();
-    renderPage("/mtg/sale", <Probe />);
+    renderPage("/sale", <Probe />);
     await user.type(await screen.findByRole("searchbox", { name: "Search listings" }), "bolt{Enter}");
-    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/mtg\/sale\?q=bolt$/));
-    expect(api.getListings).toHaveBeenLastCalledWith("mtg", new URLSearchParams("q=bolt"));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/sale\?q=bolt$/));
+    expect(api.getListings).toHaveBeenLastCalledWith(new URLSearchParams("q=bolt"));
     expect(await screen.findByText("Search: bolt")).toBeInTheDocument();
   });
 
   it("typing refinements replace the history entry of the first search", async () => {
     vi.mocked(api.getListings).mockResolvedValue(listings());
-    renderPage("/mtg/sale", <Probe back />);
+    renderPage("/sale", <Probe back />);
     const box = await screen.findByRole("searchbox", { name: "Search listings" });
     await userEvent.type(box, "bol");
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("?q=bol"));
     await userEvent.type(box, "t");
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("?q=bolt"));
     fireEvent.click(screen.getByTestId("back")); // the first search was pushed, the refinement replaced it
-    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/mtg\/sale$/));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/sale$/));
   });
 
   it("the search box keeps what is typed when it is the search just run", async () => {
     vi.mocked(api.getListings).mockResolvedValue(listings());
     const user = userEvent.setup();
-    renderPage("/mtg/sale", <Probe />);
+    renderPage("/sale", <Probe />);
     const box = await screen.findByRole("searchbox", { name: "Search listings" });
     await user.type(box, "bolt ");
-    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/mtg\/sale\?q=bolt$/));
-    await waitFor(() => expect(api.getListings).toHaveBeenLastCalledWith("mtg", new URLSearchParams("q=bolt")));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/sale\?q=bolt$/));
+    await waitFor(() => expect(api.getListings).toHaveBeenLastCalledWith(new URLSearchParams("q=bolt")));
     expect(box).toHaveValue("bolt ");
   });
 
   it("with filters and no listings: says nothing matches", async () => {
     vi.mocked(api.getListings).mockResolvedValue(listings({ results: [] }));
-    renderPage("/mtg/sale?cond=NM");
+    renderPage("/sale?cond=NM");
     expect(await screen.findByText("No listings match these filters.")).toBeInTheDocument();
     expect(screen.queryByText(/No listings yet/)).not.toBeInTheDocument();
   });
 
   it("the Set menu offers the sets of every listing, not only of the filtered ones", async () => {
-    vi.mocked(api.getListings).mockImplementation(async (_game, params) =>
+    vi.mocked(api.getListings).mockImplementation(async (params) =>
       params.toString() === "" ? listings({ results: [sale(), sale({ item_id: 8, set_code: "MH2" })] }) : listings());
     const user = userEvent.setup();
-    renderPage("/mtg/sale?set=DMR");
+    renderPage("/sale?set=DMR");
     await screen.findByRole("table");
-    await waitFor(() => expect(api.getListings).toHaveBeenCalledWith("mtg", new URLSearchParams()));
+    await waitFor(() => expect(api.getListings).toHaveBeenCalledWith(new URLSearchParams()));
     await user.click(screen.getByRole("button", { name: /^Card, / }));
     expect(await screen.findByRole("checkbox", { name: "DMR" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "MH2" })).not.toBeChecked();
@@ -284,7 +276,7 @@ describe("SalePage", () => {
   it("a legacy lower-case ?set= shows once, as the set code, checked", async () => {
     vi.mocked(api.getListings).mockResolvedValue(listings());
     const user = userEvent.setup();
-    renderPage("/mtg/sale?set=dmr");
+    renderPage("/sale?set=dmr");
     await screen.findByRole("table");
     await user.click(screen.getByRole("button", { name: /^Card, / }));
     expect(await screen.findByRole("checkbox", { name: "DMR" })).toBeChecked();
@@ -294,12 +286,12 @@ describe("SalePage", () => {
   it("keeps the table and the search box while the next listings load", async () => {
     vi.mocked(api.getListings).mockResolvedValue(listings());
     const user = userEvent.setup();
-    renderPage("/mtg/sale");
+    renderPage("/sale");
     await screen.findByRole("table");
     vi.mocked(api.getListings).mockReturnValue(new Promise(() => {}));
     await user.click(screen.getByRole("button", { name: /^Your price, / }));
     await user.click(await screen.findByRole("button", { name: "Descending" }));
-    await vi.waitFor(() => expect(api.getListings).toHaveBeenLastCalledWith("mtg", new URLSearchParams("ordering=-price")));
+    await vi.waitFor(() => expect(api.getListings).toHaveBeenLastCalledWith(new URLSearchParams("ordering=-price")));
     expect(screen.getByText("Counterspell")).toBeInTheDocument();
     expect(screen.getByRole("searchbox", { name: "Search listings" })).toBeInTheDocument();
   });
@@ -307,10 +299,10 @@ describe("SalePage", () => {
   it("sorts by Your price from its header", async () => {
     vi.mocked(api.getListings).mockResolvedValue(listings());
     const user = userEvent.setup();
-    renderPage("/mtg/sale");
+    renderPage("/sale");
     await user.click(await screen.findByRole("button", { name: /^Your price, / }));
     await user.click(await screen.findByRole("button", { name: "Descending" }));
-    await vi.waitFor(() => expect(api.getListings).toHaveBeenLastCalledWith("mtg", new URLSearchParams("ordering=-price")));
+    await vi.waitFor(() => expect(api.getListings).toHaveBeenLastCalledWith(new URLSearchParams("ordering=-price")));
   });
 
   it("a rejected listing shows why, and when it was listed", async () => {
@@ -322,7 +314,7 @@ describe("SalePage", () => {
         badge: { label: "Rejected", tone: "danger" },
       })],
     }));
-    renderPage("/mtg/sale/?status=error");
+    renderPage("/sale/?status=error");
     const row = within(await screen.findByRole("table")).getAllByRole("row")[1];
     expect(within(row).getByText("Price below the €0.02 minimum.")).toBeInTheDocument();
     expect(within(row).getByText("Rejected")).toHaveAttribute("data-tone", "bad");
@@ -337,7 +329,7 @@ describe("SalePage", () => {
         { name: "Kirk, Commanding Officer", expansion: "Star Trek", number: "243", id: null },
       ] } })],
     }));
-    renderPage("/mtg/sale/");
+    renderPage("/sale/");
     const row = within(await screen.findByRole("table")).getAllByRole("row")[1];
     expect(within(row).getByText("Not found on CardTrader: no certain CardTrader blueprint (none found)")).toBeInTheDocument();
   });
@@ -350,7 +342,7 @@ describe("SalePage", () => {
         { name: "Kirk, Commanding Officer", expansion: "Star Trek", number: "243", id: null },
       ] } })],
     }));
-    renderPage("/mtg/sale/");
+    renderPage("/sale/");
     const row = within(await screen.findByRole("table")).getAllByRole("row")[1];
     expect(within(row).getAllByText(/no certain CardTrader blueprint/)).toHaveLength(1);
   });
@@ -360,7 +352,7 @@ describe("SalePage", () => {
       results: [sale({ market: "cm" }), sale({ market: "ct" }), sale({ item_id: 8, name: "Opt", market: "ct" })],
     }));
     vi.mocked(api.bulkListings).mockResolvedValue({ messages: [{ level: "success", text: "Paused 1 listing." }] });
-    renderPage("/mtg/sale/");
+    renderPage("/sale/");
     await screen.findByRole("table");
     expect(screen.queryByRole("toolbar", { name: "Bulk actions" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("checkbox", { name: "Select Counterspell on Cardmarket" }));
@@ -396,7 +388,7 @@ describe("SalePage", () => {
     vi.mocked(repricing.adhocReprice).mockImplementation((async (data: repricing.AdhocFields) => data.dry_run
       ? { results: [{ item_id: 7, name: "Counterspell", now: { cm: null, ct: "11.00" }, new: { cm: null, ct: "11.75" }, note: "" }] }
       : { messages: [{ level: "success", text: "Repriced 1 listing." }] }) as typeof repricing.adhocReprice);
-    renderPage("/mtg/sale");
+    renderPage("/sale");
     await screen.findByRole("table");
     await userEvent.click(screen.getByRole("checkbox", { name: "Select Counterspell on CardTrader" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Select Opt on CardTrader" }));
@@ -422,39 +414,39 @@ describe("SalePage", () => {
 
   it("no listings: an empty state", async () => {
     vi.mocked(api.getListings).mockResolvedValue(listings({ stats: ZERO, by_market: { cm: ZERO, ct: ZERO }, results: [] }));
-    renderPage("/mtg/sale/");
+    renderPage("/sale/");
     const empty = await screen.findByText(/Press “Sell” on a card of your/);
-    expect(within(empty).getByRole("link", { name: "inventory" })).toHaveAttribute("href", "/mtg/inventory");
+    expect(within(empty).getByRole("link", { name: "inventory" })).toHaveAttribute("href", "/inventory");
     expect(screen.queryByRole("button", { name: "List cards" })).not.toBeInTheDocument();
   });
 
   it("a sold listing is a grey pill", async () => {
     vi.mocked(api.getListings).mockResolvedValue(listings({ results: [sale({ status: "sold", badge: { label: "Sold", tone: "neutral" } })] }));
-    renderPage("/mtg/sale/");
+    renderPage("/sale/");
     const row = within(await screen.findByRole("table")).getAllByRole("row")[1];
     expect(within(row).getByText("Sold")).toHaveAttribute("data-tone", "off");
   });
 
   it("CardTrader not connected: a banner links to the account", async () => {
     vi.mocked(api.getListings).mockResolvedValue(listings());
-    renderPage("/mtg/sale/");
+    renderPage("/sale/");
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveAttribute("data-variant", "warning");
     expect(alert).toHaveTextContent("CardTrader is not connected.");
     expect(alert).toHaveTextContent("sync it from the Sync page");
-    expect(within(alert).getByRole("link", { name: "Connect CardTrader" })).toHaveAttribute("href", "/mtg/settings#markets");
+    expect(within(alert).getByRole("link", { name: "Connect CardTrader" })).toHaveAttribute("href", "/settings#markets");
   });
 
   it("CardTrader sync failed: a red banner to reconnect", async () => {
     vi.useFakeTimers({ now: new Date("2026-11-23T12:00:00Z"), toFake: ["Date"] });
     mockMe({ ...me(), markets: [{ code: "ct", name: "CardTrader", connected: true, status: "error", last_sync: "2026-11-23T10:00:00Z" }] });
     vi.mocked(api.getListings).mockResolvedValue(listings());
-    renderPage("/mtg/sale/");
+    renderPage("/sale/");
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveAttribute("data-variant", "error");
     expect(alert).toHaveTextContent("CardTrader stopped syncing.");
     expect(alert).toHaveTextContent("Last sync 2 hours ago.");
-    expect(within(alert).getByRole("link", { name: "Reconnect CardTrader" })).toHaveAttribute("href", "/mtg/settings#markets");
+    expect(within(alert).getByRole("link", { name: "Reconnect CardTrader" })).toHaveAttribute("href", "/settings#markets");
     expect(within(alert).queryByRole("button")).not.toBeInTheDocument();
     expect(screen.getByText("Last CardTrader sync 2 hours ago")).toBeInTheDocument();
     vi.useRealTimers();
@@ -463,7 +455,7 @@ describe("SalePage", () => {
   it("CardTrader in sync: no banner", async () => {
     mockMe({ ...me(), markets: [{ code: "ct", name: "CardTrader", connected: true, status: "ok", last_sync: null }] });
     vi.mocked(api.getListings).mockResolvedValue(listings());
-    renderPage("/mtg/sale/");
+    renderPage("/sale/");
     await screen.findByRole("table");
     await screen.findByText("Counterspell");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -477,7 +469,7 @@ describe("SalePage", () => {
         sale({ item_id: 8, name: "Brainstorm", market: "cm" }),
       ],
     }));
-    renderPage("/mtg/sale/");
+    renderPage("/sale/");
     const table = await screen.findByRole("table");
     const names = within(table).getAllByRole("columnheader").map((h) => h.textContent);
     const col = names.indexOf("Market price");
@@ -490,7 +482,7 @@ describe("SalePage", () => {
 
   it("a listing without a price waits for the next sync", async () => {
     vi.mocked(api.getListings).mockResolvedValue(listings({ results: [sale({ price: null })] }));
-    renderPage("/mtg/sale/");
+    renderPage("/sale/");
     const table = await screen.findByRole("table");
     const names = within(table).getAllByRole("columnheader").map((h) => h.textContent);
     const [, row] = within(table).getAllByRole("row");

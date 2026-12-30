@@ -64,19 +64,19 @@ export interface ArticleFields {
 
 export type AgentRequest =
   | { cmd: "whoami" }
-  | { cmd: "readStock"; game: string }
-  | ({ cmd: "listArticle"; game: string; productId: number; quantity: number } & ArticleFields)
-  | ({ cmd: "editArticle"; game: string; articleId: string; copies: number } & ArticleFields)
-  | { cmd: "changeAmount"; game: string; articleId: string; delta: number }
-  | { cmd: "listOrders"; game: string; state: "Paid" | "Sent"; maxPages?: number }
-  | { cmd: "readOrder"; game: string; orderId: string; state: "paid" | "sent" }
-  | { cmd: "readCommission"; game: string; orderId: string }
-  | { cmd: "markShipped"; game: string; orderId: string; trackingCode: string }
-  | { cmd: "searchProducts"; game: string; name: string }
-  | { cmd: "bulkExpansions"; game: string }
-  | { cmd: "readBulkExpansion"; game: string; idExpansion: number }
-  | { cmd: "bulkList"; game: string; rows: BulkRow[] }
-  | ({ cmd: "readOffers"; game: string; productId: number } & OffersFilter);
+  | { cmd: "readStock" }
+  | ({ cmd: "listArticle"; productId: number; quantity: number } & ArticleFields)
+  | ({ cmd: "editArticle"; articleId: string; copies: number } & ArticleFields)
+  | { cmd: "changeAmount"; articleId: string; delta: number }
+  | { cmd: "listOrders"; state: "Paid" | "Sent"; maxPages?: number }
+  | { cmd: "readOrder"; orderId: string; state: "paid" | "sent" }
+  | { cmd: "readCommission"; orderId: string }
+  | { cmd: "markShipped"; orderId: string; trackingCode: string }
+  | { cmd: "searchProducts"; name: string }
+  | { cmd: "bulkExpansions" }
+  | { cmd: "readBulkExpansion"; idExpansion: number }
+  | { cmd: "bulkList"; rows: BulkRow[] }
+  | ({ cmd: "readOffers"; productId: number } & OffersFilter);
 
 /** What a bulk listing post answered: refusals are answers (ok false), not errors. */
 export interface BulkListAnswer {
@@ -142,25 +142,25 @@ export class Agent {
   }
 
   /** The session's form token: the tab's page, a page read already, else the first expansion's bulk listing page. */
-  private async ensureToken(game: string, fresh = false): Promise<string> {
+  private async ensureToken(fresh = false): Promise<string> {
     if (!fresh) this.token ??= parseCmToken(this.deps.document);
     if (!this.token) {
-      const [first] = parseBulkExpansions((await this.page(URLS.bulkListing(game))).doc);
-      if (first) await this.page(URLS.bulkListing(game, first.id));
+      const [first] = parseBulkExpansions((await this.page(URLS.bulkListing())).doc);
+      if (first) await this.page(URLS.bulkListing(first.id));
     }
     if (!this.token) throw new Error("No form token (__cmtkn) found on Cardmarket's pages.");
     return this.token;
   }
 
   /** Post an AJAX action with the session token; an expired form gets a fresh token and one more try. */
-  private async tokenPost(game: string, action: string, fields: Array<[string, string]>): Promise<string> {
+  private async tokenPost(action: string, fields: Array<[string, string]>): Promise<string> {
     for (let attempt = 0; ; attempt++) {
       const body = new FormData();
-      body.set("__cmtkn", await this.ensureToken(game, attempt > 0)); // a retry never takes the tab's (stale) token
+      body.set("__cmtkn", await this.ensureToken(attempt > 0)); // a retry never takes the tab's (stale) token
       for (const [k, v] of fields) body.append(k, v);
-      const resp = await this.paced(URLS.ajax(game, action), { method: "POST", body });
+      const resp = await this.paced(URLS.ajax(action), { method: "POST", body });
       const text = await resp.text();
-      if (!resp.ok) throw new Error(`Cardmarket answered ${resp.status} for ${URLS.ajax(game, action)}`);
+      if (!resp.ok) throw new Error(`Cardmarket answered ${resp.status} for ${URLS.ajax(action)}`);
       if (attempt === 0 && isInvalidFormMessage(parseAjaxResponse(text).message)) {
         this.token = null;
         continue;
@@ -173,14 +173,14 @@ export class Agent {
     return { username: parseUsername(this.deps.document) };
   }
 
-  /** Every article of the game's "My Offers", category by category, page by page. */
-  async readStock(game: string): Promise<StockRow[]> {
-    const index = await this.page(URLS.offers(game));
+  /** Every article of "My Offers", category by category, page by page. */
+  async readStock(): Promise<StockRow[]> {
+    const index = await this.page(URLS.offers());
     const rows: StockRow[] = [];
     for (const category of parseOffersCategories(index.doc)) {
       for (let page = 1; page <= MAX_OFFER_PAGES; page++) {
-        const current = await this.page(URLS.offersCategory(game, category, page));
-        this.rememberAmountPrefix(game, current.text);
+        const current = await this.page(URLS.offersCategory(category, page));
+        this.rememberAmountPrefix(current.text);
         const found = parseOffersPage(current.doc).filter((r) => !rows.some((o) => o.market_listing_id === r.market_listing_id));
         rows.push(...found);
         if (!found.length || page >= parsePagination(current.doc).pages) break;
@@ -190,8 +190,8 @@ export class Agent {
   }
 
   /** Put a product on sale with the sell form of its page (sealed products: their bulk listing is not verified). */
-  async listArticle(game: string, productId: number, quantity: number, fields: ArticleFields): Promise<{ message: string | null }> {
-    const url = URLS.product(game, productId);
+  async listArticle(productId: number, quantity: number, fields: ArticleFields): Promise<{ message: string | null }> {
+    const url = URLS.product(productId);
     const start = await this.page(url);
     const form = this.form(start.doc, SEL.listForm, "Sell", url);
     const data = formData(form);
@@ -204,26 +204,26 @@ export class Agent {
   }
 
   /** Change price, condition, language, foil and comment of all `copies` copies of an article: one post. */
-  async editArticle(game: string, articleId: string, copies: number, fields: ArticleFields): Promise<{ message: string | null }> {
+  async editArticle(articleId: string, copies: number, fields: ArticleFields): Promise<{ message: string | null }> {
     const data: Array<[string, string]> = [
       ["showUserOffersRow", "1"], ["originTable", "userOffers"],
       ...Object.entries(directEditFields(articleId, { ...fields, copies })),
     ];
-    const { ok, message } = parseAjaxResponse(await this.tokenPost(game, EDIT_ACTION, data));
+    const { ok, message } = parseAjaxResponse(await this.tokenPost(EDIT_ACTION, data));
     if (!ok) throw new Error(`Cardmarket refused to edit article ${articleId}: ${message ?? "no message"}`);
     return { message };
   }
 
-  /** The game's expansions, as the bulk listing's select names them. */
-  async bulkExpansions(game: string): Promise<CmExpansionOption[]> {
-    return parseBulkExpansions((await this.page(URLS.bulkListing(game))).doc);
+  /** The expansions, as the bulk listing's select names them. */
+  async bulkExpansions(): Promise<CmExpansionOption[]> {
+    return parseBulkExpansions((await this.page(URLS.bulkListing())).doc);
   }
 
   /** Every product of an expansion, from its bulk listing pages. */
-  async readBulkExpansion(game: string, idExpansion: number): Promise<CmBulkRow[]> {
+  async readBulkExpansion(idExpansion: number): Promise<CmBulkRow[]> {
     const rows: CmBulkRow[] = [];
     for (let page = 1; page <= MAX_BULK_PAGES; page++) {
-      const current = await this.page(URLS.bulkListing(game, idExpansion, page));
+      const current = await this.page(URLS.bulkListing(idExpansion, page));
       rows.push(...parseBulkPage(current.doc).filter((r) => !rows.some((o) => o.productId === r.productId)));
       if (page >= parsePagination(current.doc).pages) break;
     }
@@ -231,30 +231,30 @@ export class Agent {
   }
 
   /** List up to 100 articles with one bulk listing post. */
-  async bulkList(game: string, rows: BulkRow[]): Promise<BulkListAnswer> {
-    return parseBulkAnswer(await this.tokenPost(game, BULK_ACTION, bulkFields(rows)));
+  async bulkList(rows: BulkRow[]): Promise<BulkListAnswer> {
+    return parseBulkAnswer(await this.tokenPost(BULK_ACTION, bulkFields(rows)));
   }
 
   /** Add (delta > 0) or remove (delta < 0) copies of an article: the offers page's +/- buttons. */
-  async changeAmount(game: string, articleId: string, delta: number): Promise<{ message: string | null }> {
+  async changeAmount(articleId: string, delta: number): Promise<{ message: string | null }> {
     if (!Number.isInteger(delta) || delta === 0) throw new Error(`Invalid quantity change ${delta}.`);
-    let prefix = this.amountPrefix.get(game);
+    let prefix = this.amountPrefix;
     if (!prefix) {
-      const [category] = parseOffersCategories((await this.page(URLS.offers(game))).doc);
-      if (category) this.rememberAmountPrefix(game, (await this.page(URLS.offersCategory(game, category))).text);
-      prefix = this.amountPrefix.get(game);
+      const [category] = parseOffersCategories((await this.page(URLS.offers())).doc);
+      if (category) this.rememberAmountPrefix((await this.page(URLS.offersCategory(category))).text);
+      prefix = this.amountPrefix;
     }
     if (!prefix) throw new Error("No quantity buttons found on Cardmarket's offers page.");
     const data = new FormData();
     data.set("args", amountArgs(prefix, articleId, delta));
-    return this.ajax(URLS.ajax(game), data, `change the quantity of article ${articleId}`);
+    return this.ajax(URLS.ajax(), data, `change the quantity of article ${articleId}`);
   }
 
-  private amountPrefix = new Map<string, string>();
+  private amountPrefix: string | null = null;
 
-  private rememberAmountPrefix(game: string, html: string): void {
+  private rememberAmountPrefix(html: string): void {
     const prefix = parseAmountArgsPrefix(html);
-    if (prefix) this.amountPrefix.set(game, prefix);
+    if (prefix) this.amountPrefix = prefix;
   }
 
   private async ajax(url: string, body: FormData, what: string): Promise<{ message: string | null }> {
@@ -266,10 +266,10 @@ export class Agent {
     return { message };
   }
 
-  async listOrders(game: string, state: "Paid" | "Sent", maxPages = MAX_ORDER_PAGES): Promise<string[]> {
+  async listOrders(state: "Paid" | "Sent", maxPages = MAX_ORDER_PAGES): Promise<string[]> {
     const ids: string[] = [];
     for (let page = 1; page <= maxPages; page++) {
-      const found = parseSalesList((await this.page(URLS.sales(game, state, page))).doc);
+      const found = parseSalesList((await this.page(URLS.sales(state, page))).doc);
       const fresh = found.filter((id) => !ids.includes(id));
       if (!fresh.length) break;
       ids.push(...fresh);
@@ -277,17 +277,17 @@ export class Agent {
     return ids;
   }
 
-  async readOrder(game: string, orderId: string, state: "paid" | "sent"): Promise<OrderRow> {
-    return parseOrderPage((await this.page(URLS.order(game, orderId))).doc, orderId, state);
+  async readOrder(orderId: string, state: "paid" | "sent"): Promise<OrderRow> {
+    return parseOrderPage((await this.page(URLS.order(orderId))).doc, orderId, state);
   }
 
   /** The commission Cardmarket took on an order ("0.23"), from the account's transactions; null when not posted yet. */
-  async readCommission(game: string, orderId: string): Promise<string | null> {
-    return parseOrderCommission((await this.page(URLS.orderTransactions(game, orderId))).doc, orderId);
+  async readCommission(orderId: string): Promise<string | null> {
+    return parseOrderCommission((await this.page(URLS.orderTransactions(orderId))).doc, orderId);
   }
 
-  async markShipped(game: string, orderId: string, trackingCode: string): Promise<void> {
-    const url = URLS.order(game, orderId);
+  async markShipped(orderId: string, trackingCode: string): Promise<void> {
+    const url = URLS.order(orderId);
     let current = await this.page(url);
     const code = trackingCode.trim();
     if (code) {
@@ -308,8 +308,8 @@ export class Agent {
    * Every product of a list-mode search for `name`, page by page. A search over MAX_SEARCH_PAGES pages is not read
    * (complete: false); one redirected to a product page gives that product alone.
    */
-  async searchProducts(game: string, name: string): Promise<CmSearch> {
-    const first = await this.page(URLS.search(game, name));
+  async searchProducts(name: string): Promise<CmSearch> {
+    const first = await this.page(URLS.search(name));
     if (!isSearchUrl(first.url)) {
       const row = parseProductInfo(first.doc, first.url);
       return { hits: row ? 1 : 0, rows: row ? [row] : [], complete: true };
@@ -321,7 +321,7 @@ export class Agent {
     const add = (page: CmSearchRow[]) => rows.push(...page.filter((r) => !rows.some((o) => o.productId === r.productId)));
     add(found);
     for (let page = 2; found.length >= SEARCH_PAGE_SIZE && rows.length < hits && page <= MAX_SEARCH_PAGES; page++) {
-      found = parseSearchPage((await this.page(URLS.search(game, name, page))).doc);
+      found = parseSearchPage((await this.page(URLS.search(name, page))).doc);
       add(found);
     }
     return { hits, rows, complete: true };
@@ -331,8 +331,8 @@ export class Agent {
    * The offers of a product with the listing's language, condition (or better) and foil: one GET of the filtered
    * product URL; when its redirect dropped the filter, the product page once more with it.
    */
-  async readOffers(game: string, productId: number, filter: OffersFilter): Promise<Offer[]> {
-    let current = await this.page(URLS.productOffers(game, productId, filter));
+  async readOffers(productId: number, filter: OffersFilter): Promise<Offer[]> {
+    let current = await this.page(URLS.productOffers(productId, filter));
     const final = new URL(current.url);
     if (!final.searchParams.has("language")) {
       current = await this.page(`${final.origin}${final.pathname}?${offersQuery(filter)}`);
@@ -346,33 +346,33 @@ export class Agent {
         case "whoami":
           return { ok: true, value: this.whoami() };
         case "readStock":
-          return { ok: true, value: await this.readStock(req.game) };
+          return { ok: true, value: await this.readStock() };
         case "listArticle":
-          return { ok: true, value: await this.listArticle(req.game, req.productId, req.quantity, req) };
+          return { ok: true, value: await this.listArticle(req.productId, req.quantity, req) };
         case "editArticle":
-          return { ok: true, value: await this.editArticle(req.game, req.articleId, req.copies, req) };
+          return { ok: true, value: await this.editArticle(req.articleId, req.copies, req) };
         case "changeAmount":
-          return { ok: true, value: await this.changeAmount(req.game, req.articleId, req.delta) };
+          return { ok: true, value: await this.changeAmount(req.articleId, req.delta) };
         case "listOrders":
-          return { ok: true, value: await this.listOrders(req.game, req.state, req.maxPages) };
+          return { ok: true, value: await this.listOrders(req.state, req.maxPages) };
         case "readOrder":
-          return { ok: true, value: await this.readOrder(req.game, req.orderId, req.state) };
+          return { ok: true, value: await this.readOrder(req.orderId, req.state) };
         case "readCommission":
-          return { ok: true, value: await this.readCommission(req.game, req.orderId) };
+          return { ok: true, value: await this.readCommission(req.orderId) };
         case "markShipped":
-          return { ok: true, value: await this.markShipped(req.game, req.orderId, req.trackingCode) };
+          return { ok: true, value: await this.markShipped(req.orderId, req.trackingCode) };
         case "searchProducts":
-          return { ok: true, value: await this.searchProducts(req.game, req.name) };
+          return { ok: true, value: await this.searchProducts(req.name) };
         case "bulkExpansions":
-          return { ok: true, value: await this.bulkExpansions(req.game) };
+          return { ok: true, value: await this.bulkExpansions() };
         case "readBulkExpansion":
-          return { ok: true, value: await this.readBulkExpansion(req.game, req.idExpansion) };
+          return { ok: true, value: await this.readBulkExpansion(req.idExpansion) };
         case "bulkList":
-          return { ok: true, value: await this.bulkList(req.game, req.rows) };
+          return { ok: true, value: await this.bulkList(req.rows) };
         case "readOffers":
           return {
             ok: true,
-            value: await this.readOffers(req.game, req.productId, { language: req.language, condition: req.condition, foil: req.foil, sealed: req.sealed }),
+            value: await this.readOffers(req.productId, { language: req.language, condition: req.condition, foil: req.foil, sealed: req.sealed }),
           };
       }
     } catch (exc) {

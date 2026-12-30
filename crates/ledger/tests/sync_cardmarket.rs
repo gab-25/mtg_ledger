@@ -81,46 +81,35 @@ fn done(listing_id: i64, market_listing_id: &str) -> ChangeResult {
 // ---- splitPlan --------------------------------------------------------------------------------------------------
 
 #[test]
-fn split_plan_groups_by_game_and_fails_what_cardmarket_cant_take() {
+fn split_plan_keeps_what_cardmarket_can_take_and_fails_the_rest() {
     let fine = change(|_| {});
     let no_product = change(|c| c.item.cm_product_id = None);
     let no_name = change(|c| {
         c.item.cm_product_id = None;
         c.item.name = String::new();
     });
-    let unknown_game = change(|c| c.item.game = "nope".into());
     let never_published = change(|c| c.action = PlanAction::Delete);
     let remove = change(|c| {
         c.action = PlanAction::Delete;
         c.market_listing_id = "5".into();
     });
-    let poke = change(|c| c.item.game = "pokemon".into());
+    let other = change(|_| {});
     let (work, failed_) = split_plan(&[
         fine.clone(),
         no_product.clone(),
         no_name.clone(),
-        unknown_game.clone(),
         never_published.clone(),
         remove.clone(),
-        poke.clone(),
+        other.clone(),
     ]);
-    let grouped: Vec<(String, Vec<i64>)> = work
-        .iter()
-        .map(|w| {
-            (
-                w.game.clone(),
-                w.changes.iter().map(|c| c.listing_id).collect(),
-            )
-        })
-        .collect();
+    let kept: Vec<i64> = work.iter().map(|c| c.listing_id).collect();
     assert_eq!(
-        grouped,
+        kept,
         vec![
-            (
-                "mtg".to_owned(),
-                vec![fine.listing_id, no_product.listing_id, remove.listing_id]
-            ),
-            ("pokemon".to_owned(), vec![poke.listing_id]),
+            fine.listing_id,
+            no_product.listing_id,
+            remove.listing_id,
+            other.listing_id
         ]
     );
     assert_eq!(
@@ -130,7 +119,6 @@ fn split_plan_groups_by_game_and_fails_what_cardmarket_cant_take() {
             .collect::<Vec<_>>(),
         vec![
             (no_name.listing_id, false),
-            (unknown_game.listing_id, false),
             (never_published.listing_id, true)
         ]
     );
@@ -553,7 +541,7 @@ struct Opts {
     commissions: HashMap<String, &'static str>,
 }
 
-/// A Cardmarket whose mtg stock follows the page actions (listing, edit, +/-).
+/// A Cardmarket whose stock follows the page actions (listing, edit, +/-).
 struct CmAgent {
     o: Opts,
     calls: Vec<Value>,
@@ -614,7 +602,7 @@ impl CmAgent {
         self.calls
             .iter()
             .map(|c| {
-                ["cmd", "game", "articleId", "delta", "state", "orderId"]
+                ["cmd", "articleId", "delta", "state", "orderId"]
                     .iter()
                     .filter_map(|k| match &c[*k] {
                         Value::Null => None,
@@ -655,11 +643,7 @@ impl AgentCall for CmAgent {
                 if self.o.fail_after_read && self.reads > 1 {
                     return Err(Error::Source("Cardmarket answered 503".into()));
                 }
-                if req["game"] == "mtg" {
-                    Value::Array(self.stock.iter().map(stock_json).collect())
-                } else {
-                    json!([])
-                }
+                Value::Array(self.stock.iter().map(stock_json).collect())
             }
             "listArticle" => {
                 let r = self.new_row(|r| {
@@ -746,12 +730,8 @@ impl AgentCall for CmAgent {
                 json!({"message": null})
             }
             "listOrders" => {
-                let key = format!(
-                    "{}:{}",
-                    req["game"].as_str().unwrap(),
-                    req["state"].as_str().unwrap()
-                );
-                json!(self.o.orders.get(&key).cloned().unwrap_or_default())
+                let key = req["state"].as_str().unwrap();
+                json!(self.o.orders.get(key).cloned().unwrap_or_default())
             }
             "searchProducts" => {
                 let name = req["name"].as_str().unwrap();
@@ -777,24 +757,26 @@ impl AgentCall for CmAgent {
 fn plan_of(changes: Vec<PlanChange>) -> Plan {
     Plan {
         market: MarketCode::Cm,
-        games: None,
+        has_listings: false,
         changes,
         unpriced: None,
         fees_wanted: None,
     }
 }
 
-fn games(slugs: &[&str]) -> Vec<String> {
-    slugs.iter().map(|s| (*s).to_owned()).collect()
+fn strings(values: &[&str]) -> Vec<String> {
+    values.iter().map(|s| (*s).to_owned()).collect()
 }
 
 async fn run_with(
     agent: &mut CmAgent,
     changes: Vec<PlanChange>,
-    games: &[&str],
+    has_listings: bool,
 ) -> (Result<()>, MarketRunOutput) {
     let mut out = MarketRunOutput::default();
-    let result = cardmarket::run(agent, &plan_of(changes), &self::games(games), &mut out).await;
+    let mut plan = plan_of(changes);
+    plan.has_listings = has_listings;
+    let result = cardmarket::run(agent, &plan, &mut out).await;
     (result, out)
 }
 
@@ -809,8 +791,7 @@ fn results_of(results: &[ChangeResult], ids: &[i64]) -> Vec<ChangeResult> {
 // ---- runCardmarket ----------------------------------------------------------------------------------------------
 
 #[tokio::test]
-async fn reads_the_stock_applies_each_change_with_its_page_action_reads_it_again_then_the_orders_of_every_game(
-) {
+async fn reads_the_stock_applies_each_change_with_its_page_action_reads_it_again_then_the_orders() {
     let create = change(|c| {
         c.quantity = 2;
         c.price = "10".into();
@@ -832,14 +813,8 @@ async fn reads_the_stock_applies_each_change_with_its_page_action_reads_it_again
     });
     let mut agent = CmAgent::new(Opts {
         orders: [
-            (
-                "mtg:Paid".to_owned(),
-                vec!["11".to_owned(), "12".to_owned()],
-            ),
-            (
-                "mtg:Sent".to_owned(),
-                vec!["12".to_owned(), "13".to_owned()],
-            ),
+            ("Paid".to_owned(), vec!["11".to_owned(), "12".to_owned()]),
+            ("Sent".to_owned(), vec!["12".to_owned(), "13".to_owned()]),
         ]
         .into(),
         ..Default::default()
@@ -847,7 +822,7 @@ async fn reads_the_stock_applies_each_change_with_its_page_action_reads_it_again
     let (result, out) = run_with(
         &mut agent,
         vec![create.clone(), update.clone(), remove.clone(), gone.clone()],
-        &["mtg", "pokemon", "unknown"],
+        true,
     )
     .await;
     result.unwrap();
@@ -855,20 +830,17 @@ async fn reads_the_stock_applies_each_change_with_its_page_action_reads_it_again
         agent.describe(),
         [
             "whoami",
-            "readStock mtg",
-            "editArticle mtg 2",
-            "changeAmount mtg 2 -1",
-            "changeAmount mtg 3 -2",
-            "bulkList mtg",
-            "readStock mtg",
-            "readStock pokemon",
-            "listOrders mtg Paid",
-            "readOrder mtg paid 11",
-            "readOrder mtg paid 12",
-            "listOrders mtg Sent",
-            "readOrder mtg sent 13",
-            "listOrders pokemon Paid",
-            "listOrders pokemon Sent",
+            "readStock",
+            "editArticle 2",
+            "changeAmount 2 -1",
+            "changeAmount 3 -2",
+            "bulkList",
+            "readStock",
+            "listOrders Paid",
+            "readOrder paid 11",
+            "readOrder paid 12",
+            "listOrders Sent",
+            "readOrder sent 13",
         ]
     );
     let bulk = &agent.calls[5]["rows"][0];
@@ -935,7 +907,7 @@ async fn keeps_going_when_an_action_is_refused_and_reports_why() {
         refuse: Some("bulkList"),
         ..Default::default()
     });
-    let (result, out) = run_with(&mut agent, vec![create, update], &[]).await;
+    let (result, out) = run_with(&mut agent, vec![create, update], false).await;
     result.unwrap();
     assert_eq!(
         out.results
@@ -958,7 +930,7 @@ async fn stops_when_the_tab_is_not_logged_in() {
         no_login: true,
         ..Default::default()
     });
-    let (result, _) = run_with(&mut agent, vec![], &["mtg"]).await;
+    let (result, _) = run_with(&mut agent, vec![], true).await;
     assert_eq!(result.unwrap_err().to_string(), NOT_LOGGED_IN);
     assert_eq!(agent.calls.len(), 1);
 }
@@ -1011,7 +983,7 @@ async fn finds_the_product_of_a_create_once_per_name_and_reports_it() {
         searches: searches([("Lightning Bolt", bolt_search())]),
         ..Default::default()
     });
-    let (result, out) = run_with(&mut agent, vec![a.clone(), b.clone()], &[]).await;
+    let (result, out) = run_with(&mut agent, vec![a.clone(), b.clone()], false).await;
     result.unwrap();
     assert_eq!(agent.of("searchProducts").len(), 1);
     let listed: Vec<i64> = agent
@@ -1061,7 +1033,7 @@ async fn uses_the_product_a_create_carries_without_any_lookup_and_never_reports_
         searches: searches([("Nothing Like It", no_hits())]),
         ..Default::default()
     });
-    let (result, out) = run_with(&mut agent, vec![known.clone(), missing.clone()], &[]).await;
+    let (result, out) = run_with(&mut agent, vec![known.clone(), missing.clone()], false).await;
     result.unwrap();
     assert_eq!(
         agent
@@ -1101,7 +1073,7 @@ async fn lists_nothing_on_a_doubtful_match() {
         searches: searches([("Lightning Bolt", numbered)]),
         ..Default::default()
     });
-    let (result, out) = run_with(&mut agent, vec![c.clone()], &[]).await;
+    let (result, out) = run_with(&mut agent, vec![c.clone()], false).await;
     result.unwrap();
     assert_eq!(out.results.len(), 1);
     assert_eq!(out.results[0].listing_id, c.listing_id);
@@ -1132,7 +1104,6 @@ async fn lists_nothing_on_a_doubtful_match() {
 async fn sealed_duplicates_are_not_listed() {
     let s = change(|c| {
         c.item.cm_product_id = None;
-        c.item.game = "pokemon".into();
         c.item.kind = "sealed".into();
         c.item.name = "Evolving Skies Booster Box".into();
         c.item.set_code = "swsh7".into();
@@ -1143,13 +1114,11 @@ async fn sealed_duplicates_are_not_listed() {
         searches: searches([("Evolving Skies Booster Box", box_search())]),
         ..Default::default()
     });
-    let (result, out) = run_with(&mut agent, vec![s.clone()], &[]).await;
+    let (result, out) = run_with(&mut agent, vec![s.clone()], false).await;
     result.unwrap();
     assert_eq!(
         agent.of("searchProducts"),
-        [
-            &json!({"cmd": "searchProducts", "game": "pokemon", "name": "Evolving Skies Booster Box"})
-        ]
+        [&json!({"cmd": "searchProducts", "name": "Evolving Skies Booster Box"})]
     );
     assert_eq!(out.results.len(), 1);
     assert_eq!(out.results[0].listing_id, s.listing_id);
@@ -1172,7 +1141,7 @@ async fn fails_the_creates_of_a_name_whose_search_fails_searching_it_once() {
         refuse: Some("searchProducts"),
         ..Default::default()
     });
-    let (result, out) = run_with(&mut agent, vec![a.clone(), b.clone()], &[]).await;
+    let (result, out) = run_with(&mut agent, vec![a.clone(), b.clone()], false).await;
     result.unwrap();
     assert_eq!(agent.of("searchProducts").len(), 1);
     let error = "Cardmarket search failed (refused searchProducts)";
@@ -1183,7 +1152,7 @@ async fn fails_the_creates_of_a_name_whose_search_fails_searching_it_once() {
 }
 
 #[tokio::test]
-async fn lists_the_creates_of_a_game_with_one_bulk_post_taking_their_articles_from_the_answer() {
+async fn lists_the_creates_with_one_bulk_post_taking_their_articles_from_the_answer() {
     let a = change(|c| {
         c.quantity = 1;
         c.price = "5".into();
@@ -1201,17 +1170,17 @@ async fn lists_the_creates_of_a_game_with_one_bulk_post_taking_their_articles_fr
         c.item.foil = true;
     });
     let mut agent = CmAgent::new(Opts::default());
-    let (result, out) = run_with(&mut agent, vec![a.clone(), b.clone(), c3.clone()], &[]).await;
+    let (result, out) = run_with(&mut agent, vec![a.clone(), b.clone(), c3.clone()], false).await;
     result.unwrap();
     assert_eq!(
         agent.describe(),
         [
             "whoami",
-            "readStock mtg",
-            "bulkList mtg",
-            "readStock mtg",
-            "listOrders mtg Paid",
-            "listOrders mtg Sent"
+            "readStock",
+            "bulkList",
+            "readStock",
+            "listOrders Paid",
+            "listOrders Sent"
         ]
     );
     assert_eq!(agent.calls[2]["rows"].as_array().unwrap().len(), 3);
@@ -1287,16 +1256,16 @@ async fn finds_unknown_products_in_the_expansions_bulk_listing_searching_only_wh
     });
     let mut changes = vec![wear.clone(), forest.clone()];
     changes.extend(fillers(BULK_LOOKUP_MIN - 2));
-    let (result, out) = run_with(&mut agent, changes, &[]).await;
+    let (result, out) = run_with(&mut agent, changes, false).await;
     result.unwrap();
     assert_eq!(agent.of("bulkExpansions").len(), 1);
     assert_eq!(
         agent.of("readBulkExpansion"),
-        [&json!({"cmd": "readBulkExpansion", "game": "mtg", "idExpansion": 5658})]
+        [&json!({"cmd": "readBulkExpansion", "idExpansion": 5658})]
     );
     assert_eq!(
         agent.of("searchProducts"),
-        [&json!({"cmd": "searchProducts", "game": "mtg", "name": "Forest"})]
+        [&json!({"cmd": "searchProducts", "name": "Forest"})]
     );
     let wear_id = blb()
         .iter()
@@ -1328,7 +1297,7 @@ async fn reports_the_expansion_name_it_used_when_the_item_had_none_learned() {
     });
     let mut changes = vec![wear.clone()];
     changes.extend(fillers(BULK_LOOKUP_MIN - 1));
-    let (result, out) = run_with(&mut agent, changes, &[]).await;
+    let (result, out) = run_with(&mut agent, changes, false).await;
     result.unwrap();
     let got = &results_of(&out.results, &[wear.listing_id])[0];
     assert!(got.ok);
@@ -1350,7 +1319,7 @@ async fn searches_by_name_when_an_expansion_has_only_a_few_cards_to_find() {
         searches: found,
         ..Default::default()
     });
-    let (result, _) = run_with(&mut agent, few, &[]).await;
+    let (result, _) = run_with(&mut agent, few, false).await;
     result.unwrap();
     assert!(agent.of("bulkExpansions").is_empty() && agent.of("readBulkExpansion").is_empty());
     assert_eq!(agent.of("searchProducts").len(), 3);
@@ -1360,24 +1329,23 @@ async fn searches_by_name_when_an_expansion_has_only_a_few_cards_to_find() {
 async fn reads_the_commissions_the_backend_asks_for_after_the_orders_a_failed_fee_read_is_skipped()
 {
     let mut agent = CmAgent::new(Opts {
-        orders: [("mtg:Sent".to_owned(), vec!["13".to_owned()])].into(),
+        orders: [("Sent".to_owned(), vec!["13".to_owned()])].into(),
         commissions: [("13".to_owned(), "0.23"), ("15".to_owned(), "throw")].into(),
         ..Default::default()
     });
     let mut plan = plan_of(vec![]);
-    plan.fees_wanted = Some(games(&["13", "14", "15"]));
+    plan.has_listings = true;
+    plan.fees_wanted = Some(strings(&["13", "14", "15"]));
     let mut out = MarketRunOutput::default();
-    cardmarket::run(&mut agent, &plan, &games(&["mtg"]), &mut out)
-        .await
-        .unwrap();
+    cardmarket::run(&mut agent, &plan, &mut out).await.unwrap();
     let described = agent.describe();
     assert_eq!(
         described[described.len() - 4..],
         [
-            "readOrder mtg sent 13",
-            "readCommission mtg 13",
-            "readCommission mtg 14",
-            "readCommission mtg 15"
+            "readOrder sent 13",
+            "readCommission 13",
+            "readCommission 14",
+            "readCommission 15"
         ]
     );
     assert_eq!(
@@ -1391,9 +1359,9 @@ async fn reads_the_commissions_the_backend_asks_for_after_the_orders_a_failed_fe
 }
 
 #[tokio::test]
-async fn reads_no_commission_when_none_is_asked_and_uses_magics_pages_when_the_run_has_no_game() {
+async fn reads_no_commission_when_none_is_asked_and_reads_it_also_without_listings() {
     let mut none = CmAgent::new(Opts::default());
-    let (result, out) = run_with(&mut none, vec![], &[]).await;
+    let (result, out) = run_with(&mut none, vec![], false).await;
     result.unwrap();
     assert!(none.of("readCommission").is_empty());
     assert_eq!(out.fees, Some(vec![]));
@@ -1402,11 +1370,11 @@ async fn reads_no_commission_when_none_is_asked_and_uses_magics_pages_when_the_r
         ..Default::default()
     });
     let mut plan = plan_of(vec![]);
-    plan.fees_wanted = Some(games(&["7"]));
-    cardmarket::run(&mut asked, &plan, &[], &mut MarketRunOutput::default())
+    plan.fees_wanted = Some(strings(&["7"]));
+    cardmarket::run(&mut asked, &plan, &mut MarketRunOutput::default())
         .await
         .unwrap();
-    assert_eq!(asked.describe().last().unwrap(), "readCommission mtg 7");
+    assert_eq!(asked.describe().last().unwrap(), "readCommission 7");
 }
 
 #[tokio::test]
@@ -1416,15 +1384,11 @@ async fn stops_on_a_challenge_while_reading_a_commission() {
         ..Default::default()
     });
     let mut plan = plan_of(vec![]);
-    plan.fees_wanted = Some(games(&["1"]));
-    let err = cardmarket::run(
-        &mut agent,
-        &plan,
-        &games(&["mtg"]),
-        &mut MarketRunOutput::default(),
-    )
-    .await
-    .unwrap_err();
+    plan.fees_wanted = Some(strings(&["1"]));
+    plan.has_listings = true;
+    let err = cardmarket::run(&mut agent, &plan, &mut MarketRunOutput::default())
+        .await
+        .unwrap_err();
     assert!(err.to_string().contains("confirm you're human"));
 }
 
@@ -1436,10 +1400,10 @@ async fn stops_the_whole_sync_when_cloudflare_challenges_a_request() {
     });
     let mut agent = CmAgent::new(Opts {
         challenge: Some("bulkList"),
-        orders: [("mtg:Paid".to_owned(), vec!["11".to_owned()])].into(),
+        orders: [("Paid".to_owned(), vec!["11".to_owned()])].into(),
         ..Default::default()
     });
-    let (result, _) = run_with(&mut agent, vec![a], &["mtg"]).await;
+    let (result, _) = run_with(&mut agent, vec![a], true).await;
     assert!(result
         .unwrap_err()
         .to_string()
@@ -1457,7 +1421,7 @@ async fn trusts_the_stock_read_afterwards_over_a_lost_answer_and_reports_a_refus
         bulk_answer: Some("lost"),
         ..Default::default()
     });
-    let (result, out) = run_with(&mut lost, vec![a.clone()], &[]).await;
+    let (result, out) = run_with(&mut lost, vec![a.clone()], false).await;
     result.unwrap();
     assert_eq!(out.results, vec![done(a.listing_id, "8")]);
 
@@ -1469,7 +1433,7 @@ async fn trusts_the_stock_read_afterwards_over_a_lost_answer_and_reports_a_refus
         bulk_answer: Some("refused"),
         ..Default::default()
     });
-    let (result, out) = run_with(&mut refused, vec![b.clone()], &[]).await;
+    let (result, out) = run_with(&mut refused, vec![b.clone()], false).await;
     result.unwrap();
     assert_eq!(
         out.results,
@@ -1488,12 +1452,12 @@ async fn lists_32_copies_in_the_bulk_row_and_adds_the_rest_to_the_new_article() 
         c.item.cm_product_id = Some(101);
     });
     let mut agent = CmAgent::new(Opts::default());
-    let (result, out) = run_with(&mut agent, vec![big.clone()], &[]).await;
+    let (result, out) = run_with(&mut agent, vec![big.clone()], false).await;
     result.unwrap();
     assert_eq!(agent.of("bulkList")[0]["rows"][0]["quantity"], 32);
     assert_eq!(
         agent.of("changeAmount"),
-        [&json!({"cmd": "changeAmount", "game": "mtg", "articleId": "8", "delta": 8})]
+        [&json!({"cmd": "changeAmount", "articleId": "8", "delta": 8})]
     );
     assert_eq!(out.results, vec![done(big.listing_id, "8")]);
 }
@@ -1509,7 +1473,7 @@ async fn holds_an_identical_create_for_a_later_sync() {
         c.item.cm_product_id = Some(101);
     });
     let mut agent = CmAgent::new(Opts::default());
-    let (result, out) = run_with(&mut agent, vec![a.clone(), b.clone()], &[]).await;
+    let (result, out) = run_with(&mut agent, vec![a.clone(), b.clone()], false).await;
     result.unwrap();
     assert_eq!(
         out.results,
@@ -1545,7 +1509,7 @@ async fn searches_a_card_the_expansions_extras_also_has() {
     });
     let mut changes = vec![wear];
     changes.extend(fillers(BULK_LOOKUP_MIN - 1));
-    let (result, _) = run_with(&mut agent, changes, &[]).await;
+    let (result, _) = run_with(&mut agent, changes, false).await;
     result.unwrap();
     assert_eq!(
         agent
@@ -1569,11 +1533,11 @@ async fn adds_the_copies_over_32_from_the_stock_read_afterwards_also_when_the_an
         bulk_answer: Some("lost"),
         ..Default::default()
     });
-    let (result, out) = run_with(&mut agent, vec![big.clone()], &[]).await;
+    let (result, out) = run_with(&mut agent, vec![big.clone()], false).await;
     result.unwrap();
     assert_eq!(
         agent.of("changeAmount"),
-        [&json!({"cmd": "changeAmount", "game": "mtg", "articleId": "8", "delta": 8})]
+        [&json!({"cmd": "changeAmount", "articleId": "8", "delta": 8})]
     );
     assert_eq!(out.results, vec![done(big.listing_id, "8")]);
 }
@@ -1589,7 +1553,7 @@ async fn removes_a_partial_article_when_the_copies_over_32_cant_be_added() {
         refuse_top_up: true,
         ..Default::default()
     });
-    let (result, out) = run_with(&mut agent, vec![big.clone()], &[]).await;
+    let (result, out) = run_with(&mut agent, vec![big.clone()], false).await;
     result.unwrap();
     assert_eq!(
         agent
@@ -1629,7 +1593,7 @@ async fn reports_the_answered_articles_when_the_stock_cant_be_read_afterwards() 
         fail_after_read: true,
         ..Default::default()
     });
-    let (result, out) = run_with(&mut agent, vec![a.clone(), u.clone()], &[]).await;
+    let (result, out) = run_with(&mut agent, vec![a.clone(), u.clone()], false).await;
     result.unwrap();
     assert_eq!(
         out.results,
@@ -1656,11 +1620,11 @@ async fn takes_back_the_copies_cardmarket_merged_into_an_existing_article() {
         bulk_answer: Some("merge"),
         ..Default::default()
     });
-    let (result, out) = run_with(&mut agent, vec![a.clone()], &[]).await;
+    let (result, out) = run_with(&mut agent, vec![a.clone()], false).await;
     result.unwrap();
     assert_eq!(
         agent.of("changeAmount"),
-        [&json!({"cmd": "changeAmount", "game": "mtg", "articleId": "1", "delta": -2})]
+        [&json!({"cmd": "changeAmount", "articleId": "1", "delta": -2})]
     );
     assert_eq!(
         out.results,
@@ -1692,7 +1656,7 @@ async fn fails_only_the_create_with_a_bad_row_the_rest_of_the_batch_is_listed() 
         c.item.cm_product_id = Some(102);
     });
     let mut agent = CmAgent::new(Opts::default());
-    let (result, out) = run_with(&mut agent, vec![bad.clone(), good.clone()], &[]).await;
+    let (result, out) = run_with(&mut agent, vec![bad.clone(), good.clone()], false).await;
     result.unwrap();
     assert_eq!(agent.of("bulkList")[0]["rows"].as_array().unwrap().len(), 1);
     assert_eq!(
@@ -1715,7 +1679,7 @@ async fn lists_sealed_products_one_by_one_with_the_product_pages_sell_form() {
         c.item.kind = "sealed".into();
     });
     let mut agent = CmAgent::new(Opts::default());
-    let (result, out) = run_with(&mut agent, vec![sealed.clone()], &[]).await;
+    let (result, out) = run_with(&mut agent, vec![sealed.clone()], false).await;
     result.unwrap();
     assert!(agent.of("bulkList").is_empty());
     let listed = agent.of("listArticle");
@@ -1735,7 +1699,7 @@ async fn an_update_without_product_id_uses_its_stock_row_no_search() {
         c.item.cm_product_id = None;
     });
     let mut agent = CmAgent::new(Opts::default());
-    let (result, out) = run_with(&mut agent, vec![u.clone()], &[]).await;
+    let (result, out) = run_with(&mut agent, vec![u.clone()], false).await;
     result.unwrap();
     assert!(agent.of("searchProducts").is_empty());
     let edits = agent.of("editArticle");
@@ -1762,27 +1726,27 @@ async fn the_agent_requests_carry_what_the_typescript_adapter_sent() {
         c.item.kind = "sealed".into();
     });
     let mut agent = CmAgent::new(Opts::default());
-    let (result, _) = run_with(&mut agent, vec![create, update, sealed], &["mtg"]).await;
+    let (result, _) = run_with(&mut agent, vec![create, update, sealed], true).await;
     result.unwrap();
-    assert_eq!(agent.calls[1], json!({"cmd": "readStock", "game": "mtg"}));
+    assert_eq!(agent.calls[1], json!({"cmd": "readStock"}));
     assert_eq!(
         agent.of("editArticle")[0],
-        &json!({"cmd": "editArticle", "game": "mtg", "articleId": "2", "copies": 4, "price": "9",
+        &json!({"cmd": "editArticle", "articleId": "2", "copies": 4, "price": "9",
                 "language": "EN", "condition": "NM", "foil": false, "comment": ""})
     );
     assert_eq!(
         agent.of("listArticle")[0],
-        &json!({"cmd": "listArticle", "game": "mtg", "productId": 885560, "quantity": 1,
+        &json!({"cmd": "listArticle", "productId": 885560, "quantity": 1,
                 "price": "10.00", "language": "EN", "condition": "NM", "foil": false, "comment": ""})
     );
     assert_eq!(
         agent.of("bulkList")[0],
-        &json!({"cmd": "bulkList", "game": "mtg", "rows": [{"productId": 576041, "quantity": 2,
+        &json!({"cmd": "bulkList", "rows": [{"productId": 576041, "quantity": 2,
                 "price": "10.00", "language": "EN", "condition": "NM", "foil": false, "comment": "note"}]})
     );
     assert_eq!(
         agent.of("listOrders")[0],
-        &json!({"cmd": "listOrders", "game": "mtg", "state": "Paid"})
+        &json!({"cmd": "listOrders", "state": "Paid"})
     );
 }
 
@@ -1817,7 +1781,6 @@ async fn finds_the_products_of_a_batch_of_price_items_with_one_search_per_name_a
     });
     let found = resolve_products(
         &mut agent,
-        "mtg",
         &[a.clone(), b.clone(), known.clone(), doubtful.clone()],
         &mut CmCaches::default(),
     )
@@ -1825,7 +1788,7 @@ async fn finds_the_products_of_a_batch_of_price_items_with_one_search_per_name_a
     .unwrap();
     assert_eq!(
         agent.seen,
-        [json!({"cmd": "searchProducts", "game": "mtg", "name": "Lightning Bolt"})]
+        [json!({"cmd": "searchProducts", "name": "Lightning Bolt"})]
     );
     assert_eq!(
         found[&a.id],
@@ -1892,7 +1855,7 @@ async fn reads_the_expansions_bulk_pages_once_enough_items_of_one_set_need_findi
             "readBulkExpansion",
             [ok(serde_json::to_value(&rows).unwrap())],
         );
-    let found = resolve_products(&mut agent, "mtg", &items, &mut CmCaches::default())
+    let found = resolve_products(&mut agent, &items, &mut CmCaches::default())
         .await
         .unwrap();
     assert_eq!(agent.cmds(), ["bulkExpansions", "readBulkExpansion"]);
@@ -1921,7 +1884,6 @@ async fn reports_a_failed_search_and_stops_on_cloudflares_check() {
     let mut refused = FakeAgent::new().func("searchProducts", |_| fail("refused searchProducts"));
     let found = resolve_products(
         &mut refused,
-        "mtg",
         std::slice::from_ref(&a),
         &mut CmCaches::default(),
     )
@@ -1937,7 +1899,6 @@ async fn reports_a_failed_search_and_stops_on_cloudflares_check() {
     let mut challenged = FakeAgent::new().func("searchProducts", |_| fail(CHALLENGE));
     let err = resolve_products(
         &mut challenged,
-        "mtg",
         std::slice::from_ref(&a),
         &mut CmCaches::default(),
     )
@@ -2176,12 +2137,11 @@ fn a_row_without_number_is_certain_only_alone_in_its_expansion() {
 }
 
 #[test]
-fn pokemon_names_accents_and_apostrophes() {
+fn names_accents_and_apostrophes() {
     let pika = search("search-pikachu");
     let pick = |name: &str, set: &str, n: &str| {
         id_of(&pick_cm_product(
             &item(|i| {
-                i.game = "pokemon".into();
                 i.name = name.into();
                 i.set_name = set.into();
                 i.collector_number = n.into();
@@ -2194,72 +2154,11 @@ fn pokemon_names_accents_and_apostrophes() {
 }
 
 #[test]
-fn yugioh_full_and_short_numbers_rarity_no_rule_3_longer_names_left_out() {
-    let dm = search("search-dark-magician");
-    let ygo = |f: &dyn Fn(&mut PlanItem)| {
-        id_of(&pick_cm_product(
-            &item(|i| {
-                i.game = "yugioh".into();
-                i.name = "Dark Magician".into();
-                i.rarity = "Ultra Rare".into();
-                f(i);
-            }),
-            &dm,
-        ))
-    };
-    assert_eq!(
-        ygo(&|i| {
-            i.cm_expansion_name = Some("Legendary Collection: 25th Anniversary Edition".into());
-            i.collector_number = "LC01-EN005".into();
-        }),
-        Ok(706624)
-    );
-    assert_eq!(
-        ygo(&|i| {
-            i.set_name = "Duel Power".into();
-            i.collector_number = "DUPO-EN101".into();
-        }),
-        Ok(371759)
-    );
-    assert_eq!(
-        ygo(&|i| {
-            i.set_name = "Yugi's Legendary Decks".into();
-            i.collector_number = "YGLD-ENC09".into();
-        }),
-        Ok(286199)
-    );
-    assert_eq!(
-        ygo(&|i| {
-            i.set_name = "Duel Power".into();
-            i.collector_number = "DUPO-EN101".into();
-            i.rarity = "Secret Rare".into();
-        }),
-        none_found()
-    );
-    assert_eq!(
-        ygo(&|i| {
-            i.set_name = "Elsewhere".into();
-            i.collector_number = "DUPO-EN101".into();
-        }),
-        none_found()
-    );
-    assert_eq!(
-        ygo(&|i| {
-            i.set_name = "Legendary Duelists: Magical Hero".into();
-            i.collector_number = "LED6-EN000".into();
-            i.rarity = "Common".into();
-        }),
-        none_found()
-    );
-}
-
-#[test]
 fn sealed_base_name_and_expansion_only_18_boosters_makes_it_several() {
     let boxes = search("search-evolving-skies-booster-box");
     let sealed = |name: &str| {
         id_of(&pick_cm_product(
             &item(|i| {
-                i.game = "pokemon".into();
                 i.kind = "sealed".into();
                 i.name = name.into();
                 i.set_name = "Evolving Skies".into();
@@ -2276,7 +2175,6 @@ fn sealed_base_name_and_expansion_only_18_boosters_makes_it_several() {
     assert_eq!(
         id_of(&pick_cm_product(
             &item(|i| {
-                i.game = "yugioh".into();
                 i.name = "Dark Magician".into();
                 i.set_name = "Yugioh Products".into();
                 i.kind = "sealed".into();
@@ -2305,13 +2203,6 @@ fn over_the_cap_and_variants() {
     assert_eq!(
         cm_refusal(&item(|i| i.variant = "etched".into())),
         Some("variant")
-    );
-    assert_eq!(
-        cm_refusal(&item(|i| {
-            i.game = "yugioh".into();
-            i.variant = "Ultra Rare".into();
-        })),
-        None
     );
     assert_eq!(
         id_of(&bolt_pick(
@@ -2652,7 +2543,7 @@ async fn reads_one_product_condition_language_foil_once_and_leaves_the_sellers_o
     assert_eq!(
         agent.seen,
         [
-            json!({"cmd": "readOffers", "game": "mtg", "productId": 11, "language": "EN",
+            json!({"cmd": "readOffers", "productId": 11, "language": "EN",
                 "condition": "NM", "foil": false, "sealed": false})
         ]
     );
@@ -2891,15 +2782,15 @@ async fn no_breaker_once_a_read_succeeded_later_failures_are_skipped_groups() {
 #[tokio::test]
 async fn ship_checks_the_login_then_marks_the_order_shipped() {
     let mut agent = FakeAgent::new().queue("whoami", [ok(json!({"username": "Shop"}))]);
-    cardmarket::adapter::ship(&mut agent, "mtg", "77", "TRK1")
+    cardmarket::adapter::ship(&mut agent, "77", "TRK1")
         .await
         .unwrap();
     assert_eq!(
         agent.seen[1],
-        json!({"cmd": "markShipped", "game": "mtg", "orderId": "77", "trackingCode": "TRK1"})
+        json!({"cmd": "markShipped", "orderId": "77", "trackingCode": "TRK1"})
     );
     let mut none = FakeAgent::new().queue("whoami", [ok(json!({"username": null}))]);
-    let err = cardmarket::adapter::ship(&mut none, "mtg", "77", "")
+    let err = cardmarket::adapter::ship(&mut none, "77", "")
         .await
         .unwrap_err();
     assert_eq!(err.to_string(), NOT_LOGGED_IN);

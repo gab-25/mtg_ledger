@@ -39,7 +39,7 @@ export const INDEX_SETTLE_MS = 5000;
  * VERIFY: on a real import of many rows, how many reads it takes until every new product is listed.
  */
 export const INVENTORY_REREADS = 4;
-/** At most this many pages of each game's inventory are read per run. */
+/** At most this many pages of the inventory are read per run. */
 export const MAX_INVENTORY_PAGES = 100;
 /** At most this many pages of each orders list are read per run. */
 export const MAX_ORDER_PAGES = 5;
@@ -50,17 +50,22 @@ export const MAX_ORDER_PAGES = 5;
  */
 export const MAX_OFFER_PAGES = 10;
 
+/**
+ * VERIFIED (2026-11-26): CardTrader's id of Magic (the import's "Which game are your importing?" option), which the
+ * inventory, the import and the search files take.
+ */
+export const MAGIC_ID = 1;
+
 // VERIFIED (2026-11-26): inventory, import and product URLs. ASSUMPTION: the orders and order URLs (no order seen yet).
 export const URLS = {
   home: () => `${ORIGIN}/${SITE_LANGUAGE}`,
   /**
-   * "My items" as JSON: {products, products_last_page_reached, products_count, ...}, ?page=N (1-based), of ONE game.
+   * "My items" as JSON: {products, products_last_page_reached, products_count, ...}, ?page=N (1-based), of one game.
    * VERIFIED (2026-12-09): without ?game it answers only the game the site's session is on (the last game page opened,
-   * or imported into), so a seller with two games saw one; ?game=<CT_GAMES id> picks the game (and the session stays on
-   * it). game_id is ignored.
+   * or imported into); ?game=MAGIC_ID picks Magic (and the session stays on it). game_id is ignored.
    */
-  inventory: (slug: string, gameId: number, page = 1) =>
-    `${ORIGIN}/${SITE_LANGUAGE}/users/${encodeURIComponent(slug)}.json?game=${gameId}&page=${page}`,
+  inventory: (slug: string, page = 1) =>
+    `${ORIGIN}/${SITE_LANGUAGE}/users/${encodeURIComponent(slug)}.json?game=${MAGIC_ID}&page=${page}`,
   /** One of the seller's products as JSON ({product, blueprint}); the only answer carrying user_data_field. */
   productJson: (productId: string) => `${ORIGIN}/${SITE_LANGUAGE}/products/${encodeURIComponent(productId)}.json`,
   /** PATCH {authenticity_token, product: {...}} edits a product, DELETE removes it (X-CSRF-Token header). */
@@ -79,12 +84,12 @@ export const URLS = {
   // order page has no HTML form for the action. VERIFY: DevTools → Network while saving a tracking code / shipping.
   orderTrackingJson: (orderId: string) => `${ORIGIN}/${SITE_LANGUAGE}/orders/${orderId}/tracking_code`,
   orderShipJson: (orderId: string) => `${ORIGIN}/${SITE_LANGUAGE}/orders/${orderId}/ship`,
-  /** VERIFIED (2026-11-28): every blueprint of a game, as the site's own search loads it (public, ~23 MB for Pokémon). */
-  blueprints: (gameId: number) => `${ORIGIN}/${SITE_LANGUAGE}/manasearch/${gameId}/blueprints.json?pool_items_locale=en`,
+  /** VERIFIED (2026-11-28): every blueprint of Magic, as the site's own search loads it (public, tens of MB). */
+  blueprints: () => `${ORIGIN}/${SITE_LANGUAGE}/manasearch/${MAGIC_ID}/blueprints.json?pool_items_locale=en`,
   /** VERIFIED (2026-12-04; pages after the first 2026-12-11): a page of a blueprint's offers (see "blueprint offers" below); a POST. */
   blueprintOffers: (blueprintId: number, page = 1) => `${ORIGIN}/${SITE_LANGUAGE}/cards/${blueprintId}/filter.json?page=${page}`,
-  /** ASSUMPTION: a game's categories, next to its blueprints. VERIFY: DevTools → Network on the site's search. */
-  categories: (gameId: number) => `${ORIGIN}/${SITE_LANGUAGE}/manasearch/${gameId}/categories.json?pool_items_locale=en`,
+  /** ASSUMPTION: Magic's categories, next to its blueprints. VERIFY: DevTools → Network on the site's search. */
+  categories: () => `${ORIGIN}/${SITE_LANGUAGE}/manasearch/${MAGIC_ID}/categories.json?pool_items_locale=en`,
 };
 
 /** The two seller order lists read on each sync (ASSUMPTION: the `state` filter values of the orders page). */
@@ -95,30 +100,11 @@ export function isSignInUrl(url: string): boolean {
   return /\/users\/sign_in\b/.test(url);
 }
 
-// VERIFIED (2026-11-26): CardTrader's game ids (the import's "Which game are your importing?" options). An import is
-// for one game; CardLedger slugs not listed here can't be created on CardTrader.
-export const CT_GAMES: Record<string, number> = {
-  mtg: 1,
-  yugioh: 4,
-  pokemon: 5,
-  fab: 6,
-  digimon: 8,
-  dbs: 9,
-  vanguard: 10,
-  onepiece: 15,
-  lorcana: 18,
-  swu: 20,
-  unionarena: 21,
-  riftbound: 22,
-  gundam: 23,
-  sorcery: 24,
-};
-
 // --- the site's search files (blueprints) --------------------------------------------------------------------------
 
 /**
  * VERIFIED (2026-11-28), captured in the seller's cardtrader.com tab (the site's own search loads URLS.blueprints): a
- * list of {rid (blueprint id), id (slug), m, n (display name), g (game), c (category id), xx (expansion code),
+ * list of {rid (blueprint id), id (slug), m, n (display name), g (game id), c (category id), xx (expansion code),
  * x (expansion name), lx, cn (collector number, e.g. "065/202", "TEU 33"; absent on sealed), i, nc, l?}. Only these
  * fields are kept.
  */
@@ -148,13 +134,10 @@ export function parseBlueprints(json: unknown): CtBlueprint[] {
   });
 }
 
-/** VERIFIED (2026-11-28): the singles category of a game's blueprints (Pokémon only; sealed ones differ, e.g. 67). */
-export const CT_SINGLES_CATEGORY: Record<string, number> = { pokemon: 73 };
-
 /**
- * VERIFIED (2026-12-04, games 1, 4, 5, 15): URLS.categories answers the game's categories as
- * `[{rid, id: "magic-single-card", n: "Singles", g}, ...]`; the singles category is the one named "Singles" (Magic 1,
- * Yu-Gi-Oh! 44, Pokémon 73, One Piece 192) and blueprint rows carry its rid as `c`. Anything else reads as none.
+ * VERIFIED (2026-12-04): URLS.categories answers Magic's categories as
+ * `[{rid, id: "magic-single-card", n: "Singles", g}, ...]`; the singles category is the one named "Singles" (1 for
+ * Magic) and blueprint rows carry its rid as `c`. Anything else reads as none.
  */
 export function parseSinglesCategories(json: unknown): number[] {
   if (!Array.isArray(json)) return [];
@@ -249,7 +232,7 @@ export function conditionFromCt(value: string | null | undefined): string {
   return CONDITION_FROM_CT[v.toLowerCase()] ?? v.toUpperCase();
 }
 
-// VERIFIED (2026-11-26): languages are CardTrader's codes (the "My items" filter, properties_hash.<game>_language).
+// VERIFIED (2026-11-26): languages are CardTrader's codes (the "My items" filter, properties_hash.mtg_language).
 export const LANGUAGE_TO_CT: Record<string, string> = {
   EN: "en", IT: "it", DE: "de", FR: "fr", ES: "es", PT: "pt", JP: "jp", KO: "kr", RU: "ru", ZHS: "zh-CN", ZHT: "zh-TW",
 };
@@ -305,7 +288,7 @@ export interface CtProductJson {
   name_en?: string;
   name?: string;
   expansion?: { code?: string | null } | null;
-  /** condition, <game>_language, <game>_foil, collector_number, signed, altered... (no condition on sealed products). */
+  /** condition, mtg_language, mtg_foil, collector_number, signed, altered... (no condition on sealed products). */
   properties_hash?: Record<string, unknown> | null;
 }
 
@@ -324,14 +307,14 @@ export interface CtEditBase {
 }
 
 /** The property of a product's properties_hash ending with `suffix` ("_language" -> "mtg_language"), if any. */
-export function gameProperty(props: Record<string, unknown> | null | undefined, suffix: string): string | null {
+export function suffixedProperty(props: Record<string, unknown> | null | undefined, suffix: string): string | null {
   return Object.keys(props ?? {}).find((k) => k.endsWith(suffix)) ?? null;
 }
 
 export function toCtStockRow(p: CtProductJson): CtStockRow {
   const props = p.properties_hash ?? {};
-  const language = gameProperty(props, "_language");
-  const foil = gameProperty(props, "_foil");
+  const language = suffixedProperty(props, "_language");
+  const foil = suffixedProperty(props, "_foil");
   return {
     market_listing_id: String(p.id),
     ct_blueprint_id: p.blueprint_id || null,
@@ -355,8 +338,8 @@ export function toCtStockRow(p: CtProductJson): CtStockRow {
 //   apart), ...}; a product has price_cents + price_currency (the seller's own, non-layered price, in the SELLER's
 //   currency: the fixture has EUR, USD, CAD and CHF rows), price {cents (the buyer's, with CardTrader's layer
 //   increment), currency (the viewer's: EUR), formatted, non_layered_price_formatted ("€2.81": the seller's price
-//   converted to the viewer's currency)}, quantity, graded, on_vacation, properties_hash (condition, <game>_language,
-//   <game>_foil, signed, altered) and user.
+//   converted to the viewer's currency)}, quantity, graded, on_vacation, properties_hash (condition, mtg_language,
+//   mtg_foil, signed, altered) and user.
 // - VERIFIED (2026-12-05, live, blueprint 36077): non_layered_price_formatted / (price_cents/100) is constant per seller
 //   currency (USD 1.04-1.05, CAD 0.73, CHF 1.13, EUR 1.00, rounding apart): CardTrader's currency conversion, the same a
 //   EUR buyer sees (plus the layer increment), no per-seller charge, so it compares with the user's own EUR price.
@@ -371,8 +354,6 @@ export function toCtStockRow(p: CtProductJson): CtStockRow {
 //   products of a seller on vacation (on_vacation true) can't be bought and are skipped.
 // VERIFIED (2026-12-04) on blueprint 400879 (a Play Booster Box): sealed products carry properties_hash
 //   {mtg_language: "it"} only (no condition, no foil).
-// ASSUMPTION: the language/foil property names were verified for mtg only; other games are taken to use
-//   <game>_language/<game>_foil, as toCtStockRow assumes. VERIFY on a blueprint of each other game.
 
 interface CtOfferJson extends Omit<CtProductJson, "price_cents"> {
   price_cents?: number | null;
@@ -406,8 +387,8 @@ export function parseBlueprintOffers(json: unknown): Offer[] {
     if (p.graded === true || p.on_vacation === true || props["signed"] === true || props["altered"] === true) continue;
     const price = offerPriceEur(p);
     if (price === null) continue;
-    const language = gameProperty(props, "_language");
-    const foil = gameProperty(props, "_foil");
+    const language = suffixedProperty(props, "_language");
+    const foil = suffixedProperty(props, "_foil");
     offers.push({
       seller: p.user?.slug ?? p.user?.username ?? "",
       price,
@@ -434,7 +415,7 @@ export function toStockRow({ tag: _tag, edit: _edit, ...row }: CtStockRow): Stoc
 
 /**
  * VERIFIED (2026-11-26): the body of PATCH URLS.productEdit — the edit panel sends every field. Properties are named
- * after the product's own ones (prop_<name>), so the game prefix (mtg_language...) comes from the product read first.
+ * after the product's own ones (prop_<name>), so the prefix (mtg_language...) comes from the product read first.
  */
 export function editBody(
   current: Pick<CtProductJson, "properties_hash" | "tag">,
@@ -450,9 +431,9 @@ export function editBody(
     price: ctPrice(change.price),
   };
   if (!change.isProduct && "condition" in props) product["prop_condition"] = CONDITION_TO_CT[change.condition] ?? change.condition;
-  const language = gameProperty(props, "_language");
+  const language = suffixedProperty(props, "_language");
   if (language) product[`prop_${language}`] = LANGUAGE_TO_CT[change.language] ?? change.language.toLowerCase();
-  const foil = gameProperty(props, "_foil");
+  const foil = suffixedProperty(props, "_foil");
   if (foil && !change.isProduct) product[`prop_${foil}`] = String(change.foil);
   for (const k of ["signed", "altered"]) if (k in props) product[`prop_${k}`] = String(flag(props[k]));
   return { authenticity_token: token, product };
@@ -468,8 +449,8 @@ export function ctPrice(price: string | number): string {
 // --- import ("Sell via spreadsheet") ---------------------------------------------------------------------------------
 
 // VERIFIED (2026-11-26): the import takes a CSV file (pasted text is not split into columns), shows it as a draft whose
-// columns must be named (product_import[csv_column_names][], values below), for one game (product_import[game_id]),
-// adding to the inventory (product_import[replace_stock]=false — NEVER true: that deletes the game's inventory).
+// columns must be named (product_import[csv_column_names][], values below), for one game (product_import[game_id], MAGIC_ID),
+// adding to the inventory (product_import[replace_stock]=false — NEVER true: that deletes the inventory).
 // A header row made of the column values is recognised and skipped. A product is found by mkm_id (Cardmarket product
 // id) or blueprint_id; user_data_field is stored on the product ("mtgledger:<listing id>").
 // ASSUMPTION: rows identified only by expansion_code + collector_number / name are found as well; conditions are
@@ -503,7 +484,7 @@ export function importRow(change: PlanChange): Array<string | number> {
   ];
 }
 
-/** The import CSV of creates (one game), with its header row. */
+/** The import CSV of creates, with its header row. */
 export function buildImportCsv(changes: PlanChange[]): string {
   return writeCsv([...IMPORT_COLUMNS], changes.map(importRow), IMPORT_DELIMITER);
 }

@@ -18,10 +18,9 @@ use crate::orders::shipments::local_date;
 use crate::Result;
 
 pub const TOP_SETS: usize = 50;
-pub const CSV_COLUMNS: [&str; 8] = [
+pub const CSV_COLUMNS: [&str; 7] = [
     "name",
     "code",
-    "game",
     "units",
     "net_sales",
     "profit",
@@ -192,9 +191,9 @@ fn instant(moment: &str) -> Option<DateTime<Utc>> {
         .map(|m| m.with_timezone(&Utc))
 }
 
-/// The orders of the filter (an SQL condition on `o`, with its arguments), counted for Magic: an order counts
-/// when one of its lines has a listing, for the share of its value in those lines (evenly when no line has a
-/// price). Lines without a listing belong to no game.
+/// The orders of the filter (an SQL condition on `o`, with its arguments), counted: an order counts when one of its
+/// lines has a listing, for the share of its value in those lines (evenly when no line has a price). Lines
+/// without a listing do not count.
 ///
 /// `filter` is an internal SQL fragment (never user text): it may reference only the alias `o` (the order).
 pub(crate) fn counted_with(
@@ -512,7 +511,7 @@ fn apply_columns(mut rows: Vec<SetRow>, params: &HashMap<String, String>) -> Vec
 impl SetRow {
     pub fn to_json(&self) -> Value {
         json!({
-            "name": self.name, "code": self.code, "game": "mtg",
+            "name": self.name, "code": self.code,
             "units": self.units.min(i64::MAX as i128) as i64,
             "net_sales": money(self.net), "profit": money_json(self.profit),
             "margin_pct": self.margin_pct, "days_to_sell": self.days_to_sell,
@@ -650,7 +649,6 @@ pub fn sets_csv_rows(
             vec![
                 r.name.clone(),
                 r.code.clone(),
-                "mtg".into(),
                 r.units.to_string(),
                 money(r.net),
                 r.profit.map(money).unwrap_or_default(),

@@ -154,7 +154,7 @@ async fn fixtures() -> Fx {
         "INSERT INTO shipment(order_id, postage_cost_cents) VALUES (?1, 300)",
         [a],
     );
-    // a ct order whose only line lost its listing: it counts for no game
+    // a ct order whose only line lost its listing: it does not count
     let b = fx.order("ct", at(5), 3300, Some(300), Some(3000), "paid", "DE");
     fx.orphan_line(b, Some(3000), 1);
     let c = fx.order("ct", at(3), 9900, None, None, "canceled", "");
@@ -212,7 +212,6 @@ async fn breakdowns() {
         .map(|s| {
             (
                 s["name"].as_str().unwrap(),
-                s["game"].as_str().unwrap(),
                 s["units"].as_i64().unwrap(),
                 s["net_sales"].as_str().unwrap(),
             )
@@ -221,8 +220,8 @@ async fn breakdowns() {
     assert_eq!(
         head,
         vec![
-            ("Dominaria United", "mtg", 2, "36.00"),
-            ("Dominaria Remastered", "mtg", 1, "9.00")
+            ("Dominaria United", 2, "36.00"),
+            ("Dominaria Remastered", 1, "9.00")
         ]
     );
     assert_eq!(
@@ -297,18 +296,18 @@ async fn set_table_columns_filter_and_sort() {
 #[tokio::test]
 async fn filters() {
     let mut fx = fixtures().await;
-    // Magic: only on cm so far
+    // only on cm so far
     assert_eq!(fx.report("market=ct").await["kpis"]["net_sales"], "0.00");
     let e = fx.order("ct", at(1), 1500, None, Some(1500), "paid", "FR");
     let cs = fx.counterspell;
     fx.line(e, cs, 1500, 1, None);
     assert_eq!(fx.report("market=ct").await["kpis"]["net_sales"], "15.00");
-    let mtg = fx.report("game=mtg").await;
+    let all = fx.report("").await;
     assert_eq!(
         (
-            &mtg["kpis"]["net_sales"],
-            &mtg["kpis"]["orders"],
-            &mtg["kpis"]["net_sales_prev"]
+            &all["kpis"]["net_sales"],
+            &all["kpis"]["orders"],
+            &all["kpis"]["net_sales_prev"]
         ),
         (&json!("60.00"), &json!(2), &json!("20.00"))
     );
@@ -332,14 +331,14 @@ async fn filters() {
 }
 
 #[tokio::test]
-async fn game_share_of_a_mixed_order() {
+async fn listed_share_of_a_mixed_order() {
     let mut fx = fixtures().await;
-    // a line that lost its listing belongs to no game: only its share left out of the order
+    // a line that lost its listing does not count: only its share left out of the order
     let mixed = fx.order("ct", at(1), 4000, Some(400), Some(4000), "paid", "");
     fx.orphan_line(mixed, Some(3000), 1);
     let cs = fx.counterspell;
     fx.line(mixed, cs, 1000, 1, None);
-    let data = fx.report("game=mtg").await;
+    let data = fx.report("").await;
     // 45 + 40 x 10/40; fees 5 + 4 x 1/4
     assert_eq!(
         (
@@ -352,7 +351,7 @@ async fn game_share_of_a_mixed_order() {
 }
 
 #[tokio::test]
-async fn order_line_without_listing_counts_for_no_game() {
+async fn order_line_without_listing_does_not_count() {
     let mut fx = fixtures().await;
     // no price on any line: no listing, nothing counted; an order with no lines at all as well
     let x = fx.order("cm", at(1), 1000, None, Some(1000), "paid", "");
@@ -442,9 +441,6 @@ async fn validation() {
         "from=2026-12-01&to=2026-11-01",
         "from=tomorrow",
         "market=ebay",
-        "game=chess",
-        "game=all",
-        "game=pokemon",
     ] {
         let (status, body) = fx.h.get_raw(&format!("/api/reports/?{q}"), true).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{q}: {body}");
@@ -458,7 +454,7 @@ async fn validation() {
 #[tokio::test]
 async fn sets_csv() {
     let fx = fixtures().await;
-    let (status, headers, body) = fx.h.get_bytes("/api/reports/sets.csv?game=mtg", true).await;
+    let (status, headers, body) = fx.h.get_bytes("/api/reports/sets.csv", true).await;
     assert_eq!(status, StatusCode::OK);
     let t = today();
     assert_eq!(
@@ -478,12 +474,12 @@ async fn sets_csv() {
         .map(|r| r.unwrap().iter().map(str::to_owned).collect())
         .collect();
     let text = String::from_utf8(body.to_vec()).unwrap();
-    assert!(text.starts_with("name,code,game,units,net_sales,profit,margin_pct,days_to_sell\r\n"));
+    assert!(text.starts_with("name,code,units,net_sales,profit,margin_pct,days_to_sell\r\n"));
     assert_eq!(
         rows.iter().map(|r| r[0].as_str()).collect::<Vec<_>>(),
         ["Dominaria United", "Dominaria Remastered"]
     );
-    assert_eq!(rows[0][3..], ["2", "36.00", "16.00", "44.4", "8.0"]);
+    assert_eq!(rows[0][2..], ["2", "36.00", "16.00", "44.4", "8.0"]);
     // not signed in
     let (status, _, _) = fx.h.get_bytes("/api/reports/sets.csv", false).await;
     assert_ne!(status, StatusCode::OK);

@@ -1,36 +1,9 @@
-//! The Cardmarket formats the adapter uses: the games, the bulk listing limits and rows, the shapes of a search and of
+//! The Cardmarket formats the adapter uses: the bulk listing limits and rows, the shapes of a search and of
 //! the bulk listing pages (the page parsing stays in the agent).
 
 use serde::{Deserialize, Serialize};
 
 use crate::{Error, Result};
-
-/// CardLedger game slug → Cardmarket's section of the site.
-pub const CM_GAMES: [(&str, &str); 10] = [
-    ("mtg", "Magic"),
-    ("pokemon", "Pokemon"),
-    ("yugioh", "YuGiOh"),
-    ("onepiece", "OnePiece"),
-    ("lorcana", "Lorcana"),
-    ("riftbound", "Riftbound"),
-    ("fab", "FleshAndBlood"),
-    ("swu", "StarWarsUnlimited"),
-    ("dbs", "DragonBallSuper"),
-    ("digimon", "Digimon"),
-];
-
-pub fn cm_game(slug: &str) -> Option<&'static str> {
-    CM_GAMES.iter().find(|(s, _)| *s == slug).map(|(_, p)| *p)
-}
-
-/// The site section of a game, or the error of a game Cardmarket does not have.
-pub fn game_path(slug: &str) -> Result<&'static str> {
-    cm_game(slug).ok_or_else(|| {
-        Error::Source(format!(
-            "Game \"{slug}\" is not known on Cardmarket (see CM_GAMES in cardmarket/format.ts)."
-        ))
-    })
-}
 
 pub const BULK_MAX_ROWS: usize = 100;
 pub const BULK_MAX_AMOUNT: i64 = 32;

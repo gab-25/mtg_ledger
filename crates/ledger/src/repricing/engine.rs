@@ -38,7 +38,6 @@ pub fn market_minimum(market: Market) -> i64 {
 
 /// Condition field -> the operators it takes.
 pub const CONDITION_OPS: &[(&str, &[&str])] = &[
-    ("game", &["in"]),
     ("rarity", &["in"]),
     ("condition", &["in"]),
     ("language", &["in"]),
@@ -157,7 +156,6 @@ impl Rule {
 #[derive(Debug, Clone)]
 pub struct Facts {
     pub market: Market,
-    pub game: String,
     pub rarity: String,
     pub condition: String,
     pub language: String,
@@ -314,7 +312,6 @@ pub fn condition_matches(cond: &Value, facts: &Facts) -> bool {
     let value = &cond["value"];
     if op == "in" {
         let actual = match name {
-            "game" => &facts.game,
             "rarity" => &facts.rarity,
             "condition" => &facts.condition,
             "language" => &facts.language,

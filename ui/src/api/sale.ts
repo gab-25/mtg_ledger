@@ -1,7 +1,7 @@
 // /api/listings/: the listings on Cardmarket and CardTrader (one per item and market), the listing form (the sync publishes them).
 import type { BadgeData } from "./types";
 import type { Done } from "./account";
-import { gameQuery, request } from "./client";
+import { queryString, request } from "./client";
 
 /** A marketplace: "cm" Cardmarket, "ct" CardTrader. */
 export type Market = "cm" | "ct";
@@ -91,7 +91,6 @@ export type MarketListing = ListingMarketPrice & {
 };
 
 export type ListingDetail = {
-  game: string;
   item: { id: number; name: string; set_code: string; condition: string; language: string; foil: boolean; quantity: number };
   /** The markets the item is listed on (none when not for sale). */
   listings: MarketListing[];
@@ -102,14 +101,14 @@ export type BulkListingAction = "pause" | "resume" | "delete";
 export type BulkListingFields = { ids: number[]; market?: Market; action: BulkListingAction };
 
 /** `params`: the listings' query (`status`, `market`, `ordering`, `q` and the column filters; lists are `a,b`). */
-export const getListings = (game: string, params: URLSearchParams) =>
-  request<Listings>("GET", `listings/${gameQuery(game, params)}`);
+export const getListings = (params: URLSearchParams) =>
+  request<Listings>("GET", `listings/${queryString(params)}`);
 export const getListing = (itemPk: number) => request<ListingDetail>("GET", `listings/${itemPk}/`);
 export const saveListing = (itemPk: number, data: ListingFields) => request<Done>("PUT", `listings/${itemPk}/`, data);
 export const deleteListing = (itemPk: number, market: Market) =>
   request<Done>("DELETE", `listings/${itemPk}/?market=${market}`);
 /** Links the item's card to the product of `url` on `market` ("" clears the link). 409 `blocked` while a listing of
- * the card is still on that market; 400 on `url` for a URL that is not that market's product of the card's game. */
+ * the card is still on that market; 400 on `url` for a URL that is not that market's product of a Magic card. */
 export const setMarketLink = (itemPk: number, market: Market, url: string) =>
   request<{ market_link: MarketLink }>("PUT", `listings/${itemPk}/market-link/`, { market, url });
 export const bulkListings = (data: BulkListingFields) => request<Done & { count?: number }>("POST", "listings/bulk/", data);

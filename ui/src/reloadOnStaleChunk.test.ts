@@ -4,7 +4,7 @@ import { installStaleChunkReload } from "./reloadOnStaleChunk";
 function fakeWindow() {
   const target = new EventTarget();
   const reload = vi.fn();
-  const win = Object.assign(target, { location: { href: "https://x.test/mtg/inventory", reload }, sessionStorage: window.sessionStorage });
+  const win = Object.assign(target, { location: { href: "https://x.test/inventory", reload }, sessionStorage: window.sessionStorage });
   return { win: win as unknown as Window, reload };
 }
 

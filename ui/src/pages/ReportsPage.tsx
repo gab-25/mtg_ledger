@@ -5,13 +5,11 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { PlainLink } from "@/router/PlainLink";
 import { DEFAULT_RANGE, isYmd, REPORT_RANGES, reportsSearch, type ReportsSearch } from "@/router/schemas";
 import { toParams, withFilter } from "@/router/search";
-import { useGames } from "../api/games";
 import { getReport, setsCsvUrl, type Report, type ReportParams } from "../api/reports";
 import DataTable from "../components/DataTable";
 import MarketBadge, { marketName } from "../components/MarketBadge";
 import PageState from "../components/PageState";
 import { TIME_ZONE, euro, intcomma, pluralize } from "../format";
-import { useGame } from "../game";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import MarketFilter from "./MarketFilter";
 import { Button } from "@/components/ui/button";
@@ -19,8 +17,7 @@ import { Input } from "@/components/ui/input";
 import { EMPTY, NUM } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 
-// Reports.dc.html, at `/<game>/reports`: the game is the one chosen in the
-// layout (never all of them); the period and market live in the URL: `?range=quarter|ytd|12m|custom` (none = last 30
+// Reports.dc.html, at `/reports`: the period and market live in the URL: `?range=quarter|ytd|12m|custom` (none = last 30
 // days), `from`/`to` for custom, `market=cm|ct`.
 
 const CARD = "rounded-lg border border-line bg-card";
@@ -125,19 +122,16 @@ function setTableParams(search: ReportsSearch): URLSearchParams {
   return toParams(table);
 }
 
-/** The range and market of the URL and the game of the path, resolved to what the API needs. */
+/** The range and market of the URL, resolved to what the API needs. */
 function useReportParams() {
   const search = reportsSearch.parse(useSearch({ strict: false }));
   const { range, from, to, market = "" } = search;
-  const { data: games } = useGames();
   const today = todayYmd();
   let dates = rangeDates(range === "custom" ? "30d" : range, today);
   if (range === "custom") {
     if (from && to) dates = from <= to ? { from, to } : { from: to, to: from };
   }
-  const game = useGame();
-  const gameName = games?.find((g) => g.slug === game)?.name ?? game;
-  return { range, game, gameName, market, api: { ...dates, game, market } satisfies ReportParams, table: setTableParams(search) };
+  return { range, market, api: { ...dates, market } satisfies ReportParams, table: setTableParams(search) };
 }
 
 // ---------------------------------------------------------------------------------------------------- the chart
@@ -445,7 +439,7 @@ function Empty() {
   return (
     <section className={cn(CARD, "flex flex-col items-center gap-1.5 px-5 py-12 text-center")}>
       <h2 className={H2}>No orders in this period</h2>
-      <p className="m-0 text-[13px] text-muted-foreground">Pick a longer range, or another game or market.</p>
+      <p className="m-0 text-[13px] text-muted-foreground">Pick a longer range, or another market.</p>
     </section>
   );
 }
@@ -453,7 +447,7 @@ function Empty() {
 // ---------------------------------------------------------------------------------------------------- the page
 
 /** Where the page's links start from: `to="."` is the Reports with another query. */
-const FROM = "/$game/reports";
+const FROM = "/reports";
 
 function RangeTabs({ range, api }: { range: RangeKey; api: { from: string; to: string } }) {
   const search = reportsSearch.parse(useSearch({ strict: false }));
@@ -503,9 +497,9 @@ function CustomDates({ from, to }: { from: string; to: string }) {
 
 function useReport() {
   const params = useReportParams();
-  const { from, to, game, market } = params.api;
+  const { from, to, market } = params.api;
   const query = useQuery({
-    queryKey: ["report", from, to, game, market, params.table.toString()],
+    queryKey: ["report", from, to, market, params.table.toString()],
     queryFn: () => getReport(params.api, params.table),
     placeholderData: keepPreviousData,
   });
@@ -513,9 +507,9 @@ function useReport() {
 }
 
 function DesktopReports() {
-  const { range, gameName, api, query } = useReport();
+  const { range, api, query } = useReport();
   const data = query.data;
-  const context = `${rangeLabel(data?.range.from ?? api.from, data?.range.to ?? api.to)} · ${gameName} · net of market fees`;
+  const context = `${rangeLabel(data?.range.from ?? api.from, data?.range.to ?? api.to)} · net of market fees`;
 
   return (
     <>
@@ -569,7 +563,7 @@ function DesktopReports() {
               </div>
               <DataTable
                 columns={SET_COLUMNS} data={data.by_set} empty="No sets." framed={false} className="min-w-[560px]"
-                getRowId={(s) => `${s.game}:${s.code}:${s.name}`}
+                getRowId={(s) => `${s.code}:${s.name}`}
               />
             </section>
             <ByCountry countries={data.by_country} />

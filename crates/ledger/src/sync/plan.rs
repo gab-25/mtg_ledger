@@ -1,5 +1,5 @@
 //! What the next sync of a market must push: the plan, and the counts the Sync page shows
-//! (`extension.plan`, `plan_item`, `_unpriced`, `plan_games`, `pending_counts`, `status`).
+//! (`extension.plan`, `plan_item`, `_unpriced`, `pending_counts`, `status`).
 
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -67,8 +67,8 @@ fn candidates(conn: &Connection, market: Option<Market>) -> Result<Vec<Candidate
     Ok(rows)
 }
 
-/// Every listing to create, update or delete on `market`, and the games whose stock and orders the agent must
-/// read there. A listing to create or update is left out of the changes while it waits for its price (none yet: its
+/// Every listing to create, update or delete on `market`, and whether the user has listings there (then the agent
+/// reads the stock and the orders even with nothing to push). A listing to create or update is left out of the changes while it waits for its price (none yet: its
 /// market price not read, or no offer there; listed in `unpriced`).
 pub fn plan(conn: &Connection, market: Market) -> Result<Plan> {
     let mut changes = Vec::new();
@@ -104,11 +104,7 @@ pub fn plan(conn: &Connection, market: Market) -> Result<Plan> {
     )?;
     Ok(Plan {
         market: market.into(),
-        games: Some(if has_listings {
-            vec!["mtg".to_owned()]
-        } else {
-            Vec::new()
-        }),
+        has_listings,
         changes,
         unpriced: Some(waiting),
         fees_wanted: Some(crate::orders::fees_wanted(conn, market)?),

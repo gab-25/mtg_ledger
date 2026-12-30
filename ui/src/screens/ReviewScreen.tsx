@@ -14,20 +14,18 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { APP_MAIN, EMPTY, EYEBROW, HINT, SCAN_WARN, SUB, THUMB } from "@/lib/styles";
 import { cn } from "@/lib/utils";
-import { useGame } from "../game";
 import { useNotify } from "../notifications";
 import { sessionLabel } from "./sessionLabel";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-const route = getRouteApi("/$game/scan/$uuid/review");
+const route = getRouteApi("/scan/$uuid/review");
 
 type View = "all" | "pending" | "foil";
 
 /** The whole session as a table before saving: edit each card in its row, or several at once from the selection. */
 export default function ReviewScreen() {
   const { uuid } = route.useParams();
-  const game = useGame();
   const navigate = useNavigate();
   const notify = useNotify();
   const [review, setReview] = useState<Review | null>(null);
@@ -43,16 +41,15 @@ export default function ReviewScreen() {
   const reload = useCallback(() => getReview(uuid).then(setReview), [uuid]);
 
   useEffect(() => {
-    // The review first: its session holds the game (the URL's may be wrong), then the setup of that game.
+    // The review first, then the setup.
     getReview(uuid)
       .then(async (r) => {
-        if (r.session.game !== game) return void navigate({ to: "/$game/scan/$uuid/review", params: { game: r.session.game, uuid }, replace: true });
-        const s = await getSetup(r.session.game);
+        const s = await getSetup();
         setReview(r);
         setSetup(s);
       })
       .catch((e: Error) => setError(e.message));
-  }, [uuid, game, navigate]);
+  }, [uuid]);
 
   // Every edit can merge or split lines on the server: reload the whole review after it.
   async function act(fn: () => Promise<unknown>) {
@@ -89,7 +86,7 @@ export default function ReviewScreen() {
       }
     }
     notify([{ level: "success", text: "Scan session discarded." }], { afterNavigation: true });
-    void navigate({ to: "/$game/inventory", params: { game } });
+    void navigate({ to: "/inventory" });
   }
 
   async function save() {
@@ -134,12 +131,12 @@ export default function ReviewScreen() {
     <div className="flex min-h-dvh flex-col bg-background">
       <header className="flex flex-none flex-wrap items-center gap-3 border-b border-line bg-card px-5 py-3">
         <Button asChild size="sm">
-          <PlainLink to="/$game/scan/$uuid" params={{ game, uuid }}><span aria-hidden="true">←</span> Continue scanning</PlainLink>
+          <PlainLink to="/scan/$uuid" params={{ uuid }}><span aria-hidden="true">←</span> Continue scanning</PlainLink>
         </Button>
         <span className={HINT}>Session · {sessionLabel(session)}{session.default_language ? ` · ${session.default_language}` : ""}</span>
         <div className="ml-auto flex flex-wrap gap-2">
           <Button asChild size="sm" variant="ghost">
-            <PlainLink to="/$game/inventory" params={{ game }} onClick={() =>
+            <PlainLink to="/inventory" onClick={() =>
               notify([{ level: "success", text: "The scan session stays open: resume it from Scan cards." }], { afterNavigation: true })}>
               Exit
             </PlainLink>
