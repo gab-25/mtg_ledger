@@ -19,6 +19,7 @@ use super::cardmarket::{
 use super::cardtrader::adapter::{ask, resolve_blueprints, CtBlueprintLookup};
 use super::cardtrader::NOT_LOGGED_IN as CT_NOT_LOGGED_IN;
 use super::matching::{lookup_count, lowest_offer, with_candidates, Offer, OfferWant};
+use super::price_guide::{GuideTrend, PriceGuide};
 use super::session::{is_challenged_error, AgentCall};
 use super::types::{
     Candidate, LookupCount, MarketCode, PlanItem, PriceIssue, PriceItem, PriceRow, PricesNeeded,
@@ -148,17 +149,6 @@ async fn locate_cm<'a>(agent: &mut dyn AgentCall, items: &'a [PriceItem]) -> Res
     Ok(out)
 }
 
-async fn locate<'a>(
-    market: MarketCode,
-    agent: &mut dyn AgentCall,
-    items: &'a [PriceItem],
-) -> Result<Location<'a>> {
-    match market {
-        MarketCode::Ct => locate_ct(agent, items).await,
-        MarketCode::Cm => locate_cm(agent, items).await,
-    }
-}
-
 /// The phase stops when this many group reads, from the first one, all failed.
 const FAILURES_BEFORE_STOP: usize = 3;
 
@@ -199,60 +189,37 @@ fn wants_of(members: &[Located]) -> Vec<OfferWant> {
     wants
 }
 
-type GroupKey = (Option<(String, String, bool, bool)>, i64);
+/// A CardTrader blueprint's offers request: one per blueprint, every copy the group's listings compare with.
+fn offers_request(members: &[Located], own_seller: &str) -> Value {
+    json!({
+        "cmd": "readOffers", "blueprintId": members[0].id, "wants": wants_of(members), "seller": own_seller,
+    })
+}
 
-fn group_key(market: MarketCode, l: &Located) -> GroupKey {
-    match market {
-        MarketCode::Cm => (
-            Some((
-                l.entry.condition.clone(),
-                l.entry.language.clone(),
-                l.entry.foil,
-                is_sealed(l),
-            )),
-            l.id,
-        ),
-        MarketCode::Ct => (None, l.id),
+const NOT_IN_GUIDE: &str = "not in Cardmarket's price guide";
+const NO_TREND: &str = "no trend in Cardmarket's price guide";
+
+fn guide_issue(listing_id: i64, reason: &str) -> PriceIssue {
+    PriceIssue {
+        listing_id,
+        reason: reason.to_owned(),
+        candidates: None,
     }
 }
 
-fn offers_request(market: MarketCode, members: &[Located], own_seller: &str) -> Value {
-    let first = &members[0];
-    match market {
-        MarketCode::Cm => json!({
-            "cmd": "readOffers", "productId": first.id,
-            "language": first.entry.language, "condition": first.entry.condition,
-            "foil": first.entry.foil, "sealed": is_sealed(first),
-        }),
-        MarketCode::Ct => json!({
-            "cmd": "readOffers", "blueprintId": first.id, "wants": wants_of(members), "seller": own_seller,
-        }),
-    }
-}
-
-/// The price rows of the listings the backend asked about (`needed`), read on the market with `agent`. `seller` is
-/// the user's seller name; `None` reads it from the market first (`seller_name`).
-pub async fn read_prices(
-    market: MarketCode,
+/// The price rows of the Cardmarket listings the backend asked about (`needed`), from Cardmarket's price guide: the
+/// product's trend (`trend-foil` for a foil card), whatever the condition and language. Only a listing without a
+/// product id goes through `agent` (the product lookup); the offers are never read on the market.
+pub async fn read_cm_prices(
     agent: &mut dyn AgentCall,
     needed: &PricesNeeded,
-    seller: Option<&str>,
+    guide: &PriceGuide,
 ) -> Result<PricesRead> {
-    let own_seller = match seller {
-        Some(s) => s.to_owned(),
-        None => seller_name(market, agent).await?,
-    };
-    let Location { located, issues } = locate(market, agent, &needed.items).await?;
+    let Location { located, issues } = locate_cm(agent, &needed.items).await?;
     let known = needed
         .items
         .iter()
-        .filter(|e| {
-            match market {
-                MarketCode::Cm => e.item.cm_product_id,
-                MarketCode::Ct => e.item.ct_blueprint_id,
-            }
-            .is_some_and(|id| id != 0)
-        })
+        .filter(|e| e.item.cm_product_id.is_some_and(|id| id != 0))
         .count();
     let lookups = lookup_count(
         needed.items.len() as i64,
@@ -261,12 +228,42 @@ pub async fn read_prices(
     );
     let mut unresolved: HashMap<i64, PriceIssue> =
         issues.into_iter().map(|i| (i.listing_id, i)).collect();
-    let groups = group_by(located, |l| group_key(market, l));
     let mut rows: HashMap<i64, PriceRow> = HashMap::new();
-    // In the order the backend asked.
-    let result = |rows: &HashMap<i64, PriceRow>,
-                  unresolved: &HashMap<i64, PriceIssue>,
-                  stop: Option<Error>| PricesRead {
+    for l in &located {
+        let listing_id = l.entry.listing_id;
+        match guide.trend(l.id, l.entry.foil, is_sealed(l)) {
+            GuideTrend::Price(price) => {
+                rows.insert(
+                    listing_id,
+                    PriceRow {
+                        listing_id,
+                        price: Some(price),
+                        offers: None,
+                        cm_product_id: l.learned.then_some(l.id),
+                        ct_blueprint_id: None,
+                    },
+                );
+            }
+            GuideTrend::NoTrend => {
+                unresolved.insert(listing_id, guide_issue(listing_id, NO_TREND));
+            }
+            GuideTrend::Missing => {
+                unresolved.insert(listing_id, guide_issue(listing_id, NOT_IN_GUIDE));
+            }
+        }
+    }
+    Ok(in_asked_order(needed, &rows, &unresolved, lookups, None))
+}
+
+/// The rows and issues in the order the backend asked.
+fn in_asked_order(
+    needed: &PricesNeeded,
+    rows: &HashMap<i64, PriceRow>,
+    unresolved: &HashMap<i64, PriceIssue>,
+    lookups: LookupCount,
+    stop: Option<Error>,
+) -> PricesRead {
+    PricesRead {
         rows: needed
             .items
             .iter()
@@ -279,12 +276,50 @@ pub async fn read_prices(
             .collect(),
         lookups,
         stop,
+    }
+}
+
+/// The price rows of the CardTrader listings the backend asked about (`needed`), read on the market with `agent`.
+/// `seller` is the user's seller name; `None` reads it from the market first (`seller_name`). Cardmarket's prices come
+/// from its price guide (`read_cm_prices`).
+pub async fn read_prices(
+    market: MarketCode,
+    agent: &mut dyn AgentCall,
+    needed: &PricesNeeded,
+    seller: Option<&str>,
+) -> Result<PricesRead> {
+    if market == MarketCode::Cm {
+        return Err(Error::Source(
+            "Cardmarket prices come from the price guide: use read_cm_prices".into(),
+        ));
+    }
+    let own_seller = match seller {
+        Some(s) => s.to_owned(),
+        None => seller_name(market, agent).await?,
     };
+    let Location { located, issues } = locate_ct(agent, &needed.items).await?;
+    let known = needed
+        .items
+        .iter()
+        .filter(|e| e.item.ct_blueprint_id.is_some_and(|id| id != 0))
+        .count();
+    let lookups = lookup_count(
+        needed.items.len() as i64,
+        known as i64,
+        located.iter().filter(|l| l.learned).count() as i64,
+    );
+    let mut unresolved: HashMap<i64, PriceIssue> =
+        issues.into_iter().map(|i| (i.listing_id, i)).collect();
+    let groups = group_by(located, |l| l.id);
+    let mut rows: HashMap<i64, PriceRow> = HashMap::new();
+    let result =
+        |rows: &HashMap<i64, PriceRow>,
+         unresolved: &HashMap<i64, PriceIssue>,
+         stop: Option<Error>| { in_asked_order(needed, rows, unresolved, lookups, stop) };
     let mut succeeded = false;
     let mut failures = 0;
     for (_, members) in &groups {
-        let read: Result<Vec<Offer>> =
-            ask(agent, offers_request(market, members, &own_seller)).await;
+        let read: Result<Vec<Offer>> = ask(agent, offers_request(members, &own_seller)).await;
         let offers = match read {
             Ok(offers) => offers,
             Err(e) => {
@@ -326,10 +361,7 @@ pub async fn read_prices(
                 ct_blueprint_id: None,
             };
             if l.learned {
-                match market {
-                    MarketCode::Cm => row.cm_product_id = Some(l.id),
-                    MarketCode::Ct => row.ct_blueprint_id = Some(l.id),
-                }
+                row.ct_blueprint_id = Some(l.id);
             }
             rows.insert(l.entry.listing_id, row);
         }

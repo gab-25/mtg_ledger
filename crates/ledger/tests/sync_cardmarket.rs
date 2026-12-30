@@ -15,7 +15,8 @@ use ledger::sync::cardmarket::plan::*;
 use ledger::sync::cardmarket::{self, resolve_products, CmCaches, CmProductLookup, NOT_LOGGED_IN};
 use ledger::sync::fake::{fail, ok, FakeAgent};
 use ledger::sync::matching::*;
-use ledger::sync::prices_phase::read_prices;
+use ledger::sync::price_guide::PriceGuide;
+use ledger::sync::prices_phase::{read_cm_prices, read_prices};
 use ledger::sync::session::AgentCall;
 use ledger::sync::types::*;
 use ledger::{Error, Result};
@@ -2506,10 +2507,6 @@ fn needed(items: Vec<PriceItem>) -> PricesNeeded {
     }
 }
 
-fn offer_json(seller: &str, price: &str, condition: &str) -> Value {
-    json!({"seller": seller, "price": price, "condition": condition, "language": "EN", "foil": false, "quantity": 1})
-}
-
 fn row_of(listing_id: i64, price: Option<&str>, offers: i64) -> PriceRow {
     PriceRow {
         listing_id,
@@ -2520,92 +2517,72 @@ fn row_of(listing_id: i64, price: Option<&str>, offers: i64) -> PriceRow {
     }
 }
 
-#[tokio::test]
-async fn reads_one_product_condition_language_foil_once_and_leaves_the_sellers_own_offers_out() {
-    let a = price_item(1001, |p| p.item.cm_product_id = Some(11));
-    let b = price_item(1002, |p| p.item.cm_product_id = Some(11));
-    let mut agent = FakeAgent::new().queue(
-        "readOffers",
-        [ok(json!([
-            offer_json("Shop", "0.50", "NM"),
-            offer_json("Other", "1.20", "NM"),
-            offer_json("Third", "1.50", "NM")
-        ]))],
-    );
-    let out = read_prices(
-        MarketCode::Cm,
-        &mut agent,
-        &needed(vec![a, b]),
-        Some("shop"),
+/// A price guide where product 11 has trend 0.08 / foil 4.61, product 12 is listed without a trend, and product
+/// 241866 (Lightning Bolt, Magic 2011) has trend 1.90.
+fn guide() -> PriceGuide {
+    PriceGuide::parse(
+        br#"{"version":1,"createdAt":"2026-12-30T02:47:53+0100","priceGuides":[
+            {"idProduct":11,"trend":0.08,"trend-foil":4.61},
+            {"idProduct":12,"trend":null,"trend-foil":null},
+            {"idProduct":241866,"trend":1.9,"trend-foil":5.0}]}"#,
     )
-    .await
-    .unwrap();
-    assert_eq!(
-        agent.seen,
-        [
-            json!({"cmd": "readOffers", "productId": 11, "language": "EN",
-                "condition": "NM", "foil": false, "sealed": false})
-        ]
-    );
-    assert_eq!(
-        out.rows,
-        vec![row_of(1001, Some("1.20"), 2), row_of(1002, Some("1.20"), 2)]
-    );
+    .unwrap()
+}
+
+fn guide_row(listing_id: i64, price: &str) -> PriceRow {
+    PriceRow {
+        offers: None,
+        ..row_of(listing_id, Some(price), 0)
+    }
 }
 
 #[tokio::test]
-async fn reads_each_condition_apart_and_a_sealed_product_by_language_only() {
-    let nm = price_item(1, |p| p.item.cm_product_id = Some(11));
-    let ex = price_item(2, |p| {
+async fn cm_prices_come_from_the_guide_trend() {
+    let plain = price_item(1, |p| p.item.cm_product_id = Some(11));
+    let foil = price_item(2, |p| {
+        p.foil = true;
         p.condition = "EX".into();
+        p.language = "IT".into();
         p.item.cm_product_id = Some(11);
     });
-    let boxed = price_item(3, |p| {
-        p.item.cm_product_id = Some(99);
-        p.item.kind = "sealed".into();
-    });
-    let mut agent = FakeAgent::new().func("readOffers", |_| {
-        ok(json!([offer_json("Other", "3.00", "EX")]))
-    });
-    let out = read_prices(
-        MarketCode::Cm,
-        &mut agent,
-        &needed(vec![nm, ex, boxed]),
-        Some("Shop"),
+    let mut agent = FakeAgent::new();
+    let out = read_cm_prices(&mut agent, &needed(vec![plain, foil]), &guide())
+        .await
+        .unwrap();
+    assert!(agent.seen.is_empty(), "{:?}", agent.seen);
+    assert_eq!(out.rows, vec![guide_row(1, "0.08"), guide_row(2, "4.61")]);
+    assert!(out.unresolved.is_empty());
+    assert!(out.stop.is_none());
+}
+
+#[tokio::test]
+async fn cm_listing_not_in_guide_or_without_trend_gets_an_issue() {
+    let missing = price_item(1, |p| p.item.cm_product_id = Some(999));
+    let no_trend = price_item(2, |p| p.item.cm_product_id = Some(12));
+    let out = read_cm_prices(
+        &mut FakeAgent::new(),
+        &needed(vec![missing, no_trend]),
+        &guide(),
     )
     .await
     .unwrap();
-    let reads: Vec<(Value, Value, Value)> = agent
-        .seen
+    assert!(out.rows.is_empty());
+    let reasons: Vec<(i64, &str)> = out
+        .unresolved
         .iter()
-        .map(|r| {
-            (
-                r["productId"].clone(),
-                r["condition"].clone(),
-                r["sealed"].clone(),
-            )
-        })
+        .map(|i| (i.listing_id, i.reason.as_str()))
         .collect();
     assert_eq!(
-        reads,
+        reasons,
         [
-            (json!(11), json!("NM"), json!(false)),
-            (json!(11), json!("EX"), json!(false)),
-            (json!(99), json!("NM"), json!(true))
-        ]
-    );
-    assert_eq!(
-        out.rows,
-        vec![
-            row_of(1, None, 0),
-            row_of(2, Some("3.00"), 1),
-            row_of(3, Some("3.00"), 1)
+            (1, "not in Cardmarket's price guide"),
+            (2, "no trend in Cardmarket's price guide")
         ]
     );
 }
 
 #[tokio::test]
-async fn finds_a_missing_product_reported_as_learned_and_leaves_out_an_item_it_cant_find() {
+async fn cm_listing_without_product_id_is_looked_up_then_priced() {
     let found = price_item(1, |p| {
         p.item.cm_product_id = None;
         p.item.name = "Lightning Bolt".into();
@@ -2617,30 +2594,22 @@ async fn finds_a_missing_product_reported_as_learned_and_leaves_out_an_item_it_c
         p.item.cm_product_id = None;
         p.item.name = "Nothing Like It".into();
     });
-    let mut agent = FakeAgent::new()
-        .func("searchProducts", |req| {
-            if req["name"] == "Nothing Like It" {
-                fail("search down")
-            } else {
-                ok(serde_json::to_value(bolt_search()).unwrap())
-            }
-        })
-        .func("readOffers", |_| {
-            ok(json!([offer_json("Other", "40.00", "NM")]))
-        });
-    let out = read_prices(
-        MarketCode::Cm,
-        &mut agent,
-        &needed(vec![found, lost]),
-        Some("Shop"),
-    )
-    .await
-    .unwrap();
+    let mut agent = FakeAgent::new().func("searchProducts", |req| {
+        if req["name"] == "Nothing Like It" {
+            fail("search down")
+        } else {
+            ok(serde_json::to_value(bolt_search()).unwrap())
+        }
+    });
+    let out = read_cm_prices(&mut agent, &needed(vec![found, lost]), &guide())
+        .await
+        .unwrap();
+    assert!(agent.seen.iter().all(|r| r["cmd"] == "searchProducts"));
     assert_eq!(
         out.rows,
         vec![PriceRow {
             cm_product_id: Some(241866),
-            ..row_of(1, Some("40.00"), 1)
+            ..guide_row(1, "1.90")
         }]
     );
     assert_eq!(out.unresolved.len(), 1);
@@ -2659,122 +2628,17 @@ async fn finds_a_missing_product_reported_as_learned_and_leaves_out_an_item_it_c
 }
 
 #[tokio::test]
-async fn leaves_out_the_items_of_a_group_that_cant_be_read_keeps_the_others() {
-    let bad = price_item(1, |p| p.item.cm_product_id = Some(1));
-    let good = price_item(2, |p| p.item.cm_product_id = Some(2));
-    let mut agent = FakeAgent::new().func("readOffers", |req| {
-        if req["productId"] == 1 {
-            fail("page broke")
-        } else {
-            ok(json!([offer_json("Other", "2.00", "NM")]))
-        }
-    });
-    let out = read_prices(
+async fn read_prices_refuses_cardmarket() {
+    let item = price_item(1, |p| p.item.cm_product_id = Some(11));
+    let err = read_prices(
         MarketCode::Cm,
-        &mut agent,
-        &needed(vec![bad, good]),
+        &mut FakeAgent::new(),
+        &needed(vec![item]),
         Some("Shop"),
     )
     .await
-    .unwrap();
-    assert_eq!(out.rows, vec![row_of(2, Some("2.00"), 1)]);
-}
-
-#[tokio::test]
-async fn stops_on_cloudflares_check_handing_back_the_rows_already_read() {
-    let items: Vec<PriceItem> = (1..=3)
-        .map(|id| price_item(id, |p| p.item.cm_product_id = Some(id)))
-        .collect();
-    let mut agent = FakeAgent::new().func("readOffers", |req| {
-        if req["productId"] == 2 {
-            fail(CHALLENGE)
-        } else {
-            ok(json!([offer_json("Other", "1.00", "NM")]))
-        }
-    });
-    let out = read_prices(MarketCode::Cm, &mut agent, &needed(items), Some("Shop"))
-        .await
-        .unwrap();
-    assert_eq!(out.rows, vec![row_of(1, Some("1.00"), 1)]);
-    assert!(out
-        .stop
-        .unwrap()
-        .to_string()
-        .contains("confirm you're human"));
-}
-
-#[tokio::test]
-async fn stops_when_the_market_says_not_logged_in_not_a_skipped_group() {
-    let items: Vec<PriceItem> = (1..=3)
-        .map(|id| price_item(id, |p| p.item.cm_product_id = Some(id)))
-        .collect();
-    let mut agent = FakeAgent::new().func("readOffers", |req| {
-        if req["productId"] == 2 {
-            fail("Not logged in to Cardmarket: log in on www.cardmarket.com, then sync again.")
-        } else {
-            ok(json!([offer_json("Other", "1.00", "NM")]))
-        }
-    });
-    let out = read_prices(MarketCode::Cm, &mut agent, &needed(items), Some("Shop"))
-        .await
-        .unwrap();
-    assert_eq!(
-        agent
-            .seen
-            .iter()
-            .map(|r| r["productId"].as_i64().unwrap())
-            .collect::<Vec<_>>(),
-        [1, 2]
-    );
-    assert_eq!(out.rows.len(), 1);
-    assert!(out
-        .stop
-        .unwrap()
-        .to_string()
-        .to_lowercase()
-        .contains("not logged in"));
-}
-
-#[tokio::test]
-async fn stops_after_the_first_3_group_reads_all_fail_with_the_last_error() {
-    let items: Vec<PriceItem> = (1..=4)
-        .map(|id| price_item(id, |p| p.item.cm_product_id = Some(id)))
-        .collect();
-    let mut agent = FakeAgent::new().func("readOffers", |req| {
-        fail(&format!("broke {}", req["productId"]))
-    });
-    let out = read_prices(MarketCode::Cm, &mut agent, &needed(items), Some("Shop"))
-        .await
-        .unwrap();
-    assert_eq!(
-        agent
-            .seen
-            .iter()
-            .map(|r| r["productId"].as_i64().unwrap())
-            .collect::<Vec<_>>(),
-        [1, 2, 3]
-    );
-    assert!(out.rows.is_empty());
-    assert!(out.stop.unwrap().to_string().contains("broke 3"));
-}
-
-#[tokio::test]
-async fn no_breaker_once_a_read_succeeded_later_failures_are_skipped_groups() {
-    let items: Vec<PriceItem> = (1..=5)
-        .map(|id| price_item(id, |p| p.item.cm_product_id = Some(id)))
-        .collect();
-    let mut agent = FakeAgent::new().func("readOffers", |req| {
-        if req["productId"] != 1 {
-            fail("broke")
-        } else {
-            ok(json!([offer_json("Other", "1.00", "NM")]))
-        }
-    });
-    let out = read_prices(MarketCode::Cm, &mut agent, &needed(items), Some("Shop"))
-        .await
-        .unwrap();
-    assert_eq!(out.rows.len(), 1);
-    assert!(out.stop.is_none());
+    .unwrap_err();
+    assert!(err.to_string().contains("price guide"), "{err}");
 }
 
 // ---- shipping ---------------------------------------------------------------------------------------------------
