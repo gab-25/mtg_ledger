@@ -10,9 +10,11 @@ use ledger::catalog::{http, Sources};
 use ledger::images::ImageCache;
 use ledger::orders::ship::ShipState;
 use ledger::sync::job::{SyncJobs, SyncState};
+use ledger::sync::price_guide::{HttpPriceGuide, CACHE_FILE, CM_PRICE_GUIDE_URL};
 use ledger::sync::types::MarketCode;
 use ledger::Db;
 mod cookies;
+mod fonts;
 mod market;
 
 use market::{CallRegistry, TauriDriver};
@@ -78,6 +80,17 @@ fn close_needs_confirmation(cm: SyncState, ct: SyncState, ship: ShipState) -> bo
 }
 
 fn main() {
+    // Before GTK starts: the web processes inherit the environment.
+    if let Ok(data_dir) = data_dir() {
+        let config = fonts::appimage_config(
+            std::env::var("APPIMAGE").ok().as_deref(),
+            std::env::var("FONTCONFIG_FILE").ok().as_deref(),
+            &data_dir,
+        );
+        if let Some(config) = config {
+            std::env::set_var("FONTCONFIG_FILE", config);
+        }
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![market::agent_result])
@@ -105,7 +118,13 @@ fn main() {
             } else {
                 Some(app.path().resource_dir()?.join("ui/dist"))
             };
-            let sync_jobs = SyncJobs::new(db.clone(), Arc::new(driver));
+            let price_guide = HttpPriceGuide::new(
+                http::client(),
+                CM_PRICE_GUIDE_URL.into(),
+                data_dir.join("cache").join(CACHE_FILE),
+            );
+            let sync_jobs =
+                SyncJobs::new(db.clone(), Arc::new(driver)).with_price_guide(Arc::new(price_guide));
             let state = AppState {
                 sync_jobs: sync_jobs.clone(),
                 db,

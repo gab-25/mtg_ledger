@@ -14,7 +14,6 @@
 // =====================================================================================================================
 
 import type { OrderItemRow, OrderRow, OrderState, StockRow } from "../../types";
-import type { Offer } from "../offers";
 
 // --- site, pacing -------------------------------------------------------------------------------------------------
 
@@ -42,9 +41,6 @@ export const URLS = {
     `${BASE}/Stock/Offers/${encodeURIComponent(category)}${page > 1 ? `?site=${page}` : ""}`,
   /** Redirects to the product page (which has the sell form). */
   product: (productId: number) => `${BASE}/Products?idProduct=${productId}`,
-  /** The product page's offers filtered (see "product offers" below): `product` plus offersQuery(filter). */
-  productOffers: (productId: number, filter: OffersFilter) =>
-    `${URLS.product(productId)}&${offersQuery(filter)}`,
   /** AJAX actions: a form's data-ajax-action is posted to /AjaxAction/<action>; the +/- buttons post `args` to /AjaxAction. */
   ajax: (action?: string) => `${BASE}/AjaxAction${action ? `/${action}` : ""}`,
   /** Sales by state, paginated with ?site=N (1-based). */
@@ -150,18 +146,6 @@ export const SEL = {
     idInputs: "input[name='idProduct'], input[name='idAddProduct']",
     gpsr: "a[href*='idProduct=']",
     canonical: "meta[property='og:url']",
-  },
-  /** VERIFIED (2026-12-04): the offers of a product page (see "product offers" below). */
-  productOffers: {
-    row: "div.article-row[id^='articleRow']",
-    seller: ".seller-name a[href*='/Users/']",
-    condition: ".product-attributes .article-condition .badge",
-    /** Spans titled with the language name and, on foil offers, "Foil". */
-    attributes: ".product-attributes [title], .product-attributes [data-bs-original-title]",
-    /** The page's own filter form: on every product page, also when the filter matches no offer. */
-    filterForm: "#FilterForm",
-    price: ".col-offer .price-container",
-    amount: ".col-offer .amount-container .item-count",
   },
   ship: {
     trackingForm: "form#TrackingNumberForm, form[action*='Tracking']",
@@ -415,86 +399,6 @@ export function parseProductInfo(doc: Document, url: string): CmSearchRow | null
     number: text(info["Number"]),
     rarity: info["Rarity"]?.querySelector("[title]")?.getAttribute("title")?.trim() ?? "",
   };
-}
-
-// --- product offers ---------------------------------------------------------------------------------------------------
-
-// VERIFIED (2026-12-04) on the English product pages of Fourth Edition Lightning Bolt (English, minCondition=2) and
-// Bloomburrow Banishing Light (English, NM, foil), logged out:
-// - the page's own filter form (#FilterForm) is a GET of the product page with ?language=<n>&minCondition=<n>
-//   [&isFoil=Y|N]: language is Cardmarket's language id (LANGUAGE_IDS), minCondition a condition id (CONDITION_IDS)
-//   meaning "this condition or better" (minCondition=2 gives MT and NM rows: lowestOffer keeps the exact one), isFoil=Y
-//   only foil rows, isFoil=N only non-foil ones. 50 rows per page, about cheapest first (not strictly: the foil page
-//   has 0,03 € before 0,02 €, so lowestOffer compares every row).
-// - each offer is a SEL.productOffers.row (id "articleRow<idArticle>"): the seller's username, the condition badge, the
-//   language as a span titled with its English name ("English", "French"), a span titled "Foil" on foil offers, the
-//   price ("1,50 €") and the copies.
-//
-// - the filter form also has the selects extra[isSigned] and extra[isAltered] (0 Any | Y | N).
-// - a page without #FilterForm is not a product page (search results, logged out, an error page): parseProductOffers
-//   throws, so it is a failed read and never "no offers".
-//
-// VERIFIED (2026-12-05, logged in, 4ED Lightning Bolt): isSigned=N&isAltered=N (singles) are taken by the page: the
-// filter form's extra[isSigned] / extra[isAltered] selects come back set to "N".
-// ASSUMPTION (safety net): a signed or altered offer has a span titled "Signed" / "Altered" in .product-attributes,
-// like "Foil"; such rows are dropped. VERIFY on a product with signed/altered offers.
-// VERIFIED (2026-12-05, logged in, a 99 € test article on Bloomburrow Banishing Light): the user's own articles come
-// first, in rows with id "stockRow<articleId>" (class article-row, so parsed with the others), the user's name in
-// SEL.productOffers.seller; lowestOffer leaves them out by that name.
-// ASSUMPTION: for sealed products the filter is the language alone (no minCondition nor isFoil). VERIFY on a sealed
-// product page's filter form.
-// VERIFIED (2026-12-05, logged in): URLS.productOffers (the /Products?idProduct= redirect) lands on the product page
-// keeping the whole filter (final URL .../Products/Singles/Fourth-Edition/Lightning-Bolt?language=1&minCondition=2&
-// isFoil=N&isSigned=N&isAltered=N, 50 rows, #FilterForm present; logged out it answers 401). The agent still checks the
-// final URL has language= and, if not, reads the final path with the filter once more.
-
-/** What a product's offers are filtered by (Ledger codes); sealed products by language only. */
-export interface OffersFilter {
-  language: string;
-  condition: string;
-  foil: boolean;
-  sealed?: boolean;
-}
-
-/** The filter form's query: "language=1&minCondition=2&isFoil=N&isSigned=N&isAltered=N" (sealed: "language=1"). */
-export function offersQuery(filter: OffersFilter): string {
-  const language = LANGUAGE_IDS[filter.language];
-  if (!language) throw new Error(`Unknown language "${filter.language}" for Cardmarket.`);
-  const query = new URLSearchParams({ language: String(language) });
-  if (!filter.sealed) {
-    const condition = CONDITION_IDS[filter.condition];
-    if (!condition) throw new Error(`Unknown condition "${filter.condition}" for Cardmarket.`);
-    query.set("minCondition", String(condition));
-    query.set("isFoil", filter.foil ? "Y" : "N");
-    query.set("isSigned", "N");
-    query.set("isAltered", "N");
-  }
-  return query.toString();
-}
-
-/** The offers on a product page (the first page of the filtered list); throws on a page that is not a product page. */
-export function parseProductOffers(doc: Document): Offer[] {
-  const sel = SEL.productOffers;
-  if (!doc.querySelector(sel.filterForm)) throw new Error("Cardmarket answered a page that is not a product page.");
-  const offers: Offer[] = [];
-  for (const el of doc.querySelectorAll(sel.row)) {
-    const titles = [...el.querySelectorAll(sel.attributes)].map(
-      (a) => a.getAttribute("title") || a.getAttribute("data-bs-original-title") || "",
-    );
-    if (titles.some((t) => /^(signed|altered)$/i.test(t.trim()))) continue;
-    const price = parseCmMoney(text(el.querySelector(sel.price)));
-    const seller = text(el.querySelector(sel.seller));
-    if (!price || !seller) continue;
-    offers.push({
-      seller,
-      price,
-      condition: conditionFromCm(text(el.querySelector(sel.condition))),
-      language: rowLanguage(titles),
-      foil: titles.some((t) => /^foil$/i.test(t.trim())),
-      quantity: Number.parseInt(text(el.querySelector(sel.amount)), 10) || 0,
-    });
-  }
-  return offers;
 }
 
 // --- my offers -------------------------------------------------------------------------------------------------------

@@ -49,7 +49,13 @@ fn is_cardmarket_domain(domain: &str) -> bool {
     d == "cardmarket.com" || d.ends_with(".cardmarket.com")
 }
 
-/// The cookies worth keeping: Cardmarket's, without an expiry (the ones the webview drops on exit).
+/// Cloudflare's own cookies (visitor id, bot score, clearance): never kept, so a profile Cloudflare has flagged does
+/// not come back with every restore; Cloudflare sets them again on the next visit.
+fn is_cloudflare(name: &str) -> bool {
+    name == "_cfuvid" || name == "__cf_bm" || name.starts_with("cf_")
+}
+
+/// The cookies worth keeping: Cardmarket's, without an expiry (the ones the webview drops on exit), not Cloudflare's.
 ///
 /// A cookie of the same name and path set both domain-wide and host-only on `www` keeps only the domain-wide one: the
 /// host-only `www` copy can only be ours (see `to_cookie`), the server's own is the fresh one. (The cookie crate
@@ -59,7 +65,10 @@ pub fn session_cookies(cookies: &[Cookie<'_>]) -> Vec<SavedCookie> {
         .iter()
         .filter(|c| {
             let session = matches!(c.expires(), None | Some(Expiration::Session));
-            session && c.max_age().is_none() && c.domain().is_some_and(is_cardmarket_domain)
+            session
+                && c.max_age().is_none()
+                && c.domain().is_some_and(is_cardmarket_domain)
+                && !is_cloudflare(c.name())
         })
         .map(|c| SavedCookie {
             name: c.name().to_string(),
@@ -177,6 +186,28 @@ mod tests {
         let mut host = saved("h");
         host.domain = "www.cardmarket.com".into();
         assert_eq!(to_cookie(&host).domain(), Some("www.cardmarket.com"));
+    }
+
+    #[test]
+    fn cloudflare_cookies_are_not_kept() {
+        let jar: Vec<Cookie<'static>> = [
+            "_cfuvid",
+            "__cf_bm",
+            "cf_clearance",
+            "cf_chl_rc_ni",
+            "PHPSESSID",
+            "idUser",
+        ]
+        .iter()
+        .map(|name| {
+            Cookie::build((name.to_string(), "v"))
+                .domain(".cardmarket.com")
+                .path("/")
+                .build()
+        })
+        .collect();
+        let kept: Vec<String> = session_cookies(&jar).into_iter().map(|c| c.name).collect();
+        assert_eq!(kept, ["PHPSESSID", "idUser"]);
     }
 
     #[test]

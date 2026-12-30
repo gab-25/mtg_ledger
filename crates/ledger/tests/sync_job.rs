@@ -3,7 +3,7 @@
 mod common;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use axum::http::StatusCode;
 use ledger::error::Error;
@@ -11,9 +11,11 @@ use ledger::sync::cardtrader::NOT_LOGGED_IN;
 use ledger::sync::driver::{MarketDriver, TabId};
 use ledger::sync::fake::{FakeDriver, FakeOptions};
 use ledger::sync::job::{SyncJobs, SyncPhase, SyncState};
+use ledger::sync::price_guide::{PriceGuide, PriceGuideSource};
 use ledger::sync::session::challenged_message;
 use ledger::sync::types::MarketCode;
 use ledger::Db;
+use ledger::Result;
 use serde_json::{json, Value};
 
 const RAGAVAN: &str = "mtg:mh2:138";
@@ -246,6 +248,126 @@ async fn a_challenge_after_a_confirmed_create_keeps_the_listing_published() {
         listing_row(&db, listing),
         ("published".into(), "888".into())
     );
+}
+
+// ---- Cardmarket's price guide -------------------------------------------------------------------------------------
+
+/// A price guide that is always the same (or always fails).
+struct FixedGuide(std::result::Result<&'static str, &'static str>);
+
+#[async_trait::async_trait]
+impl PriceGuideSource for FixedGuide {
+    async fn load(&self) -> Result<PriceGuide> {
+        match self.0 {
+            Ok(json) => PriceGuide::parse(json.as_bytes()),
+            Err(e) => Err(Error::Source(e.into())),
+        }
+    }
+}
+
+const RAGAVAN_GUIDE: &str = r#"{"version":1,"createdAt":"x","priceGuides":[{"idProduct":576041,"trend":61.3,"trend-foil":90}]}"#;
+
+/// The setup's listing moved to Cardmarket (product 576041) and published, with an old market price; returns its id.
+fn cardmarket_listing(db: &Db, listing: i64) {
+    db.with(|c| {
+        c.execute(
+            "UPDATE listing SET market = 'cm', status = 'published', market_listing_id = '888', \
+             market_price_cents = 4000, market_offers = 7, market_price_at = '2026-01-01T00:00:00+00:00' WHERE id = ?1",
+            [listing],
+        )?;
+        c.execute(
+            "UPDATE market_link SET cm_product_id = 576041, ct_blueprint_id = NULL",
+            [],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+}
+
+/// A logged-in Cardmarket with an empty stock; returns the commands the agent received.
+fn quiet_cardmarket(driver: &FakeDriver) -> Arc<Mutex<Vec<String>>> {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    driver.on_call(move |_tab: TabId, req: Value| {
+        let cmd = req["cmd"].as_str().unwrap_or_default().to_owned();
+        log.lock().unwrap().push(cmd.clone());
+        Ok(match cmd.as_str() {
+            "whoami" => json!({"username": "ledgershop"}),
+            "readStock" | "listOrders" => json!([]),
+            _ => Value::Null,
+        })
+    });
+    seen
+}
+
+fn market_price(db: &Db, listing: i64) -> (Option<i64>, Option<i64>) {
+    db.with(|c| {
+        Ok(c.query_row(
+            "SELECT market_price_cents, market_offers FROM listing WHERE id = ?1",
+            [listing],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?)
+    })
+    .unwrap()
+}
+
+fn warnings(db: &Db) -> Vec<String> {
+    db.with(|c| {
+        let mut stmt =
+            c.prepare("SELECT message FROM sync_log WHERE level = 'warn' ORDER BY id")?;
+        let rows = stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<std::result::Result<Vec<String>, _>>()?;
+        Ok(rows)
+    })
+    .unwrap()
+}
+
+#[tokio::test(start_paused = true)]
+async fn cm_sync_prices_listings_from_the_price_guide() {
+    let (db, listing) = setup();
+    cardmarket_listing(&db, listing);
+    let (jobs, driver) = jobs(&db, FakeOptions::default());
+    let jobs = jobs.with_price_guide(Arc::new(FixedGuide(Ok(RAGAVAN_GUIDE))));
+    let seen = quiet_cardmarket(&driver);
+    jobs.start(MarketCode::Cm).unwrap();
+    let status = jobs.wait(MarketCode::Cm).await;
+    assert_eq!(status.state, SyncState::Done, "{:?}", status.error);
+    assert_eq!(market_price(&db, listing), (Some(6130), None));
+    let seen = seen.lock().unwrap().clone();
+    assert!(!seen.contains(&"readOffers".to_owned()), "{seen:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_price_guide_logs_a_warning_and_the_sync_goes_on() {
+    let (db, listing) = setup();
+    cardmarket_listing(&db, listing);
+    let (jobs, driver) = jobs(&db, FakeOptions::default());
+    let jobs = jobs.with_price_guide(Arc::new(FixedGuide(Err("HTTP 503"))));
+    quiet_cardmarket(&driver);
+    jobs.start(MarketCode::Cm).unwrap();
+    let status = jobs.wait(MarketCode::Cm).await;
+    assert_eq!(status.state, SyncState::Done, "{:?}", status.error);
+    assert_eq!(market_price(&db, listing), (Some(4000), Some(7)));
+    let warned = warnings(&db);
+    assert!(
+        warned
+            .iter()
+            .any(|m| m.contains("price guide") && m.contains("HTTP 503")),
+        "{warned:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn without_a_price_guide_the_cm_prices_phase_is_skipped() {
+    let (db, listing) = setup();
+    cardmarket_listing(&db, listing);
+    let (jobs, driver) = jobs(&db, FakeOptions::default());
+    quiet_cardmarket(&driver);
+    jobs.start(MarketCode::Cm).unwrap();
+    let status = jobs.wait(MarketCode::Cm).await;
+    assert_eq!(status.state, SyncState::Done, "{:?}", status.error);
+    assert_eq!(market_price(&db, listing), (Some(4000), Some(7)));
 }
 
 #[tokio::test(start_paused = true)]

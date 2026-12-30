@@ -272,38 +272,4 @@ describe("Cardmarket agent", () => {
     const out = await agent.handle({ cmd: "searchProducts", name: "Lightning Bolt" });
     expect(out.ok && (out.value as CmSearch)).toMatchObject({ hits: 1, complete: true, rows: [{ productId: 241866 }] });
   });
-  // The fixtures were captured logged out: without the login forms they read as a logged-in page.
-  const loggedIn = (name: string): Route => ({ body: fixture(`cardmarket/${name}`).replaceAll("User_Login", "User_Logout") });
-  const BOLT = "https://www.cardmarket.com/en/Magic/Products/Singles/Fourth-Edition/Lightning-Bolt";
-  const OFFERS = "GET /en/Magic/Products?idProduct=6213&language=1&minCondition=2&isFoil=N&isSigned=N&isAltered=N";
-  const want = { productId: 6213, language: "EN", condition: "NM", foil: false };
-
-  it("reads a product's offers with one paced GET of the filtered URL", async () => {
-    const { agent, requests } = site({ [OFFERS]: { ...loggedIn("product-offers.html"), url: `${BOLT}?language=1&minCondition=2&isFoil=N&isSigned=N&isAltered=N` } });
-    await agent.handle({ cmd: "whoami" });
-    const out = await agent.handle({ cmd: "readOffers", ...want });
-    expect(out.ok && (out.value as Offer[])).toHaveLength(50);
-    expect(out.ok && (out.value as Offer[])[0]).toEqual({ seller: "seller1", price: "1.50", condition: "NM", language: "EN", foil: false, quantity: 1 });
-    expect(requests.map(path)).toEqual([OFFERS]);
-  });
-
-  it("asks the product page again with the filter when the redirect dropped it", async () => {
-    const { agent, requests } = site({
-      [OFFERS]: { ...loggedIn("product-offers.html"), url: BOLT },
-      "GET /en/Magic/Products/Singles/Fourth-Edition/Lightning-Bolt?language=1&minCondition=2&isFoil=N&isSigned=N&isAltered=N": loggedIn("product-offers.html"),
-    });
-    const out = await agent.handle({ cmd: "readOffers", ...want });
-    expect(out.ok && (out.value as Offer[])).toHaveLength(50);
-    expect(requests.map(path)).toEqual([OFFERS, "GET /en/Magic/Products/Singles/Fourth-Edition/Lightning-Bolt?language=1&minCondition=2&isFoil=N&isSigned=N&isAltered=N"]);
-    expect(requests[1]!.at - requests[0]!.at).toBeGreaterThanOrEqual(MIN_REQUEST_GAP_MS);
-  });
-
-  it("reading offers fails when logged out or challenged", async () => {
-    const out = site({ [OFFERS]: page("product-offers.html") });
-    expect(await out.agent.handle({ cmd: "readOffers", ...want })).toEqual({ ok: false, error: "Not logged in to Cardmarket: log in in this tab and sync again." });
-    const challenged = site({ [OFFERS]: { body: "<!DOCTYPE html><title>Just a moment...</title>", status: 403, headers: { "cf-mitigated": "challenge" } } });
-    expect(await challenged.agent.handle({ cmd: "readOffers", ...want })).toEqual({
-      ok: false, error: "Cardmarket asks you to confirm you're human: complete the check in the Cardmarket tab, then sync again.",
-    });
-  });
 });

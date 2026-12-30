@@ -13,6 +13,7 @@ pub mod links;
 pub mod lock;
 pub mod matching;
 pub mod plan;
+pub mod price_guide;
 pub mod prices;
 pub mod prices_phase;
 pub mod report;

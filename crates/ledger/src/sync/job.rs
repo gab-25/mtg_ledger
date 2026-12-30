@@ -1,7 +1,7 @@
 //! The sync of a market as a backend job: prices phase, plan, the market's adapter, release of the window, report.
 //! One job per market (the two can run together); the status is polled through [`SyncJobs::status`].
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use chrono::{SecondsFormat, Utc};
 use serde::Serialize;
@@ -12,13 +12,15 @@ use super::cardtrader::adapter as cardtrader;
 use super::driver::MarketDriver;
 use super::lock::MarketLocks;
 use super::plan::plan;
-use super::prices::{needed, record};
-use super::prices_phase::{read_prices, seller_name};
+use super::price_guide::PriceGuideSource;
+use super::prices::{needed, needed_all, record};
+use super::prices_phase::{read_cm_prices, read_prices, seller_name};
 use super::report::apply;
 use super::session::{needs_user, open_session, AgentCall, MarketSession};
 use super::types::{
     ChangeResult, LookupCount, MarketCode, MarketRunOutput, Report, ReportResponse,
 };
+use super::{log, Level};
 use crate::domain::Market;
 use crate::orders::ship::ShipJobs;
 use crate::{Db, Error, Result};
@@ -155,6 +157,8 @@ struct Inner {
     ct: Arc<MarketJob>,
     locks: MarketLocks,
     ship: ShipJobs,
+    /// Where Cardmarket's prices come from; none: the Cardmarket prices phase is skipped.
+    price_guide: OnceLock<Arc<dyn PriceGuideSource>>,
 }
 
 impl Inner {
@@ -183,8 +187,15 @@ impl SyncJobs {
                 driver,
                 cm: Arc::new(MarketJob::new(MarketCode::Cm)),
                 ct: Arc::new(MarketJob::new(MarketCode::Ct)),
+                price_guide: OnceLock::new(),
             }),
         }
+    }
+
+    /// The source of Cardmarket's price guide, for the Cardmarket prices phase (set once, before the first sync).
+    pub fn with_price_guide(self, source: Arc<dyn PriceGuideSource>) -> SyncJobs {
+        let _ = self.inner.price_guide.set(source);
+        self
     }
 
     /// The ship job, which shares the markets' locks with the syncs.
@@ -317,17 +328,42 @@ struct PricesPhase {
 /// the reads stopped early (Cloudflare's check, not logged in, every first read failing), the prices already read are
 /// recorded (if any) and the stop error is returned, so the run stops with it.
 async fn prices_phase(
-    db: &Db,
+    inner: &Inner,
     market: MarketCode,
     agent: &mut dyn AgentCall,
 ) -> Result<PricesPhase> {
+    let db = &inner.db;
     let m: Market = market.into();
-    let asked = on_db(db, move |c| needed(c, m)).await?;
-    if asked.items.is_empty() {
-        return Ok(PricesPhase::default());
-    }
-    let seller = seller_name(market, agent).await?;
-    let read = read_prices(market, agent, &asked, Some(&seller)).await?;
+    let read = match market {
+        MarketCode::Ct => {
+            let asked = on_db(db, move |c| needed(c, m)).await?;
+            if asked.items.is_empty() {
+                return Ok(PricesPhase::default());
+            }
+            let seller = seller_name(market, agent).await?;
+            read_prices(market, agent, &asked, Some(&seller)).await?
+        }
+        MarketCode::Cm => {
+            let Some(source) = inner.price_guide.get() else {
+                return Ok(PricesPhase::default());
+            };
+            let asked = on_db(db, move |c| needed_all(c, m)).await?;
+            if asked.items.is_empty() {
+                return Ok(PricesPhase::default());
+            }
+            let guide = match source.load().await {
+                Ok(guide) => guide,
+                Err(e) => {
+                    // the prices stay as they were; orders and listings still sync
+                    let message =
+                        format!("Cardmarket: price guide not available ({e}), prices not updated");
+                    on_db(db, move |c| log(c, Level::Warn, &message)).await?;
+                    return Ok(PricesPhase::default());
+                }
+            };
+            read_cm_prices(agent, &asked, &guide).await?
+        }
+    };
     let (rows, unresolved) = (read.rows, read.unresolved);
     if let Some(stop) = read.stop {
         // the stop error is the one the user acts on (log in, confirm you're human): a failed record never replaces it
@@ -361,7 +397,7 @@ async fn work(
 ) -> Result<()> {
     let mut agent = session.with_recovery().await?;
     let m: Market = market.into();
-    *phase = prices_phase(&inner.db, market, &mut agent).await?;
+    *phase = prices_phase(inner, market, &mut agent).await?;
     job.set_phase(SyncPhase::Plan);
     let the_plan = on_db(&inner.db, move |c| plan(c, m)).await?;
     job.set_phase(SyncPhase::Apply);

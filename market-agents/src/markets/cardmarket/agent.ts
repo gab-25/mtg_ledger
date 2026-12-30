@@ -6,7 +6,6 @@
 import { errorText, sleep } from "../../lib/util";
 import type { OrderRow, StockRow } from "../../types";
 import { challengedMessage, isCloudflareChallenge } from "../cloudflare";
-import type { Offer } from "../offers";
 import {
   BULK_ACTION,
   type BulkRow,
@@ -22,7 +21,6 @@ import {
   parseCmToken,
   type CmSearch,
   type CmSearchRow,
-  type OffersFilter,
   MAX_OFFER_PAGES,
   MAX_ORDER_PAGES,
   MAX_SEARCH_PAGES,
@@ -45,8 +43,6 @@ import {
   parseOrderPage,
   parsePagination,
   parseProductInfo,
-  parseProductOffers,
-  offersQuery,
   parseSalesList,
   parseSearchHits,
   parseSearchPage,
@@ -75,8 +71,7 @@ export type AgentRequest =
   | { cmd: "searchProducts"; name: string }
   | { cmd: "bulkExpansions" }
   | { cmd: "readBulkExpansion"; idExpansion: number }
-  | { cmd: "bulkList"; rows: BulkRow[] }
-  | ({ cmd: "readOffers"; productId: number } & OffersFilter);
+  | { cmd: "bulkList"; rows: BulkRow[] };
 
 /** What a bulk listing post answered: refusals are answers (ok false), not errors. */
 export interface BulkListAnswer {
@@ -327,19 +322,6 @@ export class Agent {
     return { hits, rows, complete: true };
   }
 
-  /**
-   * The offers of a product with the listing's language, condition (or better) and foil: one GET of the filtered
-   * product URL; when its redirect dropped the filter, the product page once more with it.
-   */
-  async readOffers(productId: number, filter: OffersFilter): Promise<Offer[]> {
-    let current = await this.page(URLS.productOffers(productId, filter));
-    const final = new URL(current.url);
-    if (!final.searchParams.has("language")) {
-      current = await this.page(`${final.origin}${final.pathname}?${offersQuery(filter)}`);
-    }
-    return parseProductOffers(current.doc);
-  }
-
   async handle(req: AgentRequest): Promise<AgentResponse> {
     try {
       switch (req.cmd) {
@@ -369,11 +351,6 @@ export class Agent {
           return { ok: true, value: await this.readBulkExpansion(req.idExpansion) };
         case "bulkList":
           return { ok: true, value: await this.bulkList(req.rows) };
-        case "readOffers":
-          return {
-            ok: true,
-            value: await this.readOffers(req.productId, { language: req.language, condition: req.condition, foil: req.foil, sealed: req.sealed }),
-          };
       }
     } catch (exc) {
       return { ok: false, error: errorText(exc) };
