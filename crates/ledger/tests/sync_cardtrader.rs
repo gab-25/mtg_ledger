@@ -826,6 +826,72 @@ async fn reads_only_the_new_products_of_identical_creates_and_matches_them_by_ta
 }
 
 #[tokio::test]
+async fn publishes_the_creates_and_updates_cardtrader_answers_with_a_warning_keeping_the_warning() {
+    let create = create_of("5", 1, 9001);
+    let update = change(|c| {
+        c.action = PlanAction::Update;
+        c.market_listing_id = "1".into();
+        c.quantity = 2;
+        c.price = "9".into();
+    });
+    let before = [row("1", |r| r.row.quantity = Some(4))];
+    let updated = row("1", |r| {
+        r.row.quantity = Some(2);
+        r.row.price = Some("9.00".into());
+    });
+    let after = [
+        updated.clone(),
+        row("21", |r| r.row.price = Some("5.00".into())),
+    ];
+    let mut agent = FakeAgent::new()
+        .queue("whoami", [whoami("S")])
+        .queue(
+            "createProducts",
+            [ok(json!({"created": 1, "errors": [], "warnings": [
+                {"listingId": create.listing_id, "message": "properties.mtg_foil: has been ignored"},
+            ]}))],
+        )
+        .queue(
+            "updateProduct",
+            [ok(json!({"warnings": "properties.mtg_language: has been ignored"}))],
+        )
+        .queue("readInventory", [rows(&before), rows(&after)])
+        .queue("readProducts", [ok(json!({"1": updated}))])
+        .func("listOrders", no_orders());
+    let (result, out) = run_with(&mut agent, &plan(vec![create.clone(), update.clone()])).await;
+    result.unwrap();
+    let got: Vec<(i64, bool, Option<String>, Option<String>)> = out
+        .results
+        .iter()
+        .map(|r| {
+            (
+                r.listing_id,
+                r.ok,
+                r.market_listing_id.clone(),
+                r.warning.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (
+                create.listing_id,
+                true,
+                Some("21".into()),
+                Some("properties.mtg_foil: has been ignored".into())
+            ),
+            (
+                update.listing_id,
+                true,
+                Some("1".into()),
+                Some("properties.mtg_language: has been ignored".into())
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn reads_the_inventory_again_while_it_lags_behind_the_import() {
     let a = create_of("5", 1, 9001);
     let b = create_of("6", 1, 9002);

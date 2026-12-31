@@ -405,17 +405,24 @@ pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
     let tx = conn.unchecked_transaction()?;
     let mut applied = 0;
     let mut failed: Vec<(String, String)> = Vec::new();
+    let mut warned: Vec<(i64, String, String)> = Vec::new();
     for result in &report.results {
         // another market's listing, or a gone one: ignored
         let Some(listing) = load_listing(&tx, market, result.listing_id)? else {
             continue;
         };
-        if !result.ok {
-            let name: String = tx.query_row(
+        let name = || -> rusqlite::Result<String> {
+            tx.query_row(
                 "SELECT name FROM printing WHERE id = ?1",
                 [&listing.printing_id],
                 |r| r.get(0),
-            )?;
+            )
+        };
+        if let Some(warning) = result.warning.as_deref().filter(|w| !w.is_empty()) {
+            warned.push((result.listing_id, name()?, warning.to_owned()));
+        }
+        if !result.ok {
+            let name = name()?;
             let reason = result
                 .error
                 .as_deref()
@@ -471,6 +478,13 @@ pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
 
     for note in &skipped {
         log(&tx, Level::Warn, &format!("{label}: {note}"))?;
+    }
+    for (listing_id, name, warning) in &warned {
+        log(
+            &tx,
+            Level::Warn,
+            &format!("{label}: {label} changed listing {listing_id} ({name}): {warning}"),
+        )?;
     }
     for (name, reason) in &failed {
         log(

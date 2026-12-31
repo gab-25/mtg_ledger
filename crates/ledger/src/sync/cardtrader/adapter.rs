@@ -116,10 +116,13 @@ pub async fn resolve_blueprints(
     Ok(out)
 }
 
-/// What `createProducts` answers: how many products were created and the rows CardTrader rejected.
+/// What `createProducts` answers: how many products were created, the rows CardTrader rejected and what it warned
+/// about the products it created.
 #[derive(Deserialize)]
 struct CreateAnswer {
     errors: Vec<CreateError>,
+    #[serde(default)]
+    warnings: Vec<CreateError>,
 }
 
 #[derive(Deserialize)]
@@ -248,6 +251,8 @@ pub async fn run(
                     .or_insert_with(|| message.to_owned());
             }
         };
+        // What CardTrader warned about a create or an update that went through: kept on its result, to be logged.
+        let mut warnings: HashMap<i64, String> = HashMap::new();
         let mut imported = 0usize;
         if !creates.is_empty() {
             let changes = &creates;
@@ -271,6 +276,9 @@ pub async fn run(
                         {
                             note(&[c], &rejected.message);
                         }
+                    }
+                    for warned in answer.warnings {
+                        warnings.insert(warned.listing_id, warned.message);
                     }
                     imported += changes.len().saturating_sub(answer.errors.len());
                 }
@@ -306,7 +314,11 @@ pub async fn run(
                 agent.call(req).await
             };
             match result {
-                Ok(_) => {}
+                Ok(answer) => {
+                    if let Some(w) = answer.get("warnings").and_then(Value::as_str) {
+                        warnings.insert(change.listing_id, w.to_owned());
+                    }
+                }
                 Err(e) if is_challenged_error(&e) => return Err(e),
                 Err(e) => note(&[change], &e.to_string()),
             }
@@ -382,10 +394,11 @@ pub async fn run(
             .collect();
         let mut ordered = work.clone();
         ordered.sort_by_key(|c| order.get(&c.listing_id).copied().unwrap_or(0));
-        partial.results.extend(with_learned(
-            reconcile(&ordered, &before, &inventory, &notes),
-            &learned,
-        ));
+        let mut results = with_learned(reconcile(&ordered, &before, &inventory, &notes), &learned);
+        for result in &mut results {
+            result.warning = warnings.remove(&result.listing_id);
+        }
+        partial.results.extend(results);
     }
     partial.stock = Some(inventory.iter().map(to_stock_row).collect());
 

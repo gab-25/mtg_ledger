@@ -65,9 +65,11 @@ impl CtApiAgent {
 
     /// Creates the products of `rows` with one `bulk_create` and waits for its job. The job's results keep the
     /// position of the payload (`job_index`), so they are matched to the rows by position. A row that cannot be
-    /// built (bad price) or that the job rejects is reported in `errors`; the others count as created.
+    /// built (bad price) or that the job rejects is reported in `errors`; the others count as created, and what
+    /// CardTrader warned about while creating them is reported in `warnings` (the product exists all the same).
     async fn create_products(&self, rows: &[Value]) -> Result<Value> {
         let mut errors: Vec<Value> = Vec::new();
+        let mut warnings: Vec<Value> = Vec::new();
         let mut listing_ids: Vec<i64> = Vec::new();
         let mut products: Vec<Value> = Vec::new();
         for row in rows {
@@ -81,7 +83,7 @@ impl CtApiAgent {
             }
         }
         if products.is_empty() {
-            return Ok(json!({"created": 0, "errors": errors}));
+            return Ok(json!({"created": 0, "errors": errors, "warnings": warnings}));
         }
         let started = self
             .client
@@ -108,14 +110,14 @@ impl CtApiAgent {
                 .find(|r| r.get("job_index").and_then(Value::as_u64) == Some(index as u64));
             match result.map(|r| r.get("result").and_then(Value::as_str)) {
                 Some(Some("ok")) => created += 1,
-                Some(Some("warning")) => errors.push(json!({
-                    "listingId": listing_id,
-                    "message": format!(
-                        "CardTrader changed the product: {}",
-                        flatten_messages(result.and_then(|r| r.get("warnings")))
-                            .unwrap_or_else(|| "warning".to_string())
-                    ),
-                })),
+                Some(Some("warning")) => {
+                    created += 1;
+                    warnings.push(json!({
+                        "listingId": listing_id,
+                        "message": flatten_messages(result.and_then(|r| r.get("warnings")))
+                            .unwrap_or_else(|| "warning".to_string()),
+                    }));
+                }
                 Some(_) => errors.push(json!({
                     "listingId": listing_id,
                     "message": flatten_messages(result.and_then(|r| r.get("errors")))
@@ -127,7 +129,7 @@ impl CtApiAgent {
                 })),
             }
         }
-        Ok(json!({"created": created, "errors": errors}))
+        Ok(json!({"created": created, "errors": errors, "warnings": warnings}))
     }
 
     /// Polls the job until it is no longer pending or running.
@@ -160,12 +162,11 @@ impl CtApiAgent {
             .client
             .send(Method::PUT, &format!("/products/{id}"), Some(body))
             .await?;
-        if let Some(w) = flatten_messages(answer.get("warnings")) {
-            return Err(Error::Source(format!(
-                "CardTrader changed the product: {w}"
-            )));
-        }
-        Ok(Value::Null)
+        // A warning does not undo the update: it is answered, to be logged.
+        Ok(match flatten_messages(answer.get("warnings")) {
+            Some(w) => json!({"warnings": w}),
+            None => Value::Null,
+        })
     }
 
     async fn delete_product(&self, req: &Value) -> Result<Value> {

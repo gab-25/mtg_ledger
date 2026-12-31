@@ -1149,6 +1149,32 @@ fn the_summary_is_logged_with_its_level() {
 }
 
 #[test]
+fn a_change_the_market_warned_about_is_published_and_its_warning_logged_naming_the_listing() {
+    let db = setup();
+    db.with(|c| {
+        let fable = L::on(listing(), c, item(c, FABLE));
+        let resp = run(
+            c,
+            "ct",
+            json!({"results": [{"listing_id": fable, "ok": true, "market_listing_id": "77",
+                "warning": "properties.mtg_foil: Read only property mtg_foil has been ignored"}]}),
+        );
+        assert_eq!(resp.applied, 1);
+        assert_eq!(listing_row(c, fable).0, "published");
+        assert_eq!(listing_row(c, fable).1, "77");
+        assert_eq!(
+            warnings(c),
+            [format!(
+                "CardTrader: CardTrader changed listing {fable} (Fable of the Mirror-Breaker): \
+                 properties.mtg_foil: Read only property mtg_foil has been ignored"
+            )]
+        );
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
 fn a_negative_fee_is_skipped_with_a_warning() {
     let db = setup();
     db.with(|c| {

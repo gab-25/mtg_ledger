@@ -181,7 +181,7 @@ async fn create_products_bulk_creates_with_the_tag_and_waits_for_the_job() {
         .call(json!({"cmd": "createProducts", "rows": create_rows()}))
         .await
         .unwrap();
-    assert_eq!(v, json!({"created": 2, "errors": []}));
+    assert_eq!(v, json!({"created": 2, "errors": [], "warnings": []}));
 }
 
 #[tokio::test]
@@ -280,7 +280,7 @@ async fn update_and_delete_use_the_single_product_endpoints() {
 }
 
 #[tokio::test]
-async fn create_products_fails_a_row_the_job_answers_with_a_warning() {
+async fn create_products_counts_a_row_the_job_answers_with_a_warning_and_reports_the_warning() {
     let server = MockServer::start().await;
     mount_bulk_create(&server).await;
     mount(
@@ -296,9 +296,11 @@ async fn create_products_fails_a_row_the_job_answers_with_a_warning() {
         .call(json!({"cmd": "createProducts", "rows": create_rows()}))
         .await
         .unwrap();
-    assert_eq!(v["created"], 1);
-    assert_eq!(v["errors"][0]["listingId"], 7);
-    let m = v["errors"][0]["message"].as_str().unwrap();
+    // The product exists: a warning is not a failure (the next sync would create it again).
+    assert_eq!(v["created"], 2);
+    assert_eq!(v["errors"], json!([]));
+    assert_eq!(v["warnings"][0]["listingId"], 7);
+    let m = v["warnings"][0]["message"].as_str().unwrap();
     assert!(m.contains("mtg_foil") && m.contains("ignored"), "{m}");
 }
 
@@ -331,7 +333,7 @@ async fn create_products_rejects_unmapped_condition_and_language_locally() {
 }
 
 #[tokio::test]
-async fn update_product_fails_on_warnings_and_unknown_condition() {
+async fn update_product_answers_its_warnings_and_fails_on_unknown_condition() {
     let server = MockServer::start().await;
     Mock::given(method("PUT"))
         .and(path("/products/55"))
@@ -344,8 +346,9 @@ async fn update_product_fails_on_warnings_and_unknown_condition() {
     let mut a = agent(&server);
     let req = json!({"cmd": "updateProduct", "productId": "55", "quantity": 1, "price": "2",
         "condition": "NM", "language": "EN", "foil": true, "comment": "", "isProduct": false});
-    let err = a.call(req.clone()).await.unwrap_err().to_string();
-    assert!(err.contains("mtg_foil"), "{err}");
+    let answer = a.call(req.clone()).await.unwrap();
+    let w = answer["warnings"].as_str().unwrap();
+    assert!(w.contains("mtg_foil") && w.contains("ignored"), "{w}");
     let mut bad = req;
     bad["condition"] = json!("XX");
     let err = a.call(bad).await.unwrap_err().to_string();
