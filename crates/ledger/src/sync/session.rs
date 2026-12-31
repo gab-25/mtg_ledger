@@ -72,10 +72,13 @@ pub fn is_challenged_error(err: &Error) -> bool {
     err.to_string().contains("confirm you're human")
 }
 
-/// The errors the user fixes in the window ("not logged in", Cloudflare's check mid-run): the window is kept.
-pub(crate) fn needs_user(error: &str) -> bool {
+/// The errors the user fixes in the window ("not logged in", Cloudflare's check mid-run, a rejected CardTrader API
+/// token): the window is kept.
+pub fn needs_user(error: &str) -> bool {
     let e = error.to_lowercase();
-    e.contains("not logged in") || e.contains("confirm you're human")
+    e.contains("not logged in")
+        || e.contains("confirm you're human")
+        || error.contains(crate::cardtrader::client::TOKEN_REJECTED)
 }
 
 /// Polls until `done()` says so or the timeout; returns whether it got done and the last probe it saw.
