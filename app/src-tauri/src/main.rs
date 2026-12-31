@@ -214,7 +214,7 @@ fn main() {
                         return;
                     }
                     let asking = asking.clone();
-                    let (handle, window) = (handle.clone(), window.clone());
+                    let window = window.clone();
                     handle
                         .dialog()
                         .message(CLOSE_WARNING)

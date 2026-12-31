@@ -6,6 +6,7 @@ mod common;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use ledger::cardtrader::client::TOKEN_REJECTED;
 use ledger::cardtrader::token::CT_TOKEN_MISSING;
 use ledger::domain::Market;
 use ledger::orders::ship::{ShipRequest, ShipStartError, ShipState};
@@ -164,6 +165,42 @@ async fn ct_ship_without_a_token_needs_the_user() {
     assert_eq!(order_row(&db, a).0, "paid");
     assert_eq!(order_row(&db, b).0, "paid");
     assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_rejected_token_stops_the_remaining_orders() {
+    let db = Db::open_in_memory().unwrap();
+    let a = order(&db, Market::CardTrader, "221", "paid", "");
+    let b = order(&db, Market::CardTrader, "222", "paid", "");
+    let (server, dir) = cardtrader(true).await;
+    // the first order's call is refused: the token needs the user
+    Mock::given(method("GET"))
+        .and(path("/info"))
+        .respond_with(ResponseTemplate::new(401).set_body_json(json!({"error": "unauthorized"})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let jobs = ct_jobs(&db, &server, &dir);
+    jobs.ship().start(vec![req(a, "A"), req(b, "B")]).unwrap();
+    let status = jobs.ship().wait().await;
+    assert_eq!(status.state, ShipState::Done);
+    assert!(status.needs_user);
+    assert_eq!(status.results.len(), 2);
+    for r in &status.results {
+        assert!(!r.ok, "{r:?}");
+        assert_eq!(r.error.as_deref(), Some(TOKEN_REJECTED));
+    }
+    assert_eq!(order_row(&db, a).0, "paid");
+    assert_eq!(order_row(&db, b).0, "paid");
+    // the second order never reached CardTrader
+    let calls = server.received_requests().await.unwrap();
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert!(shipped_on_cardtrader(&server).await.is_empty());
 }
 
 #[tokio::test(start_paused = true)]
