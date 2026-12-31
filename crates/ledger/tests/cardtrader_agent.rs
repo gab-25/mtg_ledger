@@ -146,10 +146,10 @@ async fn create_products_bulk_creates_with_the_tag_and_waits_for_the_job() {
     Mock::given(method("POST"))
         .and(path("/products/bulk_create"))
         .and(body_json(json!({"products": [
-            {"blueprint_id": 13, "quantity": 4, "price": 3.5, "user_data_field": "mtgledger:7",
+            {"blueprint_id": 13, "quantity": 4, "price": 3.5, "user_data_field": "mtgledger:7", "error_mode": "strict",
              "description": "hello",
              "properties": {"condition": "Near Mint", "mtg_foil": true, "mtg_language": "it"}},
-            {"blueprint_id": 14, "quantity": 1, "price": 20.0, "user_data_field": "mtgledger:8",
+            {"blueprint_id": 14, "quantity": 1, "price": 20.0, "user_data_field": "mtgledger:8", "error_mode": "strict",
              "properties": {"mtg_language": "en"}},
         ]})))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"job": "abc-123"})))
@@ -170,7 +170,7 @@ async fn create_products_bulk_creates_with_the_tag_and_waits_for_the_job() {
             "state": "completed",
             "results": [
                 {"result": "ok", "job_index": 0, "product_id": 1},
-                {"result": "warning", "job_index": 1, "product_id": 2, "warnings": {}},
+                {"result": "ok", "job_index": 1, "product_id": 2},
             ],
         })))
         .with_priority(2)
@@ -248,7 +248,7 @@ async fn update_and_delete_use_the_single_product_endpoints() {
     Mock::given(method("PUT"))
         .and(path("/products/55"))
         .and(body_json(json!({
-            "quantity": 2, "price": 9.0, "description": "c",
+            "quantity": 2, "price": 9.0, "description": "c", "error_mode": "strict",
             "properties": {"condition": "Slightly Played", "mtg_language": "de", "mtg_foil": false},
         })))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"result": "ok"})))
@@ -276,4 +276,77 @@ async fn update_and_delete_use_the_single_product_endpoints() {
     a.call(json!({"cmd": "deleteProduct", "productId": "56", "blueprintId": 13}))
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn create_products_fails_a_row_the_job_answers_with_a_warning() {
+    let server = MockServer::start().await;
+    mount_bulk_create(&server).await;
+    mount(
+        &server,
+        "/jobs/abc-123",
+        r#"{"state":"completed","results":[
+            {"result":"warning","job_index":0,"product_id":1,
+             "warnings":{"properties":{"mtg_foil":["Read only property mtg_foil has been ignored"]}}},
+            {"result":"ok","job_index":1,"product_id":2}]}"#,
+    )
+    .await;
+    let v = agent(&server)
+        .call(json!({"cmd": "createProducts", "rows": create_rows()}))
+        .await
+        .unwrap();
+    assert_eq!(v["created"], 1);
+    assert_eq!(v["errors"][0]["listingId"], 7);
+    let m = v["errors"][0]["message"].as_str().unwrap();
+    assert!(m.contains("mtg_foil") && m.contains("ignored"), "{m}");
+}
+
+#[tokio::test]
+async fn create_products_rejects_unmapped_condition_and_language_locally() {
+    let server = MockServer::start().await;
+    mount_bulk_create(&server).await;
+    mount(
+        &server,
+        "/jobs/abc-123",
+        r#"{"state":"completed","results":[{"result":"ok","job_index":0,"product_id":2}]}"#,
+    )
+    .await;
+    let mut rows = create_rows();
+    rows[0]["condition"] = json!("XX");
+    rows[1]["language"] = json!("ZZ");
+    let v = agent(&server)
+        .call(json!({"cmd": "createProducts", "rows": [rows[0], rows[1]]}))
+        .await
+        .unwrap();
+    assert_eq!(v["created"], 0);
+    assert_eq!(
+        v["errors"][0]["message"],
+        "Unknown condition \"XX\" for CardTrader."
+    );
+    assert_eq!(
+        v["errors"][1]["message"],
+        "Unknown language \"ZZ\" for CardTrader."
+    );
+}
+
+#[tokio::test]
+async fn update_product_fails_on_warnings_and_unknown_condition() {
+    let server = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .and(path("/products/55"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "result": "ok",
+            "warnings": {"properties": {"mtg_foil": ["Read only property mtg_foil has been ignored"]}},
+        })))
+        .mount(&server)
+        .await;
+    let mut a = agent(&server);
+    let req = json!({"cmd": "updateProduct", "productId": "55", "quantity": 1, "price": "2",
+        "condition": "NM", "language": "EN", "foil": true, "comment": "", "isProduct": false});
+    let err = a.call(req.clone()).await.unwrap_err().to_string();
+    assert!(err.contains("mtg_foil"), "{err}");
+    let mut bad = req;
+    bad["condition"] = json!("XX");
+    let err = a.call(bad).await.unwrap_err().to_string();
+    assert_eq!(err, "Unknown condition \"XX\" for CardTrader.");
 }

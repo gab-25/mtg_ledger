@@ -92,10 +92,19 @@ impl CtApiAgent {
                 .iter()
                 .find(|r| r.get("job_index").and_then(Value::as_u64) == Some(index as u64));
             match result.map(|r| r.get("result").and_then(Value::as_str)) {
-                Some(Some("ok" | "warning")) => created += 1,
+                Some(Some("ok")) => created += 1,
+                Some(Some("warning")) => errors.push(json!({
+                    "listingId": listing_id,
+                    "message": format!(
+                        "CardTrader changed the product: {}",
+                        flatten_messages(result.and_then(|r| r.get("warnings")))
+                            .unwrap_or_else(|| "warning".to_string())
+                    ),
+                })),
                 Some(_) => errors.push(json!({
                     "listingId": listing_id,
-                    "message": job_errors(result.and_then(|r| r.get("errors"))),
+                    "message": flatten_messages(result.and_then(|r| r.get("errors")))
+                        .unwrap_or_else(|| "CardTrader rejected the product".to_string()),
                 })),
                 None => errors.push(json!({
                     "listingId": listing_id,
@@ -132,9 +141,15 @@ impl CtApiAgent {
     async fn update_product(&self, req: &Value) -> Result<Value> {
         let id = product_id(req)?;
         let body = update_body(req)?;
-        self.client
+        let answer = self
+            .client
             .send(Method::PUT, &format!("/products/{id}"), Some(body))
             .await?;
+        if let Some(w) = flatten_messages(answer.get("warnings")) {
+            return Err(Error::Source(format!(
+                "CardTrader changed the product: {w}"
+            )));
+        }
         Ok(Value::Null)
     }
 
@@ -317,16 +332,22 @@ fn str_of<'a>(req: &'a Value, key: &str) -> &'a str {
     req.get(key).and_then(Value::as_str).unwrap_or("")
 }
 
-fn condition_property(req: &Value) -> String {
+fn condition_property(req: &Value) -> Result<String> {
     let code = str_of(req, "condition");
-    condition_to_ct(code).unwrap_or(code).to_string()
+    condition_to_ct(code)
+        .map(str::to_string)
+        .ok_or_else(|| Error::Source(format!("Unknown condition \"{code}\" for CardTrader.")))
 }
 
-fn language_property(req: &Value) -> String {
+/// `None` for an empty language (nothing to send).
+fn language_property(req: &Value) -> Result<Option<String>> {
     let code = str_of(req, "language");
+    if code.is_empty() {
+        return Ok(None);
+    }
     language_to_ct(code)
-        .map(str::to_string)
-        .unwrap_or_else(|| code.to_lowercase())
+        .map(|l| Some(l.to_string()))
+        .ok_or_else(|| Error::Source(format!("Unknown language \"{code}\" for CardTrader.")))
 }
 
 /// One product of `bulk_create`. Sealed products have no condition and no foil.
@@ -334,15 +355,18 @@ fn create_body(row: &Value, listing_id: i64) -> Result<Value> {
     let sealed = flag(row.get("isProduct"));
     let mut properties = serde_json::Map::new();
     if !sealed {
-        properties.insert("condition".into(), json!(condition_property(row)));
+        properties.insert("condition".into(), json!(condition_property(row)?));
         properties.insert("mtg_foil".into(), json!(flag(row.get("foil"))));
     }
-    properties.insert("mtg_language".into(), json!(language_property(row)));
+    if let Some(language) = language_property(row)? {
+        properties.insert("mtg_language".into(), json!(language));
+    }
     let mut body = json!({
         "blueprint_id": row.get("blueprintId").and_then(Value::as_i64).unwrap_or(0),
         "quantity": row.get("quantity").and_then(Value::as_i64).unwrap_or(0),
         "price": ct_price(row.get("price").unwrap_or(&Value::Null))?,
         "user_data_field": user_data_tag(listing_id),
+        "error_mode": "strict",
         "properties": properties,
     });
     let comment = str_of(row, "comment");
@@ -373,14 +397,14 @@ fn update_body(req: &Value) -> Result<Value> {
     let has = |name: &str| props.as_ref().is_none_or(|p| p.contains_key(name));
     let mut properties = serde_json::Map::new();
     if !sealed && has("condition") {
-        properties.insert("condition".into(), json!(condition_property(req)));
+        properties.insert("condition".into(), json!(condition_property(req)?));
     }
     let language_name = match &props {
         Some(p) => p.keys().find(|k| k.ends_with("_language")).cloned(),
         None => Some("mtg_language".to_string()),
     };
-    if let Some(name) = language_name {
-        properties.insert(name, json!(language_property(req)));
+    if let (Some(name), Some(language)) = (language_name, language_property(req)?) {
+        properties.insert(name, json!(language));
     }
     let foil_name = match &props {
         Some(p) => p.keys().find(|k| k.ends_with("_foil")).cloned(),
@@ -393,27 +417,46 @@ fn update_body(req: &Value) -> Result<Value> {
         "quantity": req.get("quantity").and_then(Value::as_i64).unwrap_or(0),
         "price": ct_price(req.get("price").unwrap_or(&Value::Null))?,
         "description": str_of(req, "comment"),
+        "error_mode": "strict",
         "properties": properties,
     }))
 }
 
-/// The messages of a job result's `errors` ({"field": ["message", ...]}) as one text.
-fn job_errors(errors: Option<&Value>) -> String {
-    let mut parts: Vec<String> = Vec::new();
-    if let Some(map) = errors.and_then(Value::as_object) {
-        for (field, messages) in map {
-            let list: Vec<String> = match messages {
-                Value::Array(a) => a.iter().map(|m| text(Some(m))).collect(),
-                other => vec![text(Some(other))],
-            };
-            parts.push(format!("{field}: {}", list.join(", ")));
+/// The messages of a job result's `errors` / `warnings` (nested objects of field -> messages) as one text; `None`
+/// when there are none.
+fn flatten_messages(value: Option<&Value>) -> Option<String> {
+    fn walk(prefix: &str, v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::Object(m) => {
+                for (k, inner) in m {
+                    let name = if prefix.is_empty() {
+                        k.clone()
+                    } else {
+                        format!("{prefix}.{k}")
+                    };
+                    walk(&name, inner, out);
+                }
+            }
+            Value::Array(a) if a.iter().all(Value::is_string) && !a.is_empty() => {
+                let list: Vec<&str> = a.iter().filter_map(Value::as_str).collect();
+                out.push(if prefix.is_empty() {
+                    list.join(", ")
+                } else {
+                    format!("{prefix}: {}", list.join(", "))
+                });
+            }
+            Value::Array(a) => a.iter().for_each(|i| walk(prefix, i, out)),
+            Value::String(t) => out.push(if prefix.is_empty() {
+                t.clone()
+            } else {
+                format!("{prefix}: {t}")
+            }),
+            _ => {}
         }
     }
-    if parts.is_empty() {
-        "CardTrader rejected the product".to_string()
-    } else {
-        parts.join("; ")
-    }
+    let mut out = Vec::new();
+    walk("", value?, &mut out);
+    (!out.is_empty()).then(|| out.join("; "))
 }
 
 fn flag(value: Option<&Value>) -> bool {
