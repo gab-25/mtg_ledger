@@ -99,6 +99,24 @@ mod tests {
     }
 
     #[test]
+    fn a_catalog_imported_before_prices_has_no_price_date() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrations().to_version(&mut conn, 7).unwrap();
+        conn.execute(
+            "UPDATE catalog_state SET scryfall_updated_at = '2026-11-26T22:06:24.338+00:00'",
+            [],
+        )
+        .unwrap();
+        migrations().to_latest(&mut conn).unwrap();
+        let date: Option<String> = conn
+            .query_row("SELECT scryfall_updated_at FROM catalog_state", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(date, None);
+    }
+
+    #[test]
     fn rules_lose_their_game_conditions() {
         let mut conn = Connection::open_in_memory().unwrap();
         migrations().to_version(&mut conn, 6).unwrap();
