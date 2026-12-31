@@ -459,7 +459,15 @@ fn build_rows(conn: &Connection, items: Vec<Item>) -> Result<Vec<Value>> {
             Some(Value::Object(p)) => p.clone(),
             _ => Map::new(),
         };
-        for key in ["id", "year", "owned_qty", "sold_30d", "owned_locations"] {
+        for key in [
+            "id",
+            "year",
+            "owned_qty",
+            "sold_30d",
+            "owned_locations",
+            "price_eur",
+            "price_eur_foil",
+        ] {
             row.remove(key);
         }
         let set_code = row
