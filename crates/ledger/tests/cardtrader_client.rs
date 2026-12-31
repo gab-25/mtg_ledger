@@ -134,31 +134,25 @@ async fn marketplace_calls_are_paced() {
 }
 
 #[tokio::test]
-async fn whoami_reads_the_seller_name() {
+async fn whoami_reads_the_user_id() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/info"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(
-            json!({"id":1,"name":"Gab25 App","user":{"id":603950,"username":"gab25shop"}}),
-        ))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(
+                json!({"id":3,"name":"Test App","shared_secret":"x","user_id":603950}),
+            ),
+        )
         .mount(&server)
         .await;
-    assert_eq!(client(&server).whoami().await.unwrap(), "gab25shop");
+    assert_eq!(client(&server).whoami().await.unwrap(), "603950");
 }
 
 #[tokio::test]
-async fn whoami_reads_a_top_level_username_and_fails_without() {
+async fn whoami_fails_without_a_user_id() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path("/info"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id":1,"username":"top"})))
-        .mount(&server)
-        .await;
-    assert_eq!(client(&server).whoami().await.unwrap(), "top");
-
-    let server = MockServer::start().await;
-    Mock::given(method("GET"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id":1})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id":1,"name":"App"})))
         .mount(&server)
         .await;
     assert!(client(&server).whoami().await.is_err());

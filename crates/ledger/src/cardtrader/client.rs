@@ -94,9 +94,9 @@ impl CtClient {
         self.request(method, path, &[], body).await
     }
 
-    /// The seller's username, from `GET /info`.
+    /// The seller's numeric user id (decimal string), from `GET /info`.
     pub async fn whoami(&self) -> Result<String> {
-        username_of(&self.get("/info", &[]).await?)
+        user_id_of(&self.get("/info", &[]).await?)
     }
 
     /// The text with the token masked.
@@ -184,19 +184,12 @@ impl CtClient {
     }
 }
 
-/// The seller's username in the `/info` answer: `user.username`, else `username`, else `user_name`.
-fn username_of(info: &Value) -> Result<String> {
-    [
-        info.pointer("/user/username"),
-        info.get("username"),
-        info.get("user_name"),
-    ]
-    .into_iter()
-    .flatten()
-    .filter_map(Value::as_str)
-    .find(|s| !s.is_empty())
-    .map(str::to_string)
-    .ok_or_else(|| {
-        Error::Source("CardTrader /info does not tell the seller's username".to_string())
-    })
+/// The seller's numeric user id in the `/info` answer, as a decimal string.
+fn user_id_of(info: &Value) -> Result<String> {
+    info.get("user_id")
+        .and_then(Value::as_i64)
+        .map(|id| id.to_string())
+        .ok_or_else(|| {
+            Error::Source("CardTrader /info does not tell the seller's user id".to_string())
+        })
 }

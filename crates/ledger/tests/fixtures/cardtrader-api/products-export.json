@@ -1,0 +1,60 @@
+[
+  {
+    "uploaded_images": [],
+    "quantity": 2,
+    "description": "",
+    "price_cents": 150,
+    "bundled_quantity": 2,
+    "blueprint_id": 7480,
+    "properties_hash": {
+      "condition": "Near Mint",
+      "collector_number": "247",
+      "signed": false,
+      "mtg_foil": true,
+      "mtg_language": "it",
+      "altered": false
+    },
+    "category_id": 1,
+    "user_id": 603950,
+    "graded": false,
+    "id": 108455069,
+    "tag": "ct-tag-1",
+    "user_data_field": "mtgledger:42",
+    "bundle_size": 1,
+    "price_currency": "EUR",
+    "game_id": 1,
+    "name_en": "Tranquil Cove"
+  },
+  {
+    "uploaded_images": [],
+    "quantity": 1,
+    "description": "",
+    "price_cents": 1000,
+    "bundled_quantity": 1,
+    "blueprint_id": 400879,
+    "properties_hash": { "mtg_language": "en" },
+    "category_id": 2,
+    "user_id": 603950,
+    "graded": false,
+    "id": 108455070,
+    "tag": "",
+    "user_data_field": null,
+    "bundle_size": 1,
+    "price_currency": "EUR",
+    "game_id": 1,
+    "name_en": "Play Booster Box"
+  },
+  {
+    "quantity": 3,
+    "price_cents": 99,
+    "blueprint_id": 555,
+    "properties_hash": { "condition": "Mint" },
+    "user_id": 603950,
+    "id": 108455071,
+    "tag": "",
+    "user_data_field": "",
+    "price_currency": "EUR",
+    "game_id": 5,
+    "name_en": "Pokemon Card"
+  }
+]

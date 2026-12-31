@@ -18,7 +18,9 @@ async fn info(server: &MockServer, status: u16) {
         .and(path("/info"))
         .and(header("Authorization", "Bearer s3cret"))
         .respond_with(
-            ResponseTemplate::new(status).set_body_json(json!({"user": {"username": "shopname"}})),
+            ResponseTemplate::new(status).set_body_json(
+                json!({"id":3,"name":"Test App","shared_secret":"x","user_id":603950}),
+            ),
         )
         .mount(server)
         .await;
@@ -70,12 +72,12 @@ async fn put_verifies_then_saves_and_never_returns_the_token() {
         .send("PUT", URI, Some(json!({"token": "  s3cret \n"})))
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body, json!({"set": true, "handle": "shopname"}));
+    assert_eq!(body, json!({"set": true, "handle": "603950"}));
     assert!(!body.to_string().contains("s3cret"));
     assert_eq!(token::load(&h.data_dir).as_deref(), Some("s3cret"));
-    assert_eq!(handle(&h).as_deref(), Some("shopname"));
+    assert_eq!(handle(&h).as_deref(), Some("603950"));
     let (_, again) = h.get_raw(URI, true).await;
-    assert_eq!(again, json!({"set": true, "handle": "shopname"}));
+    assert_eq!(again, json!({"set": true, "handle": "603950"}));
 }
 
 #[tokio::test]
@@ -90,7 +92,7 @@ async fn put_with_a_rejected_token_saves_nothing() {
         json!({"token": ["CardTrader did not accept this token."]})
     );
     assert_eq!(token::load(&h.data_dir), None);
-    assert_ne!(handle(&h).as_deref(), Some("shopname"));
+    assert_ne!(handle(&h).as_deref(), Some("603950"));
 }
 
 #[tokio::test]
