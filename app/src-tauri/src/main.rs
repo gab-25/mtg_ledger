@@ -55,6 +55,20 @@ fn attachment_path(origin: &str, media_dir: &Path, url: &str) -> Option<PathBuf>
     path.is_file().then_some(path)
 }
 
+/// The origins a link may open in the system browser from the main window (the token page, "Open on <market>").
+const MARKET_ORIGINS: [&str; 2] = ["https://www.cardtrader.com", "https://www.cardmarket.com"];
+
+/// The URL of a link to a market site, to open in the system browser: https on exactly one of `MARKET_ORIGINS`
+/// (default port, no credentials). None for any other URL.
+fn market_link(url: &str) -> Option<tauri::Url> {
+    let url = tauri::Url::parse(url).ok()?;
+    if !url.username().is_empty() || url.password().is_some() {
+        return None;
+    }
+    let origin = url.origin().ascii_serialization();
+    MARKET_ORIGINS.contains(&origin.as_str()).then_some(url)
+}
+
 /// `$XDG_DATA_HOME/mtg-ledger`, falling back to `$HOME/.local/share/mtg-ledger`.
 fn data_dir_from(xdg: Option<&str>, home: Option<&str>) -> Option<PathBuf> {
     let base = match xdg.filter(|v| !v.is_empty()) {
@@ -160,11 +174,22 @@ fn main() {
             let main = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 .title("MTG Ledger")
                 .inner_size(1400.0, 900.0)
-                // An attachment link (target=_blank) opens in the system viewer; no other new window is allowed.
+                // An attachment link (target=_blank) opens in the system viewer, a link to a market site in the system
+                // browser; no new window is ever allowed.
                 .on_new_window(move |url, _features| {
                     if let Some(path) = attachment_path(&own_origin, &media_dir, url.as_str()) {
                         if let Err(e) = std::process::Command::new("xdg-open").arg(&path).spawn() {
                             eprintln!("mtg-ledger: cannot open {}: {e}", path.display());
+                        }
+                    } else if let Some(link) = market_link(url.as_str()) {
+                        if let Err(e) = std::process::Command::new("xdg-open")
+                            .arg(link.as_str())
+                            .spawn()
+                        {
+                            eprintln!(
+                                "mtg-ledger: cannot open {}: {e}",
+                                link.origin().ascii_serialization()
+                            );
                         }
                     }
                     NewWindowResponse::Deny
@@ -263,6 +288,34 @@ mod tests {
         assert_eq!(at("http://127.0.0.1:4000/media/purchases"), None);
         assert_eq!(at("http://127.0.0.1:4000/api/purchases/1/"), None);
         assert_eq!(at("not a url"), None);
+    }
+
+    #[test]
+    fn market_links_open_only_on_the_markets_own_https_origins() {
+        let open = |url: &str| market_link(url).map(|u| u.to_string());
+        for url in [
+            "https://www.cardtrader.com/en/profile/manage_api_token",
+            "https://www.cardtrader.com/",
+            "https://www.cardmarket.com/en/Magic/Products/Singles/x",
+        ] {
+            assert_eq!(open(url).as_deref(), Some(url), "{url}");
+        }
+        for url in [
+            "http://www.cardtrader.com/",
+            "https://cardtrader.com/",
+            "https://api.cardtrader.com/api/v2/info",
+            "https://www.cardtrader.com:8443/",
+            "https://www.cardtrader.com.evil.example/",
+            "https://user:pw@www.cardmarket.com/",
+            "https://evil.example/?www.cardmarket.com",
+            "http://127.0.0.1:4000/media/x.pdf",
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "not a url",
+            "",
+        ] {
+            assert_eq!(open(url), None, "{url}");
+        }
     }
 
     #[test]
