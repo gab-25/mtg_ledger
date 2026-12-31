@@ -32,6 +32,7 @@ pub const CARDMARKET_SITE: MarketSite = MarketSite {
     home: "https://www.cardmarket.com/en/Magic",
 };
 
+/// CardTrader goes through its API and never opens a window: only its `name` is used.
 pub const CARDTRADER_SITE: MarketSite = MarketSite {
     name: "CardTrader",
     home: "https://www.cardtrader.com/en-EU",
@@ -72,10 +73,14 @@ pub fn is_challenged_error(err: &Error) -> bool {
     err.to_string().contains("confirm you're human")
 }
 
-/// The errors the user fixes in the window ("not logged in", Cloudflare's check mid-run): the window is kept.
-pub(crate) fn needs_user(error: &str) -> bool {
+/// The errors the user fixes ("not logged in", Cloudflare's check mid-run in the window, which is kept; a missing or
+/// rejected CardTrader API token, in the Settings).
+pub fn needs_user(error: &str) -> bool {
     let e = error.to_lowercase();
-    e.contains("not logged in") || e.contains("confirm you're human")
+    e.contains("not logged in")
+        || e.contains("confirm you're human")
+        || error.contains(crate::cardtrader::client::TOKEN_REJECTED)
+        || error.contains(crate::cardtrader::token::CT_TOKEN_MISSING)
 }
 
 /// Polls until `done()` says so or the timeout; returns whether it got done and the last probe it saw.
@@ -249,5 +254,22 @@ impl AgentCall for Agent {
 impl AgentCall for RecoveringAgent {
     async fn call(&mut self, req: Value) -> Result<Value> {
         RecoveringAgent::call(self, req).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::needs_user;
+    use crate::cardtrader::client::TOKEN_REJECTED;
+    use crate::cardtrader::token::CT_TOKEN_MISSING;
+
+    #[test]
+    fn the_cardtrader_token_errors_need_the_user() {
+        assert!(needs_user(CT_TOKEN_MISSING));
+        assert!(needs_user(TOKEN_REJECTED));
+        assert!(needs_user(&format!("CardTrader: {CT_TOKEN_MISSING}")));
+        assert!(!needs_user(
+            "CardTrader answered 500 Internal Server Error: oops"
+        ));
     }
 }

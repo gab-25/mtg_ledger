@@ -42,6 +42,7 @@ async fn harness() -> Harness {
         media_dir: dir.path().join("media"),
         data_dir: dir.path().to_path_buf(),
         ui_dir: None,
+        ct_api_base: ledger::cardtrader::client::API_BASE.to_string(),
     });
     let res = app
         .clone()

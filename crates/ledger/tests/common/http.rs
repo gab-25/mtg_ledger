@@ -26,6 +26,18 @@ pub async fn harness() -> Harness {
 
 /// A harness whose sync/ship jobs are built from the database by `jobs`.
 pub async fn harness_with(jobs: impl FnOnce(&Db) -> ledger::sync::job::SyncJobs) -> Harness {
+    harness_full(jobs, ledger::cardtrader::client::API_BASE.to_string()).await
+}
+
+/// A harness whose CardTrader API calls go to `ct_api_base` (a mock server).
+pub async fn harness_ct(ct_api_base: String) -> Harness {
+    harness_full(|db| ledger::sync::fake::idle_jobs(db.clone()), ct_api_base).await
+}
+
+async fn harness_full(
+    jobs: impl FnOnce(&Db) -> ledger::sync::job::SyncJobs,
+    ct_api_base: String,
+) -> Harness {
     let dir = tempfile::tempdir().unwrap();
     let db = Db::open_in_memory().unwrap();
     super::seed(&db);
@@ -49,6 +61,7 @@ pub async fn harness_with(jobs: impl FnOnce(&Db) -> ledger::sync::job::SyncJobs)
         media_dir: dir.path().join("media"),
         data_dir: dir.path().to_path_buf(),
         ui_dir: None,
+        ct_api_base,
     });
     let res = app
         .clone()

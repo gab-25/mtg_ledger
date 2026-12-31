@@ -8,15 +8,13 @@ fn main() {
     }
     let agents = std::path::Path::new("../../market-agents/dist");
     std::fs::create_dir_all(agents).expect("cannot create market-agents/dist");
-    for name in ["cardmarket-agent.js", "cardtrader-agent.js"] {
-        let file = agents.join(name);
-        if !file.exists() {
-            std::fs::write(
-                &file,
-                "// placeholder: run `npm run build` in market-agents/\n",
-            )
-            .expect("cannot create a market agent placeholder");
-        }
+    let file = agents.join("cardmarket-agent.js");
+    if !file.exists() {
+        std::fs::write(
+            &file,
+            "// placeholder: run `npm run build` in market-agents/\n",
+        )
+        .expect("cannot create a market agent placeholder");
     }
     tauri_build::try_build(
         tauri_build::Attributes::new()

@@ -1,4 +1,5 @@
 pub mod api;
+pub mod cardtrader;
 pub mod catalog;
 pub mod collection;
 pub mod db;

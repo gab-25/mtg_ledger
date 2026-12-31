@@ -68,3 +68,10 @@ export const updateProfile = (data: { first_name?: string; last_name?: string; e
 
 export const getSettings = () => request<SellerSettings>("GET", "account/settings/");
 export const updateSettings = (data: Partial<SellerSettings>) => request<Done>("PUT", "account/settings/", data);
+
+/** The CardTrader API token is write-only: the server says whether it is set and the seller it belongs to, never the token. */
+export type CardTraderToken = { set: boolean; handle: string };
+
+export const getCardTraderToken = () => request<CardTraderToken>("GET", "account/cardtrader/");
+export const setCardTraderToken = (token: string) => request<CardTraderToken>("PUT", "account/cardtrader/", { token });
+export const clearCardTraderToken = () => request<void>("DELETE", "account/cardtrader/");

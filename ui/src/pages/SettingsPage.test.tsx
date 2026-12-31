@@ -27,6 +27,7 @@ const ok = (text: string) => ({ messages: [{ level: "success" as const, text }] 
 
 beforeEach(() => {
   vi.mocked(api.getSettings).mockResolvedValue(SETTINGS);
+  vi.mocked(api.getCardTraderToken).mockResolvedValue({ set: false, handle: "" });
   vi.mocked(collection.getChoices).mockResolvedValue({
     conditions: [["NM", "Near Mint"], ["EX", "Excellent"]], languages: [], listing_statuses: [],
   });
@@ -53,8 +54,8 @@ describe("SettingsPage", () => {
     expect(within(ct).getByText("Not connected")).toHaveAttribute("data-tone", "off");
     expect(ct).toHaveTextContent("Synced from the Sync page.");
     expect(screen.getByRole("group", { name: "Cardmarket connection" })).toHaveTextContent("Synced from the Sync page.");
-    expect(screen.queryByLabelText(/API token/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /token|Connect|Settings/ })).not.toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "Cardmarket connection" })).queryByLabelText(/API token/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Connect|Settings/ })).not.toBeInTheDocument();
     const markets = screen.getByRole("region", { name: "Connected markets" });
     expect(within(markets).getByRole("group", { name: "CardTrader connection" })).toBeInTheDocument();
     expect(within(markets).queryByText("Coming soon")).not.toBeInTheDocument();
@@ -205,5 +206,69 @@ describe("SettingsPage", () => {
     await userEvent.click(link);
     await vi.waitFor(() => expect(scroll).toHaveBeenCalledTimes(2));
     expect(scroll.mock.contexts[1]).toHaveAttribute("id", "cardtrader");
+  });
+
+  describe("CardTrader API token", () => {
+    const ctGroup = async () => within(await screen.findByRole("group", { name: "CardTrader connection" }));
+
+    it("asks for the token when it is missing, with a link to generate one", async () => {
+      renderPage("/settings/");
+      const ct = await ctGroup();
+      expect(await ct.findByText("API token missing")).toBeInTheDocument();
+      const field = ct.getByLabelText("CardTrader API token");
+      expect(field).toHaveAttribute("type", "password");
+      expect(ct.getByRole("button", { name: "Save token" })).toBeInTheDocument();
+      expect(ct.getByRole("link", { name: "Generate a token on CardTrader" }))
+        .toHaveAttribute("href", "https://www.cardtrader.com/en/full_api_app");
+    });
+
+    it("saves the token, shows the handle and empties the field", async () => {
+      vi.mocked(api.setCardTraderToken).mockResolvedValue({ set: true, handle: "gab-cards" });
+      renderPage("/settings/");
+      const ct = await ctGroup();
+      await userEvent.type(await ct.findByLabelText("CardTrader API token"), "secret-token");
+      vi.mocked(api.getCardTraderToken).mockResolvedValue({ set: true, handle: "gab-cards" });
+      await userEvent.click(ct.getByRole("button", { name: "Save token" }));
+      expect(api.setCardTraderToken).toHaveBeenCalledWith("secret-token");
+      expect(await ct.findByText("Connected as gab-cards")).toBeInTheDocument();
+      expect(ct.getByRole("button", { name: "Remove token" })).toBeInTheDocument();
+      expect(document.body).not.toHaveTextContent("secret-token");
+      expect(ct.queryByLabelText("CardTrader API token")).not.toBeInTheDocument();
+    });
+
+    it("keeps the field empty after a save when the form stays visible", async () => {
+      vi.mocked(api.setCardTraderToken).mockResolvedValue({ set: false, handle: "" });
+      renderPage("/settings/");
+      const ct = await ctGroup();
+      const field = await ct.findByLabelText("CardTrader API token");
+      await userEvent.type(field, "abc");
+      await userEvent.click(ct.getByRole("button", { name: "Save token" }));
+      await vi.waitFor(() => expect(field).toHaveValue(""));
+    });
+
+    it("shows the server's message under the field when the token is refused", async () => {
+      vi.mocked(api.setCardTraderToken).mockRejectedValue(
+        new ApiError("CardTrader did not accept this token.", 400, "invalid", undefined,
+          { token: ["CardTrader did not accept this token."] }));
+      renderPage("/settings/");
+      const ct = await ctGroup();
+      await userEvent.type(await ct.findByLabelText("CardTrader API token"), "bad");
+      await userEvent.click(ct.getByRole("button", { name: "Save token" }));
+      expect(await ct.findByText("CardTrader did not accept this token.")).toBeInTheDocument();
+      expect(ct.getByText("API token missing")).toBeInTheDocument();
+    });
+
+    it("removes the token and goes back to missing", async () => {
+      vi.mocked(api.getCardTraderToken).mockResolvedValue({ set: true, handle: "gab-cards" });
+      vi.mocked(api.clearCardTraderToken).mockImplementation(async () => {
+        vi.mocked(api.getCardTraderToken).mockResolvedValue({ set: false, handle: "" });
+      });
+      renderPage("/settings/");
+      const ct = await ctGroup();
+      expect(await ct.findByText("Connected as gab-cards")).toBeInTheDocument();
+      await userEvent.click(ct.getByRole("button", { name: "Remove token" }));
+      expect(api.clearCardTraderToken).toHaveBeenCalled();
+      expect(await ct.findByText("API token missing")).toBeInTheDocument();
+    });
   });
 });

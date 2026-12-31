@@ -200,6 +200,10 @@ pub struct ChangeResult {
     pub cm_expansion_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// What the market warned about while making the change (CardTrader: e.g. a property it ignored); the change
+    /// still counts, the warning is logged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
     /// A failed lookup: the market's closest products, kept on the listing for the seller.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub candidates: Option<Vec<Candidate>>,

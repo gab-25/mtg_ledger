@@ -26,9 +26,9 @@ use super::types::{
 };
 use crate::{Error, Result};
 
-/// The user's seller name on the market (Cardmarket username, CardTrader slug): offers of it are not compared.
+/// The user's seller name on the market (Cardmarket username, CardTrader user id): offers of it are not compared.
 pub async fn seller_name(market: MarketCode, agent: &mut dyn AgentCall) -> Result<String> {
-    // Both agents answer whoami with {username} (CardTrader's is the user's slug, what Offer.seller holds there).
+    // Both agents answer whoami with {username} (CardTrader's is the user id, what Offer.seller holds there).
     let who: Value = agent.call(json!({"cmd": "whoami"})).await?;
     match who["username"].as_str() {
         Some(username) if !username.is_empty() => Ok(username.to_owned()),
@@ -152,9 +152,14 @@ async fn locate_cm<'a>(agent: &mut dyn AgentCall, items: &'a [PriceItem]) -> Res
 /// The phase stops when this many group reads, from the first one, all failed.
 const FAILURES_BEFORE_STOP: usize = 3;
 
-/// Whether a failed read stops the phase: Cloudflare's check, or the market saying the user is not logged in.
+/// Whether a failed read stops the phase: Cloudflare's check, the market saying the user is not logged in, CardTrader
+/// rejecting the API token or staying busy through every retry (the next reads would fail the same way).
 fn stops_phase(err: &Error) -> bool {
-    is_challenged_error(err) || err.to_string().to_lowercase().contains("not logged in")
+    let text = err.to_string();
+    is_challenged_error(err)
+        || text.to_lowercase().contains("not logged in")
+        || text.contains(crate::cardtrader::client::TOKEN_REJECTED)
+        || text.contains(crate::cardtrader::client::GAVE_UP)
 }
 
 /// The prices read, the listings left without one (`unresolved`, and why), and the error that stopped the phase early

@@ -1,0 +1,45 @@
+{
+  "10050": [
+    {
+      "id": 1, "blueprint_id": 10050, "name_en": "Dragon Fodder", "quantity": 4,
+      "price": { "cents": 150, "currency": "EUR" },
+      "properties_hash": { "condition": "Near Mint", "signed": false, "mtg_foil": true, "mtg_language": "en", "altered": false },
+      "user": { "id": 41687, "username": "other" }, "graded": false, "bundle_size": 1
+    },
+    {
+      "id": 2, "blueprint_id": 10050, "name_en": "Dragon Fodder", "quantity": 1,
+      "price": { "cents": 2, "currency": "USD" },
+      "properties_hash": { "condition": "Moderately Played", "signed": false, "mtg_foil": false, "mtg_language": "en", "altered": false },
+      "user": { "id": 41688, "username": "usd" }, "graded": false, "bundle_size": 1
+    },
+    {
+      "id": 3, "blueprint_id": 10050, "name_en": "Dragon Fodder", "quantity": 1,
+      "price": { "cents": 100, "currency": "EUR" },
+      "properties_hash": { "condition": "Near Mint", "signed": true, "mtg_foil": false, "mtg_language": "en", "altered": false },
+      "user": { "id": 41689, "username": "signed" }, "graded": false, "bundle_size": 1
+    },
+    {
+      "id": 4, "blueprint_id": 10050, "name_en": "Dragon Fodder", "quantity": 1,
+      "price": { "cents": 100, "currency": "EUR" },
+      "properties_hash": { "condition": "Near Mint", "signed": false, "mtg_foil": false, "mtg_language": "en", "altered": true },
+      "user": { "id": 41690, "username": "altered" }, "graded": false, "bundle_size": 1
+    },
+    {
+      "id": 5, "blueprint_id": 10050, "name_en": "Dragon Fodder", "quantity": 1,
+      "price": { "cents": 100, "currency": "EUR" },
+      "properties_hash": { "condition": "Near Mint", "signed": false, "mtg_foil": false, "mtg_language": "en", "altered": false },
+      "user": { "id": 41691, "username": "graded" }, "graded": true, "bundle_size": 1
+    },
+    {
+      "id": 6, "blueprint_id": 10050, "name_en": "Dragon Fodder", "quantity": 2,
+      "price": { "cents": 1234, "currency": "EUR" },
+      "properties_hash": { "condition": "Slightly Played", "signed": false, "mtg_foil": false, "mtg_language": "de", "altered": false },
+      "user": { "id": 603950, "username": "me" }, "graded": false, "bundle_size": 1
+    },
+    {
+      "id": 7, "blueprint_id": 10050, "name_en": "Dragon Fodder", "quantity": 1,
+      "properties_hash": { "condition": "Near Mint", "mtg_foil": false, "mtg_language": "en" },
+      "user": { "id": 41692, "username": "noprice" }, "graded": false, "bundle_size": 1
+    }
+  ]
+}

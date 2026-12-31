@@ -2,7 +2,7 @@
   "name": "mtg-ledger-market-agents",
   "private": true,
   "type": "module",
-  "description": "Page agents for cardmarket.com and cardtrader.com, injected by the app into the market windows.",
+  "description": "Page agents for cardmarket.com, injected by the app into the Cardmarket market window.",
   "scripts": {
     "build": "tsc --noEmit && node scripts/build.mjs",
     "test": "vitest run",

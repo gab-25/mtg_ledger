@@ -241,3 +241,99 @@ pub async fn update_settings(
     .await?;
     Ok(success(StatusCode::OK, "Settings saved.".into(), None))
 }
+
+/// The CardTrader connection as the UI sees it: whether a token is saved and the seller name; never the token.
+fn cardtrader_status(state: &AppState, conn: &Connection) -> Result<Value, ApiError> {
+    let handle: Option<String> = conn
+        .query_row(
+            "SELECT handle FROM market_connection WHERE market = 'ct'",
+            [],
+            |r| r.get(0),
+        )
+        .map(Some)
+        .or_else(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => Ok(None),
+            e => Err(e),
+        })?;
+    let set = crate::cardtrader::token::load(&state.data_dir).is_some();
+    Ok(json!({"set": set, "handle": handle.unwrap_or_default()}))
+}
+
+/// `GET /api/account/cardtrader/`.
+pub async fn cardtrader(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let s = state.clone();
+    let out = blocking(&state, move |conn| cardtrader_status(&s, conn)).await?;
+    Ok(Json(out))
+}
+
+/// `PUT /api/account/cardtrader/`: checks the token against CardTrader, then saves it and the seller name.
+pub async fn set_cardtrader(
+    State(state): State<AppState>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let token = body
+        .get("token")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    if token.is_empty() {
+        return Err(ApiError::Invalid(
+            [(
+                "token".to_owned(),
+                vec!["This field may not be blank.".to_owned()],
+            )]
+            .into(),
+        ));
+    }
+    let client = crate::cardtrader::client::CtClient::new(state.ct_api_base.clone(), token.clone());
+    let handle = match client.whoami().await {
+        Ok(h) => h,
+        Err(e) => {
+            let text = e.to_string();
+            return Err(
+                if text.contains(crate::cardtrader::client::TOKEN_REJECTED) {
+                    ApiError::Invalid(
+                        [(
+                            "token".to_owned(),
+                            vec!["CardTrader did not accept this token.".to_owned()],
+                        )]
+                        .into(),
+                    )
+                } else {
+                    ApiError::BadGateway(format!(
+                        "CardTrader could not be reached: {}",
+                        text.replace(&token, "***")
+                    ))
+                },
+            );
+        }
+    };
+    let s = state.clone();
+    let out = blocking(&state, move |conn| {
+        crate::sync::connection(conn, crate::domain::Market::CardTrader)?;
+        crate::cardtrader::token::save(&s.data_dir, &token)?;
+        conn.execute(
+            "UPDATE market_connection SET handle = ?1 WHERE market = 'ct'",
+            [&handle],
+        )?;
+        cardtrader_status(&s, conn)
+    })
+    .await?;
+    Ok(Json(out))
+}
+
+/// `DELETE /api/account/cardtrader/`: forgets the token and the seller name.
+pub async fn clear_cardtrader(State(state): State<AppState>) -> Result<StatusCode, ApiError> {
+    let s = state.clone();
+    blocking(&state, move |conn| {
+        crate::cardtrader::token::clear(&s.data_dir)?;
+        conn.execute(
+            "UPDATE market_connection SET handle = '' WHERE market = 'ct'",
+            [],
+        )?;
+        Ok(())
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}

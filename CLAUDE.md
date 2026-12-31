@@ -50,22 +50,25 @@ Three build units plus a TypeScript agent bundle:
   `ui/proxy.ts` forwards `/api`, `/launch` and `/media` to :8765. In release the axum server serves `ui/dist` itself.
 - **`ui/`**: React + TanStack Router (file routes in `src/routes/`, `routeTree.gen.ts` is generated) + TanStack
   Query; API clients per area in `src/api/`, all going through `src/api/client.ts`.
-- **`market-agents/`**: page agents injected into the Cardmarket and CardTrader sites. They only parse and fetch inside
+- **`market-agents/`**: the page agent injected into the Cardmarket site. It only parses and fetches inside
   the page; all sync orchestration is Rust.
 
 ### Market sync
 
-The sync and the order-shipping jobs (`ledger::sync`, `ledger::orders::ship`) drive real market websites through the
-`MarketDriver` trait (`sync/driver.rs`). `app/src-tauri/src/market.rs` implements it with hidden webview windows: it
-`eval`s the agent from `market-agents/dist/` (embedded with `include_str!`) and receives answers through the single IPC
-command `agent_result`. Tests use `FakeDriver` (`sync/fake.rs`, enabled for integration tests by the `fake-driver`
-feature that the crate's dev-dependency on itself turns on). Each market has one lock shared by sync and shipping.
-`cookies.rs` saves and restores Cardmarket's session cookies in plain text in the data dir, because WebKitGTK drops them
-on close; this is a deliberate user decision, not a bug to fix with a keyring.
+The sync and the order-shipping jobs (`ledger::sync`, `ledger::orders::ship`) reach each market differently.
+CardTrader goes through its official API (`ledger::cardtrader`, `CtApiAgent`): the personal token lives in
+`<data dir>/cardtrader-token` and is set in Settings; there is no CardTrader window or page agent. Cardmarket has no API
+and is driven through the `MarketDriver` trait (`sync/driver.rs`). `app/src-tauri/src/market.rs` implements it with
+hidden webview windows: it `eval`s the agent from `market-agents/dist/` (embedded with `include_str!`) and receives
+answers through the single IPC command `agent_result`; `create(MarketCode::Ct, …)` is an error. Tests use `FakeDriver`
+(`sync/fake.rs`, enabled for integration tests by the `fake-driver` feature that the crate's dev-dependency on itself
+turns on). Each market has one lock shared by sync and shipping. `cookies.rs` saves and restores Cardmarket's session
+cookies in plain text in the data dir, because WebKitGTK drops them on close; this is a deliberate user decision, not a
+bug to fix with a keyring.
 
 `ui/dist` and `market-agents/dist` are git-ignored; `app/src-tauri/build.rs` writes placeholders so cargo builds without
-npm. `cargo tauri dev` does not build the agents: run `cd market-agents && npm run build` first, or every sync fails with
-"agent is not loaded".
+npm. `cargo tauri dev` does not build the agent: run `cd market-agents && npm run build` first, or every Cardmarket sync
+fails with "agent is not loaded".
 
 ### Card scan
 

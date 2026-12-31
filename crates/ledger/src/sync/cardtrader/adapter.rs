@@ -1,17 +1,16 @@
-//! CardTrader adapter: drives the agent running in a CardTrader window. One sync: read the inventory, import the
-//! creates (one "Sell via spreadsheet" import), edit and delete products one by one (a create without a
+//! CardTrader adapter: drives the CardTrader API agent. One sync: read the inventory, create the
+//! products (one bulk create, its job awaited), edit and delete products one by one (a create without a
 //! blueprint finds it first, `lookup`), read the inventory again (until the imported products show up; one by one only
 //! the touched products and the new ones it cannot tell apart) and verify every change against it (`plan`), then read
-//! the paid and sent orders and each order page. All requests are sequential; the agent paces them.
+//! the paid and sent orders and each order. All requests are sequential; the agent paces them.
 
 use std::collections::{HashMap, HashSet};
 
 use serde::de::DeserializeOwned;
+use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::format::{
-    build_import_csv, to_stock_row, CtBlueprints, CtStockRow, IMPORT_COLUMNS, INVENTORY_REREADS,
-};
+use super::format::{to_stock_row, CtBlueprints, CtStockRow, INVENTORY_REREADS};
 use super::lookup::pick_ct_blueprint;
 use super::plan::{no_certain_ct, products_to_read, reconcile, split_plan};
 use super::NOT_LOGGED_IN;
@@ -115,6 +114,22 @@ pub async fn resolve_blueprints(
         );
     }
     Ok(out)
+}
+
+/// What `createProducts` answers: how many products were created, the rows CardTrader rejected and what it warned
+/// about the products it created.
+#[derive(Deserialize)]
+struct CreateAnswer {
+    errors: Vec<CreateError>,
+    #[serde(default)]
+    warnings: Vec<CreateError>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CreateError {
+    listing_id: i64,
+    message: String,
 }
 
 struct Resolved {
@@ -236,28 +251,36 @@ pub async fn run(
                     .or_insert_with(|| message.to_owned());
             }
         };
+        // What CardTrader warned about a create or an update that went through: kept on its result, to be logged.
+        let mut warnings: HashMap<i64, String> = HashMap::new();
         let mut imported = 0usize;
         if !creates.is_empty() {
             let changes = &creates;
-            let sent = match build_import_csv(changes) {
-                Ok(csv) => {
-                    let req = json!({
-                        "cmd": "importProducts", "columns": IMPORT_COLUMNS, "csv": csv,
-                    });
-                    ask::<Value>(agent, req).await
-                }
-                Err(e) => Err(e),
-            };
-            match sent {
+            let rows: Vec<Value> = changes
+                .iter()
+                .map(|c| {
+                    json!({
+                        "listingId": c.listing_id, "blueprintId": c.item.ct_blueprint_id,
+                        "quantity": c.quantity, "price": c.price,
+                        "condition": c.item.condition, "language": c.item.language,
+                        "foil": c.item.foil, "comment": c.comment,
+                        "isProduct": c.item.kind == "sealed",
+                    })
+                })
+                .collect();
+            match ask::<CreateAnswer>(agent, json!({"cmd": "createProducts", "rows": rows})).await {
                 Ok(answer) => {
-                    if answer["errors"].as_f64().unwrap_or(0.0) != 0.0 {
-                        let message = answer["message"].as_str().unwrap_or_default();
-                        note(
-                            &changes.iter().collect::<Vec<_>>(),
-                            &format!("CardTrader import: {message}"),
-                        );
+                    for rejected in &answer.errors {
+                        if let Some(c) =
+                            changes.iter().find(|c| c.listing_id == rejected.listing_id)
+                        {
+                            note(&[c], &rejected.message);
+                        }
                     }
-                    imported += changes.len();
+                    for warned in answer.warnings {
+                        warnings.insert(warned.listing_id, warned.message);
+                    }
+                    imported += changes.len().saturating_sub(answer.errors.len());
                 }
                 Err(e) if is_challenged_error(&e) => return Err(e),
                 Err(e) => note(&changes.iter().collect::<Vec<_>>(), &e.to_string()),
@@ -291,7 +314,11 @@ pub async fn run(
                 agent.call(req).await
             };
             match result {
-                Ok(_) => {}
+                Ok(answer) => {
+                    if let Some(w) = answer.get("warnings").and_then(Value::as_str) {
+                        warnings.insert(change.listing_id, w.to_owned());
+                    }
+                }
                 Err(e) if is_challenged_error(&e) => return Err(e),
                 Err(e) => note(&[change], &e.to_string()),
             }
@@ -367,10 +394,11 @@ pub async fn run(
             .collect();
         let mut ordered = work.clone();
         ordered.sort_by_key(|c| order.get(&c.listing_id).copied().unwrap_or(0));
-        partial.results.extend(with_learned(
-            reconcile(&ordered, &before, &inventory, &notes),
-            &learned,
-        ));
+        let mut results = with_learned(reconcile(&ordered, &before, &inventory, &notes), &learned);
+        for result in &mut results {
+            result.warning = warnings.remove(&result.listing_id);
+        }
+        partial.results.extend(results);
     }
     partial.stock = Some(inventory.iter().map(to_stock_row).collect());
 

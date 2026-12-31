@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useCommittedLocation, useNavigationCount } from "@/router/location";
 import { fieldErrors, useAction } from "../actions";
-import { getSettings, updateProfile, updateSettings, type MarketStatus, type Me, type SellerSettings } from "../api/account";
+import { clearCardTraderToken, getCardTraderToken, getSettings, setCardTraderToken, updateProfile, updateSettings, type MarketStatus, type Me, type SellerSettings } from "../api/account";
 import { getChoices } from "../api/collection";
 import Field, { ChoiceSelect, Errors } from "../components/Field";
 import MarketBadge, { marketName, type Market } from "../components/MarketBadge";
@@ -102,6 +102,7 @@ function Settings({ me }: { me: Me }) {
               <div key={code} id={code === "ct" ? "cardtrader" : "cardmarket"} className="scroll-mt-6" role="group"
                 aria-label={`${market.name} connection`}>
                 <MarketRow market={market} />
+                {code === "ct" && <CardTraderToken />}
               </div>
             );
           })}
@@ -139,6 +140,48 @@ function MarketRow({ market }: { market: MarketStatus }) {
       </div>
       <MarketPill status={market.status} />
     </div>
+  );
+}
+
+const CT_TOKEN_URL = "https://www.cardtrader.com/en/full_api_app";
+
+/** The CardTrader API token under its market row: write-only, the field is emptied once saved. */
+function CardTraderToken() {
+  const token = useQuery({ queryKey: ["cardtrader-token"], queryFn: getCardTraderToken });
+  const [value, setValue] = useState("");
+  const save = useAction(setCardTraderToken, { navigates: true });
+  const clear = useAction(clearCardTraderToken, { navigates: true });
+  if (!token.data) return null;
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    save.mutate(value, { onSuccess: () => setValue("") });
+  }
+
+  if (token.data.set) {
+    return (
+      <div className="flex flex-wrap items-center gap-3 pb-3.5">
+        <span className={cn(ROW_SUB, "flex-1")}>Connected as {token.data.handle}</span>
+        <Button type="button" disabled={clear.isPending} onClick={() => clear.mutate()}>Remove token</Button>
+      </div>
+    );
+  }
+  return (
+    <form method="post" aria-label="CardTrader connection details" noValidate onSubmit={submit} className="m-0 flex flex-col gap-3 pb-3.5">
+      <span className={ROW_SUB}>
+        <span>API token missing</span>. <a href={CT_TOKEN_URL} target="_blank" rel="noreferrer" className="underline">Generate a token on CardTrader</a>
+      </span>
+      <Errors errors={fieldErrors(save.error, "non_field_errors")} />
+      <div className={FORM_GRID}>
+        <Field label="CardTrader API token" id="id_cardtrader-token" errors={fieldErrors(save.error, "token")}>
+          <Input type="password" name="token" id="id_cardtrader-token" autoComplete="off" value={value}
+            onChange={(e) => setValue(e.target.value)} />
+        </Field>
+      </div>
+      <div className="flex justify-end">
+        <Button type="submit" variant="primary" disabled={save.isPending}>Save token</Button>
+      </div>
+    </form>
   );
 }
 
