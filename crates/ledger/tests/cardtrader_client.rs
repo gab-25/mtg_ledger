@@ -129,11 +129,9 @@ async fn errors_never_contain_the_token() {
     assert!(!text.contains("t0k"), "{text}");
     assert!(text.contains("500"), "{text}");
 
-    // a connection error: nothing listens on the port
-    let dead = MockServer::start().await;
-    let uri = dead.uri();
-    drop(dead);
-    let err = CtClient::new(uri, "t0k".into())
+    // a connection error: nothing listens on port 1. Not a just-dropped mock server's port: tests run in parallel and
+    // another test's server can take that port meanwhile (seen on CI: this request got another test's answer).
+    let err = CtClient::new("http://127.0.0.1:1".into(), "t0k".into())
         .get("/info", &[("q", "t0k".into())])
         .await
         .unwrap_err();
