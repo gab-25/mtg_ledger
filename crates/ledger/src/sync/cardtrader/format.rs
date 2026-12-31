@@ -22,18 +22,18 @@ pub struct CtBlueprint {
     /// Category id.
     pub c: i64,
     /// Expansion code.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xx: Option<String>,
     /// Expansion name.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub x: Option<String>,
     /// Collector number as CardTrader writes it.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cn: Option<String>,
 }
 
 /// What `findBlueprints` answers.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CtBlueprints {
     pub rows: Vec<CtBlueprint>,
     pub singles: Vec<i64>,

@@ -542,3 +542,151 @@ async fn mark_shipped_reports_the_api_refusal() {
     assert!(err.contains("cannot be shipped"), "{err}");
     assert!(!err.contains("t0k"), "{err}");
 }
+
+// --- findBlueprints -------------------------------------------------------------------------------------------------
+
+fn bp_agent(server: &MockServer, dir: &std::path::Path) -> CtApiAgent {
+    CtApiAgent::new(CtClient::new(server.uri(), "t0k".into()), dir.to_path_buf())
+}
+
+async fn mount_blueprint_api(server: &MockServer, expect: u64) {
+    let get = |p: &'static str| Mock::given(method("GET")).and(path(p));
+    get("/expansions")
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            {"id": 1, "game_id": 1, "code": "m20", "name": "Core Set 2020"},
+            {"id": 2, "game_id": 1, "code": "pm20", "name": "Core Set 2020 Promos"},
+            {"id": 3, "game_id": 5, "code": "xyz", "name": "Pokemon Thing"}
+        ])))
+        .expect(expect)
+        .mount(server)
+        .await;
+    get("/categories")
+        .and(query_param("game_id", "1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            {"id": 1, "name": "Magic Single Card", "game_id": 1, "properties": []},
+            {"id": 3, "name": "Magic Booster Box", "game_id": 1, "properties": []}
+        ])))
+        .expect(expect)
+        .mount(server)
+        .await;
+    get("/blueprints/export")
+        .and(query_param("expansion_id", "1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            {"id": 100, "name": "Ponder", "version": null, "game_id": 1, "category_id": 1, "expansion_id": 1,
+             "fixed_properties": {"collector_number": "65"}},
+            {"id": 101, "name": "Ponder", "version": "Showcase", "game_id": 1, "category_id": 1, "expansion_id": 1,
+             "fixed_properties": {"collector_number": "300"}},
+            {"id": 102, "name": "Core Booster Box", "version": null, "game_id": 1, "category_id": 3, "expansion_id": 1}
+        ])))
+        .expect(expect)
+        .mount(server)
+        .await;
+    get("/blueprints/export")
+        .and(query_param("expansion_id", "2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            {"id": 200, "name": "Ponder", "version": "Promo Pack", "game_id": 1, "category_id": 1, "expansion_id": 2}
+        ])))
+        .expect(expect)
+        .mount(server)
+        .await;
+}
+
+#[tokio::test]
+async fn find_blueprints_lists_every_magic_blueprint() {
+    let server = MockServer::start().await;
+    mount_blueprint_api(&server, 1).await;
+    let dir = tempfile::tempdir().unwrap();
+    let v = bp_agent(&server, dir.path())
+        .call(json!({"cmd": "findBlueprints", "names": ["Nothing Like It"]}))
+        .await
+        .unwrap();
+    assert_eq!(v["singles"], json!([1]));
+    let rows = v["rows"].as_array().unwrap();
+    // The Pokemon expansion (game 5) is never asked for; the names do not filter.
+    assert_eq!(rows.len(), 4);
+    assert_eq!(
+        rows[0],
+        json!({"rid": 100, "n": "Ponder", "c": 1, "xx": "m20", "x": "Core Set 2020", "cn": "65"})
+    );
+    assert_eq!(rows[1]["n"], "Ponder - Showcase | 300");
+    assert_eq!(rows[1]["cn"], "300");
+    assert_eq!(rows[2]["n"], "Core Booster Box");
+    assert_eq!(rows[2].get("cn"), None);
+    // A version without a collector number has no "| number" part.
+    assert_eq!(rows[3]["n"], "Ponder - Promo Pack");
+    assert_eq!(rows[3]["xx"], "pm20");
+}
+
+#[tokio::test]
+async fn find_blueprints_uses_a_fresh_cache() {
+    let server = MockServer::start().await;
+    // expect(1): the second call must not reach the API.
+    mount_blueprint_api(&server, 1).await;
+    let dir = tempfile::tempdir().unwrap();
+    let req = json!({"cmd": "findBlueprints", "names": []});
+    let first = bp_agent(&server, dir.path())
+        .call(req.clone())
+        .await
+        .unwrap();
+    assert!(dir.path().join("ct-blueprints.json").exists());
+    let second = bp_agent(&server, dir.path()).call(req).await.unwrap();
+    assert_eq!(first, second);
+    assert_eq!(server.received_requests().await.unwrap().len(), 4);
+}
+
+#[tokio::test]
+async fn find_blueprints_rebuilds_a_stale_or_corrupt_cache() {
+    let server = MockServer::start().await;
+    // the first build, then one for the stale file and one for the corrupt one
+    mount_blueprint_api(&server, 3).await;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("ct-blueprints.json");
+    let req = json!({"cmd": "findBlueprints", "names": []});
+    bp_agent(&server, dir.path())
+        .call(req.clone())
+        .await
+        .unwrap();
+    let old = std::time::SystemTime::now() - Duration::from_secs(25 * 3600);
+    std::fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    let v = bp_agent(&server, dir.path())
+        .call(req.clone())
+        .await
+        .unwrap();
+    assert_eq!(v["rows"].as_array().unwrap().len(), 4);
+    std::fs::write(&file, "not json").unwrap();
+    let v = bp_agent(&server, dir.path()).call(req).await.unwrap();
+    assert_eq!(v["rows"].as_array().unwrap().len(), 4);
+}
+
+#[tokio::test]
+async fn find_blueprints_failing_expansion_fails_the_call_and_caches_nothing() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "/expansions",
+        r#"[{"id":1,"game_id":1,"code":"m20","name":"Core Set 2020"}]"#,
+    )
+    .await;
+    mount(
+        &server,
+        "/categories",
+        r#"[{"id":1,"name":"Magic Single Card","game_id":1}]"#,
+    )
+    .await;
+    Mock::given(method("GET"))
+        .and(path("/blueprints/export"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&server)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let err = bp_agent(&server, dir.path())
+        .call(json!({"cmd": "findBlueprints", "names": []}))
+        .await;
+    assert!(err.is_err());
+    assert!(!dir.path().join("ct-blueprints.json").exists());
+}

@@ -9,7 +9,9 @@ use reqwest::Method;
 use serde_json::{json, Value};
 
 use super::client::CtClient;
-use crate::sync::cardtrader::format::{user_data_tag, CtEditBase, CtStockRow};
+use crate::sync::cardtrader::format::{
+    user_data_tag, CtBlueprint, CtBlueprints, CtEditBase, CtStockRow,
+};
 use crate::sync::matching::Offer;
 use crate::sync::session::AgentCall;
 use crate::sync::types::{OrderItemRow, OrderRow, OrderState, StockRow};
@@ -23,6 +25,10 @@ const MAGIC_ID: i64 = 1;
 const JOB_POLL_INTERVAL: Duration = Duration::from_secs(1);
 const JOB_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// The blueprint list is rebuilt once a day (new expansions come a few times a year).
+const BLUEPRINTS_TTL: Duration = Duration::from_secs(24 * 3600);
+const BLUEPRINTS_CACHE: &str = "ct-blueprints.json";
+
 /// At most this many pages of each orders list are read per run (as `MAX_ORDER_PAGES` of the old page agent).
 const MAX_ORDER_PAGES: u32 = 5;
 /// The most orders `GET /orders` returns in a page.
@@ -30,8 +36,7 @@ const ORDERS_PAGE_SIZE: usize = 100;
 
 pub struct CtApiAgent {
     client: CtClient,
-    /// Where the blueprint cache lives (used by the blueprint commands).
-    #[allow(dead_code)]
+    /// Where the blueprint cache lives.
     cache_dir: PathBuf,
     job_poll_interval: Duration,
     job_timeout: Duration,
@@ -286,6 +291,132 @@ impl CtApiAgent {
     }
 }
 
+impl CtApiAgent {
+    fn blueprints_path(&self) -> PathBuf {
+        self.cache_dir.join(BLUEPRINTS_CACHE)
+    }
+
+    /// The cached list if it is younger than a day and readable.
+    fn cached_blueprints(&self) -> Option<CtBlueprints> {
+        let path = self.blueprints_path();
+        let modified = std::fs::metadata(&path).ok()?.modified().ok()?;
+        let age = std::time::SystemTime::now()
+            .duration_since(modified)
+            .unwrap_or_default();
+        if age >= BLUEPRINTS_TTL {
+            return None;
+        }
+        serde_json::from_slice(&std::fs::read(&path).ok()?).ok()
+    }
+
+    /// Writes the cache through a temporary file: a half-written cache is never read.
+    fn store_blueprints(&self, list: &CtBlueprints) -> std::io::Result<()> {
+        let path = self.blueprints_path();
+        std::fs::create_dir_all(&self.cache_dir)?;
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_vec(list)?)?;
+        std::fs::rename(&tmp, &path)
+    }
+
+    /// Every Magic blueprint, expansion by expansion; any failure fails the whole list (nothing partial is cached).
+    async fn build_blueprints(&self) -> Result<CtBlueprints> {
+        let expansions = self.client.get("/expansions", &[]).await?;
+        let categories = self
+            .client
+            .get("/categories", &[("game_id", MAGIC_ID.to_string())])
+            .await?;
+        let singles = categories
+            .as_array()
+            .map(|a| a.as_slice())
+            .unwrap_or_default()
+            .iter()
+            .filter(|c| {
+                c.get("name")
+                    .and_then(Value::as_str)
+                    .is_some_and(|n| n.to_lowercase().contains("single"))
+            })
+            .filter_map(|c| c.get("id").and_then(Value::as_i64))
+            .collect();
+        let mut rows = Vec::new();
+        for expansion in expansions
+            .as_array()
+            .map(|a| a.as_slice())
+            .unwrap_or_default()
+        {
+            if expansion.get("game_id").and_then(Value::as_i64) != Some(MAGIC_ID) {
+                continue;
+            }
+            let Some(id) = expansion.get("id").and_then(Value::as_i64) else {
+                continue;
+            };
+            let code = expansion.get("code").and_then(Value::as_str);
+            let name = expansion.get("name").and_then(Value::as_str);
+            let blueprints = self
+                .client
+                .get("/blueprints/export", &[("expansion_id", id.to_string())])
+                .await?;
+            rows.extend(
+                blueprints
+                    .as_array()
+                    .map(|a| a.as_slice())
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(|b| blueprint_row(b, code, name)),
+            );
+        }
+        Ok(CtBlueprints { rows, singles })
+    }
+
+    async fn find_blueprints(&self) -> Result<Value> {
+        if let Some(list) = self.cached_blueprints() {
+            return to_json(list);
+        }
+        let list = self.build_blueprints().await?;
+        if let Err(e) = self.store_blueprints(&list) {
+            // the list is good for this sync; the next one builds it again
+            eprintln!(
+                "mtg-ledger: cannot cache CardTrader's blueprints at {}: {e}",
+                self.blueprints_path().display()
+            );
+        }
+        to_json(list)
+    }
+}
+
+/// A blueprint as the site's search file wrote it: the display name is "Name", or "Name - version | number" when the
+/// blueprint has a version ("Name - version" without a collector number).
+fn blueprint_row(b: &Value, code: Option<&str>, expansion: Option<&str>) -> Option<CtBlueprint> {
+    let rid = b.get("id").and_then(Value::as_i64)?;
+    let name = b.get("name").and_then(Value::as_str)?;
+    let c = b.get("category_id").and_then(Value::as_i64)?;
+    let nonempty = |v: Option<&Value>| {
+        v.and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    let cn = nonempty(
+        b.get("fixed_properties")
+            .and_then(|p| p.get("collector_number"))
+            .or_else(|| b.get("collector_number")),
+    );
+    let n = match nonempty(b.get("version")) {
+        Some(version) => match &cn {
+            Some(cn) => format!("{name} - {version} | {cn}"),
+            None => format!("{name} - {version}"),
+        },
+        None => name.to_owned(),
+    };
+    Some(CtBlueprint {
+        rid,
+        n,
+        c,
+        xx: code.map(str::to_owned),
+        x: expansion.map(str::to_owned),
+        cn,
+    })
+}
+
 #[async_trait]
 impl AgentCall for CtApiAgent {
     async fn call(&mut self, req: Value) -> Result<Value> {
@@ -305,6 +436,7 @@ impl AgentCall for CtApiAgent {
                     .unwrap_or_default();
                 self.read_products(&ids).await
             }
+            "findBlueprints" => self.find_blueprints().await,
             "readOffers" => {
                 let id = req
                     .get("blueprintId")
