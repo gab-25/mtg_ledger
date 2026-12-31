@@ -29,8 +29,8 @@ After changing `distrobox.ini`: `distrobox assemble create --replace --file dist
 
 ### Market agents
 
-The page agents that the backend injects into the Cardmarket and CardTrader windows are TypeScript, ported from the
-CardLedger extension, in `market-agents/`. Build them with `cd market-agents && npm ci && npm run build` (output in
+The page agent that the backend injects into the Cardmarket window is TypeScript, ported from the CardLedger
+extension, in `market-agents/` (CardTrader goes through its official API, no window). Build them with `cd market-agents && npm ci && npm run build` (output in
 `market-agents/dist/`; tests with `npm test`). The Tauri build runs this too (`beforeBuildCommand`), but a dev build
 (`cargo tauri dev`) does not: run the build once first, otherwise every sync fails with "agent is not loaded".
 

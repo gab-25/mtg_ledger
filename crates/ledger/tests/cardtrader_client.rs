@@ -72,6 +72,35 @@ async fn retries_on_429_then_succeeds() {
 }
 
 #[tokio::test]
+async fn retries_on_503_then_succeeds() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(503).insert_header("Retry-After", "0"))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"ok": 1})))
+        .mount(&server)
+        .await;
+    let v = client(&server).get("/info", &[]).await.unwrap();
+    assert_eq!(v, json!({"ok": 1}));
+    assert_eq!(server.received_requests().await.unwrap().len(), 2);
+}
+
+#[test]
+fn retry_waits_follow_retry_after_capped_at_a_minute_else_back_off() {
+    use ledger::cardtrader::client::retry_wait;
+    assert_eq!(retry_wait(0, Some(3)), Duration::from_secs(3));
+    assert_eq!(retry_wait(2, Some(0)), Duration::ZERO);
+    assert_eq!(retry_wait(0, Some(3600)), Duration::from_secs(60));
+    assert_eq!(retry_wait(1, Some(u64::MAX)), Duration::from_secs(60));
+    assert_eq!(retry_wait(0, None), Duration::from_secs(1));
+    assert_eq!(retry_wait(3, None), Duration::from_secs(8));
+    assert_eq!(retry_wait(40, None), Duration::from_secs(60));
+}
+
+#[tokio::test]
 async fn gives_up_after_repeated_429() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))

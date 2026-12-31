@@ -1,8 +1,8 @@
-//! CardTrader adapter: drives the agent running in a CardTrader window. One sync: read the inventory, create the
+//! CardTrader adapter: drives the CardTrader API agent. One sync: read the inventory, create the
 //! products (one bulk create, its job awaited), edit and delete products one by one (a create without a
 //! blueprint finds it first, `lookup`), read the inventory again (until the imported products show up; one by one only
 //! the touched products and the new ones it cannot tell apart) and verify every change against it (`plan`), then read
-//! the paid and sent orders and each order page. All requests are sequential; the agent paces them.
+//! the paid and sent orders and each order. All requests are sequential; the agent paces them.
 
 use std::collections::{HashMap, HashSet};
 

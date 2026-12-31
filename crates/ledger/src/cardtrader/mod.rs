@@ -30,7 +30,7 @@ impl CtConfig {
             self.data_dir.join("cache"),
         );
         Ok(match self.job_poll {
-            Some(interval) => agent.with_job_polling(interval, agent::JOB_TIMEOUT),
+            Some(interval) => agent.with_job_poll_interval(interval),
             None => agent,
         })
     }

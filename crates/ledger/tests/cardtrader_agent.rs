@@ -253,6 +253,14 @@ async fn create_products_gives_up_when_the_job_never_ends() {
     );
 }
 
+#[test]
+fn a_product_job_is_waited_for_longer_the_more_rows_it_has() {
+    use ledger::cardtrader::agent::job_timeout;
+    assert_eq!(job_timeout(0), Duration::from_secs(120));
+    assert_eq!(job_timeout(1), Duration::from_secs(121));
+    assert_eq!(job_timeout(500), Duration::from_secs(620));
+}
+
 #[tokio::test]
 async fn create_products_rejects_an_invalid_price_without_sending_it() {
     let server = MockServer::start().await;

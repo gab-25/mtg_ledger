@@ -42,8 +42,8 @@ pub trait MarketDriver: Send + Sync {
     async fn is_challenge(&self, tab: TabId) -> Result<Option<bool>>;
     /// Injects the market's agent (it installs itself once per page).
     async fn inject(&self, tab: TabId, market: MarketCode) -> Result<()>;
-    /// Calls the agent of the window's market (`window.__cardledgerAgent` for Cardmarket,
-    /// `window.__cardledgerCtAgent` for CardTrader) and returns its `value`; an agent `{ok: false, error}` is an
+    /// Calls the agent of the window's market (`window.__cardledgerAgent`; only Cardmarket has a window) and returns
+    /// its `value`; an agent `{ok: false, error}` is an
     /// `Err` with that exact text, no answer is "The <market> tab did not answer (was it closed or reloaded?).".
     async fn call(&self, tab: TabId, req: Value) -> Result<Value>;
 }

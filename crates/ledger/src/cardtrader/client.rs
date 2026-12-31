@@ -1,4 +1,4 @@
-//! The CardTrader API client: bearer token, a sliding-window rate limiter, retries on 429, and errors that never
+//! The CardTrader API client: bearer token, a sliding-window rate limiter, retries on 429 and 503, and errors that never
 //! carry the token.
 
 use std::collections::VecDeque;
@@ -15,6 +15,19 @@ pub const API_BASE: &str = "https://api.cardtrader.com/api/v2";
 
 /// The message of a 401: the token is missing from the user's reach, they fix it in the Settings.
 pub const TOKEN_REJECTED: &str = "CardTrader rejected the API token: update it in Settings.";
+
+/// The start of the error when CardTrader stays busy through every attempt.
+pub const GAVE_UP: &str = "CardTrader: too many requests or unavailable, gave up after";
+
+/// The longest wait before a retry, whatever `Retry-After` asks.
+const MAX_RETRY_WAIT: Duration = Duration::from_secs(60);
+
+/// How long to wait before retry `attempt` (0-based): `Retry-After` when given, else 1, 2, 4... seconds; at most
+/// `MAX_RETRY_WAIT`.
+pub fn retry_wait(attempt: u32, retry_after: Option<u64>) -> Duration {
+    let secs = retry_after.unwrap_or_else(|| 1u64.checked_shl(attempt).unwrap_or(u64::MAX));
+    Duration::from_secs(secs).min(MAX_RETRY_WAIT)
+}
 
 /// `GET /products/export` is slow on big inventories.
 const READ_TIMEOUT: Duration = Duration::from_secs(180);
@@ -149,15 +162,16 @@ impl CtClient {
                 self.error(format!("CardTrader request failed: {}", e.without_url()))
             })?;
             let status = resp.status();
-            if status == StatusCode::TOO_MANY_REQUESTS {
+            // Rate limited or briefly unavailable: wait and try again.
+            if status == StatusCode::TOO_MANY_REQUESTS || status == StatusCode::SERVICE_UNAVAILABLE
+            {
                 if attempt + 1 < MAX_ATTEMPTS {
                     let retry_after = resp
                         .headers()
                         .get(reqwest::header::RETRY_AFTER)
                         .and_then(|v| v.to_str().ok())
                         .and_then(|v| v.trim().parse::<u64>().ok());
-                    let secs = retry_after.unwrap_or(1u64 << attempt);
-                    sleep(Duration::from_secs(secs)).await;
+                    sleep(retry_wait(attempt, retry_after)).await;
                     continue;
                 }
                 break;
@@ -178,9 +192,7 @@ impl CtClient {
             return serde_json::from_str(&text)
                 .map_err(|_| self.error("CardTrader answered with invalid JSON".to_string()));
         }
-        Err(Error::Source(format!(
-            "CardTrader: too many requests (429), gave up after {MAX_ATTEMPTS} attempts"
-        )))
+        Err(Error::Source(format!("{GAVE_UP} {MAX_ATTEMPTS} attempts")))
     }
 }
 

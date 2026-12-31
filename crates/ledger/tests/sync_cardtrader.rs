@@ -1954,6 +1954,33 @@ async fn prices_stop_when_the_market_says_not_logged_in_handing_back_the_rows_al
 }
 
 #[tokio::test]
+async fn prices_stop_when_the_api_rejects_the_token_or_stays_busy() {
+    use ledger::cardtrader::client::{GAVE_UP, TOKEN_REJECTED};
+    for error in [
+        TOKEN_REJECTED.to_owned(),
+        format!("{GAVE_UP} 5 attempts (429 Too Many Requests)"),
+    ] {
+        let items: Vec<PriceItem> = (1..=3)
+            .map(|id| price_item(3100 + id, |p| p.item.ct_blueprint_id = Some(id)))
+            .collect();
+        let message = error.clone();
+        let mut agent = FakeAgent::new().func("readOffers", move |req| {
+            if req["blueprintId"] == 2 {
+                fail(&message)
+            } else {
+                ok(json!([offer_json("other", "1.00", false)]))
+            }
+        });
+        let out = read_prices(MarketCode::Ct, &mut agent, &needed(items), Some("Shop"))
+            .await
+            .unwrap();
+        // the first read succeeded (no breaker), yet the third one is never asked
+        assert_eq!(agent.seen.len(), 2, "{error}");
+        assert_eq!(out.stop.unwrap().to_string(), error);
+    }
+}
+
+#[tokio::test]
 async fn prices_stop_after_the_first_3_group_reads_all_fail_with_the_last_error() {
     let items: Vec<PriceItem> = (1..=4)
         .map(|id| price_item(4000 + id, |p| p.item.ct_blueprint_id = Some(id)))

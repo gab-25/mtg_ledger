@@ -32,6 +32,7 @@ pub const CARDMARKET_SITE: MarketSite = MarketSite {
     home: "https://www.cardmarket.com/en/Magic",
 };
 
+/// CardTrader goes through its API and never opens a window: only its `name` is used.
 pub const CARDTRADER_SITE: MarketSite = MarketSite {
     name: "CardTrader",
     home: "https://www.cardtrader.com/en-EU",

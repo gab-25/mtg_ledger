@@ -23,8 +23,14 @@ const MAGIC_ID: i64 = 1;
 
 /// `GET /jobs/:uuid` allows one request per second; a job is waited for this long.
 const JOB_POLL_INTERVAL: Duration = Duration::from_secs(1);
-/// How long a product job is waited for.
-pub const JOB_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long a product job is waited for, plus `JOB_TIMEOUT_PER_ROW` for each of its rows.
+const JOB_TIMEOUT: Duration = Duration::from_secs(120);
+const JOB_TIMEOUT_PER_ROW: Duration = Duration::from_secs(1);
+
+/// How long a product job of `rows` rows is waited for (a big import takes CardTrader longer).
+pub fn job_timeout(rows: usize) -> Duration {
+    JOB_TIMEOUT + JOB_TIMEOUT_PER_ROW * u32::try_from(rows).unwrap_or(u32::MAX)
+}
 
 /// The blueprint list is rebuilt once a day (new expansions come a few times a year).
 const BLUEPRINTS_TTL: Duration = Duration::from_secs(24 * 3600);
@@ -40,7 +46,8 @@ pub struct CtApiAgent {
     /// Where the blueprint cache lives.
     cache_dir: PathBuf,
     job_poll_interval: Duration,
-    job_timeout: Duration,
+    /// Test only: a fixed job timeout instead of `job_timeout(rows)`.
+    job_timeout: Option<Duration>,
     /// The orders `listOrders` read, by id: `readOrder` answers from here without a second request.
     orders: HashMap<String, Value>,
 }
@@ -51,15 +58,21 @@ impl CtApiAgent {
             client,
             cache_dir,
             job_poll_interval: JOB_POLL_INTERVAL,
-            job_timeout: JOB_TIMEOUT,
+            job_timeout: None,
             orders: HashMap::new(),
         }
+    }
+
+    /// How often a product job is polled (tests use a few milliseconds).
+    pub fn with_job_poll_interval(mut self, interval: Duration) -> Self {
+        self.job_poll_interval = interval;
+        self
     }
 
     /// How often and for how long a product job is polled (tests use a few milliseconds).
     pub fn with_job_polling(mut self, interval: Duration, timeout: Duration) -> Self {
         self.job_poll_interval = interval;
-        self.job_timeout = timeout;
+        self.job_timeout = Some(timeout);
         self
     }
 
@@ -97,7 +110,10 @@ impl CtApiAgent {
             .get("job")
             .and_then(Value::as_str)
             .ok_or_else(|| Error::Source("CardTrader did not start a product job".to_string()))?;
-        let job = self.wait_for_job(uuid).await?;
+        let timeout = self
+            .job_timeout
+            .unwrap_or_else(|| job_timeout(products.len()));
+        let job = self.wait_for_job(uuid, timeout).await?;
         let results = job
             .get("results")
             .and_then(Value::as_array)
@@ -133,7 +149,7 @@ impl CtApiAgent {
     }
 
     /// Polls the job until it is no longer pending or running.
-    async fn wait_for_job(&self, uuid: &str) -> Result<Value> {
+    async fn wait_for_job(&self, uuid: &str, timeout: Duration) -> Result<Value> {
         let start = tokio::time::Instant::now();
         loop {
             tokio::time::sleep(self.job_poll_interval).await;
@@ -147,7 +163,7 @@ impl CtApiAgent {
                 }
                 _ => {}
             }
-            if start.elapsed() >= self.job_timeout {
+            if start.elapsed() >= timeout {
                 return Err(Error::Source(
                     "CardTrader did not finish the product import in time".to_string(),
                 ));
@@ -477,7 +493,7 @@ impl AgentCall for CtApiAgent {
     }
 }
 
-// --- mappings (ported from market-agents/src/markets/cardtrader/format.ts) ---------------------------------------
+// --- mappings (ported from the former TypeScript CardTrader page agent) -------------------------------------------
 
 fn condition_from_ct(value: &str) -> String {
     let v = value.trim();
