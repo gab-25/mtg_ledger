@@ -2,10 +2,8 @@
 //!
 //! Rules of `services.connection`, `mark_synced`, `market_states` and `_log` of CardLedger.
 
-pub mod cardmarket;
 pub mod cardtrader;
 pub mod conflicts;
-pub mod driver;
 #[cfg(any(test, feature = "fake-driver"))]
 pub mod fake;
 pub mod job;
@@ -13,7 +11,6 @@ pub mod links;
 pub mod lock;
 pub mod matching;
 pub mod plan;
-pub mod price_guide;
 pub mod prices;
 pub mod prices_phase;
 pub mod report;
@@ -102,7 +99,7 @@ pub fn mark_synced(
     Ok(())
 }
 
-/// `[{code, name, connected, status, last_sync, handle}]` for Cardmarket and CardTrader (the sidebar and the Sync page).
+/// `[{code, name, connected, status, last_sync, handle}]` for each market (the sidebar and the Sync page).
 pub fn market_states(conn: &Connection) -> Result<Vec<Value>> {
     let mut out = Vec::new();
     for market in Market::ALL {

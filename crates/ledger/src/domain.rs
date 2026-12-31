@@ -60,7 +60,6 @@ code_enum!(Language {
 code_enum!(
     /// A marketplace sold on.
     Market {
-        Cardmarket => ("cm", "Cardmarket"),
         CardTrader => ("ct", "CardTrader"),
     }
 );
@@ -136,7 +135,6 @@ code_enum!(
     /// Markets a repricing rule applies to.
     RuleMarkets {
         All => ("all", "All markets"),
-        Cardmarket => ("cm", "Cardmarket"),
         CardTrader => ("ct", "CardTrader"),
     }
 );
@@ -195,7 +193,7 @@ mod tests {
         assert_eq!(ScanStatus::Saved.label(), "Saved");
         assert_eq!(Language::ALL.len(), 10);
         assert_eq!(Language::Zhs.label(), "Chinese (S)");
-        assert_eq!(Market::ALL.len(), 2);
+        assert_eq!(Market::ALL.len(), 1);
         assert_eq!(ListingStatus::ToPublish.label(), "To publish");
     }
 
@@ -219,6 +217,7 @@ mod tests {
         assert_eq!(RuleKind::from_code("over_time"), Some(RuleKind::OverTime));
         assert_eq!(RuleKind::OverTime.label(), "Over time");
         assert_eq!(RuleMarkets::from_code("all"), Some(RuleMarkets::All));
+        assert_eq!(RuleMarkets::from_code("cm"), None);
         assert_eq!(
             RuleReference::OtherMarket.label(),
             "Price on the other market"

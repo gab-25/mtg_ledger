@@ -48,7 +48,7 @@ async fn harness() -> Harness {
     let app = router(AppState {
         db: db.clone(),
         catalog_job: job,
-        sync_jobs: ledger::sync::fake::idle_jobs(db.clone()),
+        sync_jobs: ledger::sync::job::SyncJobs::new(db.clone()),
         launch,
         images: ledger::images::ImageCache::new(dir.path().join("images"), http::client()),
         media_dir: dir.path().join("media"),
@@ -269,10 +269,8 @@ async fn me_has_the_ui_shape() {
     assert_eq!(me["user"]["username"], "local");
     assert!(me["user"]["date_joined"].is_string());
     assert_eq!(me["counts"]["copies"], 0);
-    assert_eq!(me["markets"][0]["code"], "cm");
-    // migration 0009 deletes the seeded Cardmarket connection row
-    assert_eq!(me["markets"][0]["status"], "off");
-    assert_eq!(me["markets"][1]["code"], "ct");
+    assert_eq!(me["markets"].as_array().unwrap().len(), 1);
+    assert_eq!(me["markets"][0]["code"], "ct");
     assert_eq!(me["extension"]["paired"], true);
 }
 
@@ -394,7 +392,7 @@ async fn serve_binds_a_random_port() {
     let (launch, _) = LaunchTicket::new();
     let db = Db::open_in_memory().unwrap();
     let state = AppState {
-        sync_jobs: ledger::sync::fake::idle_jobs(db.clone()),
+        sync_jobs: ledger::sync::job::SyncJobs::new(db.clone()),
         db,
         catalog_job: CatalogJob::new(
             Db::open_in_memory().unwrap(),
@@ -445,7 +443,7 @@ async fn serve_refuses_non_loopback_addresses() {
     let (launch, _) = LaunchTicket::new();
     let db = Db::open_in_memory().unwrap();
     let state = AppState {
-        sync_jobs: ledger::sync::fake::idle_jobs(db.clone()),
+        sync_jobs: ledger::sync::job::SyncJobs::new(db.clone()),
         db,
         catalog_job: CatalogJob::new(
             Db::open_in_memory().unwrap(),

@@ -121,7 +121,7 @@ export const collectionSearch = z.object({
 export type CollectionSearch = z.infer<typeof collectionSearch>;
 
 /** The markets of the `?market=` filter. */
-export const MARKET_CODES = ["cm", "ct"] as const;
+export const MARKET_CODES = ["ct"] as const;
 
 /** `?market=`: composed into the schemas of the pages with the market filter (an unknown market is none). */
 export const marketSearch = { market: z.enum(MARKET_CODES).optional().catch(undefined) };

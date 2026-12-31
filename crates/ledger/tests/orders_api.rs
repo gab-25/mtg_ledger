@@ -343,13 +343,6 @@ async fn tabs_counts_and_order() {
         ids(&orders(&h, "tab=shipped").await),
         [last_sent, first_sent]
     );
-    // the market filter also narrows the counts
-    let cm = orders(&h, "market=cm").await;
-    assert_eq!(
-        tab_counts(&cm),
-        counts([("to_pack", 1), ("packed", 0), ("shipped", 0), ("issues", 0)])
-    );
-    assert_eq!(cm["market"], "cm");
     // old keys still work
     assert_eq!(orders(&h, "tab=to_ship").await["tab"], "to_pack");
     assert_eq!(orders(&h, "tab=ct_zero").await["tab"], "to_pack");
@@ -387,11 +380,6 @@ async fn orders_tabs_and_stats() {
         orders(&h, "").await["orders_synced_at"],
         "2026-12-02T10:00:00.000000+00:00"
     );
-    // migration 0009 deleted the Cardmarket connection: nothing has been synced from there
-    assert_eq!(
-        orders(&h, "market=cm").await["orders_synced_at"],
-        Value::Null
-    );
 }
 
 #[tokio::test]
@@ -409,8 +397,6 @@ async fn stats_of_shipping_and_revenue() {
         stats,
         json!({"to_ship": 1, "items_to_ship": 2, "shipped_month": 1, "shipped_today": 1, "revenue_month": "12.34"})
     );
-    let empty = orders(&h, "market=cm").await["stats"].clone();
-    assert_eq!(empty["revenue_month"], "0.00");
 }
 
 #[tokio::test]
@@ -423,7 +409,7 @@ async fn column_filters_and_ordering() {
         2,
         "paid",
         Some(MID),
-        "cm",
+        "ct",
         &[("X", 2, None), ("Y", 3, None)],
     );
     set(&h, b, "buyer_username = 'bob', buyer_name = 'Robert', ship_country_code = 'de', total_cents = 500");

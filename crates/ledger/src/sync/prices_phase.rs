@@ -1,8 +1,7 @@
 //! The prices phase of a sync, before the plan: the market price of each listing the backend asks about (`prices::needed`),
 //! read on the market as the lowest comparable offer of the other sellers, then recorded (`prices::record`).
-//! Reads are grouped: on Cardmarket one product page per (product, condition, language, foil, sealed) (the page is
-//! filtered); on CardTrader one offers download per blueprint (unfiltered: it serves every condition, language and
-//! foil). An item whose product/blueprint can't be found, or whose group can't be read, gets no row: it comes back as
+//! Reads are grouped: one CardTrader offers download per blueprint (unfiltered: it serves every condition, language
+//! and foil). An item whose product/blueprint can't be found, or whose group can't be read, gets no row: it comes back as
 //! an issue (`unresolved`: the reason and, for a failed lookup, the market's closest products), which is kept on the
 //! listing for the seller. Some failures stop the phase instead: Cloudflare's check, "not logged in", or the first 3
 //! group reads all failing (something systematic); `read_prices` then hands back the rows and issues already found
@@ -13,32 +12,22 @@ use std::hash::Hash;
 
 use serde_json::{json, Value};
 
-use super::cardmarket::{
-    resolve_products, CmCaches, CmProductLookup, NOT_LOGGED_IN as CM_NOT_LOGGED_IN,
-};
 use super::cardtrader::adapter::{ask, resolve_blueprints, CtBlueprintLookup};
 use super::cardtrader::NOT_LOGGED_IN as CT_NOT_LOGGED_IN;
 use super::matching::{lookup_count, lowest_offer, with_candidates, Offer, OfferWant};
-use super::price_guide::{GuideTrend, PriceGuide};
 use super::session::{is_challenged_error, AgentCall};
 use super::types::{
     Candidate, LookupCount, MarketCode, PlanItem, PriceIssue, PriceItem, PriceRow, PricesNeeded,
 };
 use crate::{Error, Result};
 
-/// The user's seller name on the market (Cardmarket username, CardTrader user id): offers of it are not compared.
-pub async fn seller_name(market: MarketCode, agent: &mut dyn AgentCall) -> Result<String> {
-    // Both agents answer whoami with {username} (CardTrader's is the user id, what Offer.seller holds there).
+/// The user's seller name on the market (the CardTrader user id): offers of it are not compared.
+pub async fn seller_name(_market: MarketCode, agent: &mut dyn AgentCall) -> Result<String> {
+    // The agent answers whoami with {username}: the user id, what Offer.seller holds.
     let who: Value = agent.call(json!({"cmd": "whoami"})).await?;
     match who["username"].as_str() {
         Some(username) if !username.is_empty() => Ok(username.to_owned()),
-        _ => Err(Error::Source(
-            match market {
-                MarketCode::Cm => CM_NOT_LOGGED_IN,
-                MarketCode::Ct => CT_NOT_LOGGED_IN,
-            }
-            .into(),
-        )),
+        _ => Err(Error::Source(CT_NOT_LOGGED_IN.into())),
     }
 }
 
@@ -122,33 +111,6 @@ async fn locate_ct<'a>(agent: &mut dyn AgentCall, items: &'a [PriceItem]) -> Res
     Ok(out)
 }
 
-async fn locate_cm<'a>(agent: &mut dyn AgentCall, items: &'a [PriceItem]) -> Result<Location<'a>> {
-    let mut caches = CmCaches::default();
-    let mut out = Location {
-        located: Vec::new(),
-        issues: Vec::new(),
-    };
-    let entries: Vec<&PriceItem> = items.iter().collect();
-    let found = resolve_products(agent, &unique_items(&entries), &mut caches).await?;
-    for entry in entries {
-        match found.get(&entry.item.id) {
-            Some(CmProductLookup::Found {
-                product_id,
-                learned,
-            }) => out.located.push(Located {
-                entry,
-                id: *product_id,
-                learned: learned.is_some(),
-            }),
-            Some(CmProductLookup::Failed { error, candidates }) => {
-                out.issues.push(issue_of(entry, Some(error), candidates))
-            }
-            None => out.issues.push(issue_of(entry, None, &None)),
-        }
-    }
-    Ok(out)
-}
-
 /// The phase stops when this many group reads, from the first one, all failed.
 const FAILURES_BEFORE_STOP: usize = 3;
 
@@ -201,65 +163,6 @@ fn offers_request(members: &[Located], own_seller: &str) -> Value {
     })
 }
 
-const NOT_IN_GUIDE: &str = "not in Cardmarket's price guide";
-const NO_TREND: &str = "no trend in Cardmarket's price guide";
-
-fn guide_issue(listing_id: i64, reason: &str) -> PriceIssue {
-    PriceIssue {
-        listing_id,
-        reason: reason.to_owned(),
-        candidates: None,
-    }
-}
-
-/// The price rows of the Cardmarket listings the backend asked about (`needed`), from Cardmarket's price guide: the
-/// product's trend (`trend-foil` for a foil card), whatever the condition and language. Only a listing without a
-/// product id goes through `agent` (the product lookup); the offers are never read on the market.
-pub async fn read_cm_prices(
-    agent: &mut dyn AgentCall,
-    needed: &PricesNeeded,
-    guide: &PriceGuide,
-) -> Result<PricesRead> {
-    let Location { located, issues } = locate_cm(agent, &needed.items).await?;
-    let known = needed
-        .items
-        .iter()
-        .filter(|e| e.item.cm_product_id.is_some_and(|id| id != 0))
-        .count();
-    let lookups = lookup_count(
-        needed.items.len() as i64,
-        known as i64,
-        located.iter().filter(|l| l.learned).count() as i64,
-    );
-    let mut unresolved: HashMap<i64, PriceIssue> =
-        issues.into_iter().map(|i| (i.listing_id, i)).collect();
-    let mut rows: HashMap<i64, PriceRow> = HashMap::new();
-    for l in &located {
-        let listing_id = l.entry.listing_id;
-        match guide.trend(l.id, l.entry.foil, is_sealed(l)) {
-            GuideTrend::Price(price) => {
-                rows.insert(
-                    listing_id,
-                    PriceRow {
-                        listing_id,
-                        price: Some(price),
-                        offers: None,
-                        cm_product_id: l.learned.then_some(l.id),
-                        ct_blueprint_id: None,
-                    },
-                );
-            }
-            GuideTrend::NoTrend => {
-                unresolved.insert(listing_id, guide_issue(listing_id, NO_TREND));
-            }
-            GuideTrend::Missing => {
-                unresolved.insert(listing_id, guide_issue(listing_id, NOT_IN_GUIDE));
-            }
-        }
-    }
-    Ok(in_asked_order(needed, &rows, &unresolved, lookups, None))
-}
-
 /// The rows and issues in the order the backend asked.
 fn in_asked_order(
     needed: &PricesNeeded,
@@ -285,19 +188,13 @@ fn in_asked_order(
 }
 
 /// The price rows of the CardTrader listings the backend asked about (`needed`), read on the market with `agent`.
-/// `seller` is the user's seller name; `None` reads it from the market first (`seller_name`). Cardmarket's prices come
-/// from its price guide (`read_cm_prices`).
+/// `seller` is the user's seller name; `None` reads it from the market first (`seller_name`).
 pub async fn read_prices(
     market: MarketCode,
     agent: &mut dyn AgentCall,
     needed: &PricesNeeded,
     seller: Option<&str>,
 ) -> Result<PricesRead> {
-    if market == MarketCode::Cm {
-        return Err(Error::Source(
-            "Cardmarket prices come from the price guide: use read_cm_prices".into(),
-        ));
-    }
     let own_seller = match seller {
         Some(s) => s.to_owned(),
         None => seller_name(market, agent).await?,
@@ -362,7 +259,6 @@ pub async fn read_prices(
                 listing_id: l.entry.listing_id,
                 price,
                 offers: Some(count),
-                cm_product_id: None,
                 ct_blueprint_id: None,
             };
             if l.learned {

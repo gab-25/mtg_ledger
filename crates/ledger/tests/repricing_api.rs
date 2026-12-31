@@ -635,8 +635,8 @@ async fn rule_preview_invalid() {
 // ---- preview and runs ----
 
 struct World {
-    cm: i64,
-    ct: i64,
+    published: i64,
+    waiting: i64,
     paused: i64,
     counterspell: i64,
     rule: i64,
@@ -644,22 +644,24 @@ struct World {
 
 fn world(h: &Harness) -> World {
     let sheoldred = item(h, SHEOLDRED, 2, None);
-    let cm = listing(h, sheoldred, "cm", Some("12.00"), "published", 2);
+    let published = listing(h, sheoldred, "ct", Some("12.00"), "published", 2);
     sql(
         h,
         "UPDATE listing SET market_listing_id = '77' WHERE id = ?1",
-        [cm],
+        [published],
     );
-    let ct = listing(h, sheoldred, "ct", Some("12.00"), "to_publish", 1);
+    let other = item(h, SHEOLDRED, 1, None);
+    let waiting = listing(h, other, "ct", Some("12.00"), "to_publish", 1);
     let counterspell = item(h, COUNTERSPELL, 1, None);
     let paused = listing(h, counterspell, "ct", Some("1.00"), "paused", 1);
-    let solitude = item(h, SOLITUDE, 2, None);
+    let solitude = item(h, SOLITUDE, 1, None);
     listing(h, solitude, "ct", Some("5.00"), "error", 1);
-    listing(h, solitude, "cm", Some("5.00"), "sold", 1);
+    let solitude = item(h, SOLITUDE, 1, None);
+    listing(h, solitude, "ct", Some("5.00"), "sold", 1);
     let rule = rule(h, "Market -10", "");
     World {
-        cm,
-        ct,
+        published,
+        waiting,
         paused,
         counterspell,
         rule,
@@ -674,12 +676,12 @@ async fn preview() {
     assert_eq!(
         data["totals"],
         json!({"changes": 3, "raised": 1, "lowered": 2, "value_delta": "-7.00", "blocked": 0,
-               "by_market": {"cm": 1, "ct": 2}})
+               "by_market": {"ct": 3}})
     );
     assert_eq!(
         data["biggest"][0],
-        json!({"listing_id": w.cm, "name": "Sheoldred, the Apocalypse", "set_code": "DMU", "condition": "NM",
-               "foil": false, "market": "cm", "from": "12.00", "to": "9.00"})
+        json!({"listing_id": w.published, "name": "Sheoldred, the Apocalypse", "set_code": "DMU", "condition": "NM",
+               "foil": false, "market": "ct", "from": "12.00", "to": "9.00"})
     );
     assert_eq!(data["biggest"].as_array().unwrap().len(), 3);
     assert_eq!(
@@ -698,19 +700,19 @@ async fn preview() {
                "condition": "NM", "language": "EN", "foil": false, "market": "ct", "from": "1.00", "to": "3.00",
                "rule": "Market -10", "floor_rule": null, "blocked_by_floor": false})
     );
-    let cm_only = get(&h, "/api/repricing/preview/?market=cm").await;
-    let ids: Vec<_> = cm_only["results"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|r| r["listing_id"].clone())
-        .collect();
-    assert_eq!(ids, [json!(w.cm)]);
-    assert_eq!(cm_only["totals"]["changes"], 3);
-    let (status, body) = h.get_raw("/api/repricing/preview/?market=xx", true).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(body, json!({"market": ["Unknown market 'xx'."]}));
-    assert_eq!(price_of(&h, w.cm), Some(1200)); // nothing saved
+    let ct_only = get(&h, "/api/repricing/preview/?market=ct").await;
+    assert_eq!(ct_only["results"].as_array().unwrap().len(), 3);
+    for market in ["xx", "cm"] {
+        let (status, body) = h
+            .get_raw(&format!("/api/repricing/preview/?market={market}"), true)
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            body,
+            json!({"market": [format!("Unknown market '{market}'.")]})
+        );
+    }
+    assert_eq!(price_of(&h, w.published), Some(1200)); // nothing saved
     let runs: i64 =
         h.db.with(|c| Ok(c.query_row("SELECT COUNT(*) FROM repricing_run", [], |r| r.get(0))?))
             .unwrap();
@@ -736,8 +738,8 @@ async fn preview_columns_ordering_and_pages() {
         [w.paused]
     );
     assert_eq!(
-        ids(&get(&h, "/api/repricing/preview/?q=DMU&ordering=-market").await),
-        [w.ct, w.cm]
+        ids(&get(&h, "/api/repricing/preview/?q=DMU").await),
+        [w.published, w.waiting]
     );
     assert_eq!(
         ids(&get(&h, "/api/repricing/preview/?set=dmr").await),
@@ -796,7 +798,7 @@ async fn preview_blocked_by_floor() {
             .unwrap()
             .clone()
     };
-    let row = find(&data, w.cm);
+    let row = find(&data, w.published);
     assert_eq!(
         (&row["to"], &row["floor_rule"], &row["blocked_by_floor"]),
         (&json!("9.00"), &Value::Null, &json!(false))
@@ -807,7 +809,7 @@ async fn preview_blocked_by_floor() {
         [w.rule],
     );
     let data = get(&h, "/api/repricing/preview/").await;
-    let row = find(&data, w.cm);
+    let row = find(&data, w.published);
     assert_eq!(
         (&row["to"], &row["floor_rule"], &row["blocked_by_floor"]),
         (&json!("7.50"), &json!("floor"), &json!(true))
@@ -832,11 +834,11 @@ async fn run_applies() {
         json!([{"level": "success", "text": "Repriced 3 listings: 1 up, 2 down. The next sync pushes them."}])
     );
     assert_eq!(
-        (price_of(&h, w.cm), status_of(&h, w.cm)),
+        (price_of(&h, w.published), status_of(&h, w.published)),
         (Some(900), "to_publish".into())
     );
     assert_eq!(
-        (price_of(&h, w.ct), status_of(&h, w.ct)),
+        (price_of(&h, w.waiting), status_of(&h, w.waiting)),
         (Some(900), "to_publish".into())
     );
     assert_eq!(
@@ -885,11 +887,11 @@ async fn hold_below_cost_and_seller_rounding() {
     );
     let sheoldred: i64 =
         h.db.with(|c| {
-            Ok(
-                c.query_row("SELECT item_id FROM listing WHERE id = ?1", [w.cm], |r| {
-                    r.get(0)
-                })?,
-            )
+            Ok(c.query_row(
+                "SELECT item_id FROM listing WHERE id = ?1",
+                [w.published],
+                |r| r.get(0),
+            )?)
         })
         .unwrap();
     sql(
@@ -898,7 +900,7 @@ async fn hold_below_cost_and_seller_rounding() {
         [sheoldred],
     );
     post(&h, "/api/repricing/run/", json!({})).await;
-    assert_eq!(price_of(&h, w.cm), Some(1000)); // 9.00 held at cost 9.80, up to 0.50
+    assert_eq!(price_of(&h, w.published), Some(1000)); // 9.00 held at cost 9.80, up to 0.50
     assert_eq!(price_of(&h, w.paused), Some(300));
 }
 
@@ -980,7 +982,7 @@ async fn runs_and_detail_columns() {
         names(&get(&h, &format!("{base}?ordering=-new")).await)[0],
         "Sheoldred, the Apocalypse"
     );
-    assert_eq!(names(&get(&h, &format!("{base}?market=cm")).await).len(), 1);
+    assert_eq!(names(&get(&h, &format!("{base}?market=ct")).await).len(), 3);
     assert_eq!(
         names(&get(&h, &format!("{base}?q=dmr")).await),
         ["Counterspell"]
@@ -1095,31 +1097,6 @@ async fn drafts_and_disabled_rules_do_nothing() {
 }
 
 #[tokio::test]
-async fn other_market_ignores_unpriced_listings() {
-    let h = harness().await;
-    let w = world(&h);
-    sql(&h, "UPDATE repricing_rule SET reference = 'other_market', adjust_pct_hundredths = 0 WHERE id = ?1", [w.rule]);
-    sql(
-        &h,
-        "UPDATE listing SET price_cents = NULL WHERE id = ?1",
-        [w.ct],
-    );
-    let body = get(&h, "/api/repricing/preview/").await;
-    let moved: Vec<(i64, String)> = body["results"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|r| {
-            (
-                r["listing_id"].as_i64().unwrap(),
-                r["to"].as_str().unwrap().to_owned(),
-            )
-        })
-        .collect();
-    assert_eq!(moved, [(w.ct, "12.00".to_owned())]);
-}
-
-#[tokio::test]
 async fn sealed_conditions_and_set_code() {
     let h = harness().await;
     let w = world(&h);
@@ -1167,23 +1144,22 @@ async fn quote_without_a_matching_rule_has_no_price() {
     rule(&h, "market", "");
     for printing in [SHEOLDRED, RAGAVAN, BOX] {
         let q = quote(&h, &format!("printing={printing}")).await;
-        for market in ["cm", "ct"] {
-            assert_eq!(
-                q[market],
-                json!({"market": market, "price": null, "rule": null, "floor_rule": null,
-                       "note": "No rule sets a price: it will be priced at the next sync from the market."})
-            );
-        }
+        assert_eq!(q.len(), 1);
+        assert_eq!(
+            q["ct"],
+            json!({"market": "ct", "price": null, "rule": null, "floor_rule": null,
+                   "note": "No rule sets a price: it will be priced at the next sync from the market."})
+        );
     }
 }
 
 #[tokio::test]
 async fn quote_with_rules() {
     let h = harness().await;
-    rule(
+    let up = rule(
         &h,
-        "cm only",
-        "markets = 'cm', reference = 'cost', adjust_pct_hundredths = 1000",
+        "ct only",
+        "markets = 'ct', reference = 'cost', adjust_pct_hundredths = 1000",
     );
     rule(
         &h,
@@ -1197,19 +1173,36 @@ async fn quote_with_rules() {
     );
     let q = quote(&h, &format!("printing={SHEOLDRED}&cost=9.50")).await;
     assert_eq!(
-        (&q["cm"]["price"], &q["cm"]["rule"], &q["cm"]["floor_rule"]),
-        (&json!("10.45"), &json!("cm only"), &Value::Null)
+        (
+            &q["ct"]["price"],
+            &q["ct"]["rule"],
+            &q["ct"]["floor_rule"],
+            &q["ct"]["note"]
+        ),
+        (&json!("10.45"), &json!("ct only"), &Value::Null, &json!(""))
+    );
+    sql(
+        &h,
+        "UPDATE repricing_rule SET enabled = 0 WHERE id = ?1",
+        [up],
+    );
+    let q = quote(&h, &format!("printing={SHEOLDRED}&cost=9.50")).await;
+    assert_eq!(
+        (
+            &q["ct"]["price"],
+            &q["ct"]["rule"],
+            &q["ct"]["floor_rule"],
+            &q["ct"]["note"]
+        ),
+        (
+            &json!("10.00"),
+            &json!("all"),
+            &json!("floor"),
+            &json!("Raised to the floor of floor.")
+        )
     );
     assert_eq!(
-        (&q["ct"]["price"], &q["ct"]["rule"], &q["ct"]["floor_rule"]),
-        (&json!("10.00"), &json!("all"), &json!("floor"))
-    );
-    assert_eq!(
-        (&q["cm"]["note"], &q["ct"]["note"]),
-        (&json!(""), &json!("Raised to the floor of floor."))
-    );
-    assert_eq!(
-        quote(&h, &format!("printing={SHEOLDRED}")).await["cm"]["price"],
+        quote(&h, &format!("printing={SHEOLDRED}")).await["ct"]["price"],
         Value::Null
     );
 }
@@ -1246,7 +1239,7 @@ async fn quote_of_a_sealed_product_is_not_foil() {
     );
     let q = quote(&h, &format!("printing={BOX}&foil=1&cost=100")).await;
     assert_eq!(
-        (&q["cm"]["price"], &q["cm"]["rule"]),
+        (&q["ct"]["price"], &q["ct"]["rule"]),
         (&json!("100.00"), &json!("non-foil"))
     );
 }
@@ -1255,19 +1248,19 @@ async fn quote_of_a_sealed_product_is_not_foil() {
 
 struct Adhoc {
     sheoldred: i64,
-    cm: i64,
+    listed: i64,
     counterspell: i64,
     ragavan: i64,
 }
 
 fn adhoc_world(h: &Harness) -> Adhoc {
     let sheoldred = item(h, SHEOLDRED, 2, None);
-    let cm = listing(h, sheoldred, "cm", Some("12.00"), "published", 1); // market price 10.00
+    let listed = listing(h, sheoldred, "ct", Some("12.00"), "published", 1); // market price 10.00
     let counterspell = item(h, COUNTERSPELL, 3, None);
     let ragavan = item(h, RAGAVAN, 1, None);
     Adhoc {
         sheoldred,
-        cm,
+        listed,
         counterspell,
         ragavan,
     }
@@ -1275,7 +1268,7 @@ fn adhoc_world(h: &Harness) -> Adhoc {
 
 async fn adhoc(h: &Harness, w: &Adhoc, over: Value) -> (StatusCode, Value) {
     let mut body = json!({"ids": [w.sheoldred, w.counterspell, w.ragavan], "mode": "market_pct", "value": "-10",
-                          "basis": "market", "markets": ["cm", "ct"], "dry_run": true});
+                          "basis": "market", "markets": ["ct"], "dry_run": true});
     for (k, v) in over.as_object().unwrap() {
         body[k] = v.clone();
     }
@@ -1300,15 +1293,12 @@ async fn adhoc_market_pct() {
     assert_eq!(status, StatusCode::OK, "{data}");
     assert_eq!(
         line(&data, w.sheoldred),
-        json!({"item_id": w.sheoldred, "name": "Sheoldred, the Apocalypse", "now": {"cm": "12.00", "ct": null},
-               "new": {"cm": "9.00", "ct": null}, "note": "No market price."})
+        json!({"item_id": w.sheoldred, "name": "Sheoldred, the Apocalypse", "now": {"ct": "12.00"},
+               "new": {"ct": "9.00"}, "note": ""})
     );
-    assert_eq!(
-        line(&data, w.counterspell)["new"],
-        json!({"cm": null, "ct": null})
-    );
+    assert_eq!(line(&data, w.counterspell)["new"], json!({"ct": null}));
     assert_eq!(line(&data, w.ragavan)["note"], "No market price.");
-    assert_eq!(price_of(&h, w.cm), Some(1200));
+    assert_eq!(price_of(&h, w.listed), Some(1200));
     let runs: i64 =
         h.db.with(|c| Ok(c.query_row("SELECT COUNT(*) FROM repricing_run", [], |r| r.get(0))?))
             .unwrap();
@@ -1342,19 +1332,19 @@ async fn adhoc_modes() {
     };
     assert_eq!(
         new(json!({"mode": "set", "value": "7.77"})).await,
-        json!({"cm": "7.75", "ct": "7.75"})
+        json!({"ct": "7.75"})
     );
     assert_eq!(
         new(json!({"mode": "change", "value": "-1", "unit": "eur", "basis": "current"})).await,
-        json!({"cm": "11.00", "ct": null})
+        json!({"ct": "11.00"})
     );
     assert_eq!(
         new(json!({"mode": "change", "value": "10", "unit": "pct", "basis": "cost"})).await,
-        json!({"cm": "8.80", "ct": "8.80"})
+        json!({"ct": "8.80"})
     );
     assert_eq!(
         new(json!({"mode": "market_pct", "value": "0", "basis": "market"})).await,
-        json!({"cm": "10.00", "ct": null})
+        json!({"ct": "10.00"})
     );
     let (_, data) = adhoc(
         &h,
@@ -1363,7 +1353,7 @@ async fn adhoc_modes() {
     )
     .await;
     assert_eq!(
-        line(&data, w.sheoldred)["note"],
+        line(&data, w.counterspell)["note"],
         "No current price on CardTrader."
     );
     let (_, data) = adhoc(
@@ -1392,20 +1382,21 @@ async fn adhoc_floors_and_cost() {
     rule(&h, "floor", "kind = 'floor', adjust_pct_hundredths = -2000");
     let (_, data) = adhoc(&h, &w, json!({"mode": "set", "value": "1.00"})).await;
     let s = line(&data, w.sheoldred);
-    assert_eq!(s["new"], json!({"cm": "8.00", "ct": "1.00"}));
+    assert_eq!(s["new"], json!({"ct": "8.00"}));
     assert!(s["note"]
         .as_str()
         .unwrap()
         .contains("raised to the floor of floor"));
     let c = line(&data, w.counterspell);
-    assert_eq!(c["new"], json!({"cm": "4.00", "ct": "4.00"}));
+    assert_eq!(c["new"], json!({"ct": "4.00"}));
     assert!(c["note"].as_str().unwrap().contains("held at cost"));
 }
 
 #[tokio::test]
-async fn adhoc_apply_one_market() {
+async fn adhoc_apply_creates_listings() {
     let h = harness().await;
     let w = adhoc_world(&h);
+    sql(&h, "DELETE FROM listing WHERE id = ?1", [w.listed]);
     sql(
         &h,
         "UPDATE collection_item SET cost_cents = 1000 WHERE id = ?1",
@@ -1429,7 +1420,6 @@ async fn adhoc_apply_one_market() {
             {"level": "success", "text": "Repriced 2 items. The next sync pushes the prices."},
             {"level": "warning", "text": "Skipped 1 item without a price to set."}]})
     );
-    assert_eq!(price_of(&h, w.cm), Some(1200)); // Cardmarket not chosen
     let ct: (Option<i64>, i64, String) = h
         .db
         .with(|c| {
@@ -1460,23 +1450,23 @@ async fn adhoc_apply_updates_a_published_listing() {
     adhoc(
         &h,
         &w,
-        json!({"markets": ["cm"], "dry_run": false, "ids": [w.sheoldred]}),
+        json!({"markets": ["ct"], "dry_run": false, "ids": [w.sheoldred]}),
     )
     .await;
     assert_eq!(
-        (price_of(&h, w.cm), status_of(&h, w.cm)),
+        (price_of(&h, w.listed), status_of(&h, w.listed)),
         (Some(900), "to_publish".into())
     );
-    let ct: i64 =
+    let listings: i64 =
         h.db.with(|c| {
             Ok(c.query_row(
-                "SELECT COUNT(*) FROM listing WHERE item_id = ?1 AND market = 'ct'",
+                "SELECT COUNT(*) FROM listing WHERE item_id = ?1",
                 [w.sheoldred],
                 |r| r.get(0),
             )?)
         })
         .unwrap();
-    assert_eq!(ct, 0);
+    assert_eq!(listings, 1);
 }
 
 #[tokio::test]

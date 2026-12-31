@@ -450,7 +450,7 @@ pub fn run_with_changes(conn: &Connection, id: i64) -> Result<Option<(Value, Vec
                 condition: r.get(5)?,
                 language: r.get(6)?,
                 foil: r.get(7)?,
-                market: Market::from_code(&market).unwrap_or(Market::Cardmarket),
+                market: Market::from_code(&market).unwrap_or(Market::CardTrader),
                 from: r.get(9)?,
                 to: r.get(10)?,
                 rule: some(r.get(11)?),

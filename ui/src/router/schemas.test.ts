@@ -60,8 +60,9 @@ describe("table schemas", () => {
   });
 
   it("listings take status and market lists", () => {
+    // a "cm" left in an old URL is no market
     expect(saleSearch.parse({ status: "to_publish,sold,zz", market: "cm,ct" })).toMatchObject({
-      status: "to_publish,sold", market: "cm,ct",
+      status: "to_publish,sold", market: "ct",
     });
   });
 
@@ -74,9 +75,10 @@ describe("table schemas", () => {
   it("new route schemas exist", () => {
     expect(locationsSearch.parse({ ordering: "-free", used_min: "3" })).toMatchObject({ ordering: "-free", used_min: "3" });
     expect(syncSearch.parse({ service: "ct,x", ordering: "name" })).toMatchObject({ service: "ct", ordering: "name" });
-    expect(repricingPreviewSearch.parse({ blocked: "1", old_min: "1.5", market: "cm" })).toMatchObject({
-      blocked: "1", old_min: "1.5", market: "cm",
+    expect(repricingPreviewSearch.parse({ blocked: "1", old_min: "1.5", market: "ct" })).toMatchObject({
+      blocked: "1", old_min: "1.5", market: "ct",
     });
+    expect(repricingPreviewSearch.parse({ market: "cm" }).market).toBeUndefined();
     expect(repricingRunSearch.parse({ rule: "Floor", page: "2" })).toMatchObject({ rule: "Floor", page: 2 });
   });
 });

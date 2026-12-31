@@ -109,8 +109,6 @@ struct Card {
     #[serde(default)]
     layout: Option<String>,
     #[serde(default)]
-    cardmarket_id: Option<serde_json::Value>,
-    #[serde(default)]
     image_uris: Option<ImageUris>,
     #[serde(default)]
     card_faces: Option<Vec<Face>>,
@@ -257,10 +255,6 @@ fn cents(value: Option<&String>) -> Option<i64> {
     crate::money::parse(value?).ok()
 }
 
-fn positive_int(value: &Option<serde_json::Value>) -> Option<i64> {
-    value.as_ref()?.as_i64().filter(|n| *n > 0)
-}
-
 fn read_rows(path: &Path, digital_sets: &HashSet<String>) -> Result<Vec<Row>> {
     let file = std::fs::File::open(path).map_err(source_err)?;
     let lines = BufReader::new(MultiGzDecoder::new(file));
@@ -306,7 +300,6 @@ fn read_rows(path: &Path, digital_sets: &HashSet<String>) -> Result<Vec<Row>> {
             image_url,
             image_large_url,
             source_key: card.id.clone(),
-            source_cardmarket_id: positive_int(&card.cardmarket_id),
             price_eur_cents: cents(prices.and_then(|p| p.eur.as_ref())),
             price_eur_foil_cents: cents(prices.and_then(|p| p.eur_foil.as_ref())),
         });

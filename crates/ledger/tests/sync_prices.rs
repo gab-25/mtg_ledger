@@ -75,7 +75,6 @@ fn row(listing_id: i64, price: Option<&str>, offers: i64) -> PriceRow {
         listing_id,
         price: price.map(str::to_owned),
         offers: Some(offers),
-        cm_product_id: None,
         ct_blueprint_id: None,
     }
 }
@@ -210,9 +209,8 @@ fn needed_all_takes_every_active_listing_fresh_or_not() {
     let db = setup();
     db.with(|c| {
         let it = items(c);
-        let on_cm = |read_ago, status, pending_delete, i| {
+        let on_ct = |read_ago, status, pending_delete, i| {
             Make {
-                market: "cm",
                 status,
                 read_ago,
                 pending_delete,
@@ -220,14 +218,13 @@ fn needed_all_takes_every_active_listing_fresh_or_not() {
             }
             .on(c, i)
         };
-        let never = on_cm(None, "to_publish", false, it[0]);
-        let fresh = on_cm(Some(1), "published", false, it[1]);
-        let paused = on_cm(Some(30), "paused", false, it[2]);
-        on_cm(None, "sold", false, it[3]);
-        on_cm(None, "published", true, it[4]);
-        make().on(c, it[5]); // CardTrader
-        let all = prices::needed_all(c, Market::Cardmarket)?;
-        assert_eq!(all.market, ledger::sync::types::MarketCode::Cm);
+        let never = on_ct(None, "to_publish", false, it[0]);
+        let fresh = on_ct(Some(1), "published", false, it[1]);
+        let paused = on_ct(Some(30), "paused", false, it[2]);
+        on_ct(None, "sold", false, it[3]);
+        on_ct(None, "published", true, it[4]);
+        let all = prices::needed_all(c, Market::CardTrader)?;
+        assert_eq!(all.market, ledger::sync::types::MarketCode::Ct);
         let mut got = ids(&all);
         got.sort();
         assert_eq!(got, [never, fresh, paused]);
@@ -244,7 +241,6 @@ fn needed_all_is_not_capped() {
         for _ in 0..PRICES_CAP + 100 {
             let i = item(&tx, SHEOLDRED);
             Make {
-                market: "cm",
                 read_ago: Some(1),
                 ..make()
             }
@@ -252,7 +248,7 @@ fn needed_all_is_not_capped() {
         }
         tx.commit()?;
         assert_eq!(
-            prices::needed_all(c, Market::Cardmarket)?.items.len() as i64,
+            prices::needed_all(c, Market::CardTrader)?.items.len() as i64,
             PRICES_CAP + 100
         );
         Ok(())
@@ -269,7 +265,8 @@ fn needed_serializes_as_the_extension_json() {
         let v = serde_json::to_value(prices::needed(c, Market::CardTrader)?).unwrap();
         assert_eq!(v["market"], "ct");
         assert_eq!(v["items"][0]["listing_id"], id);
-        assert_eq!(v["items"][0]["item"]["cm_expansion_name"], json!(null));
+        assert!(v["items"][0]["item"].get("cm_expansion_name").is_none());
+        assert!(v["items"][0]["item"].get("cm_product_id").is_none());
         assert_eq!(v["items"][0]["item"]["collector_number"], "45");
         Ok(())
     })
@@ -278,26 +275,25 @@ fn needed_serializes_as_the_extension_json() {
 
 // ---- market ids ----
 
-fn set_catalog(c: &Connection, printing: &str, cm: Option<i64>, ct: Option<i64>) {
+fn set_catalog(c: &Connection, printing: &str, ct: Option<i64>) {
     c.execute(
-        "UPDATE printing SET cm_product_id = ?2, ct_blueprint_id = ?3 WHERE id = ?1",
-        params![printing, cm, ct],
+        "UPDATE printing SET ct_blueprint_id = ?2 WHERE id = ?1",
+        params![printing, ct],
     )
     .unwrap();
 }
 
-fn link(c: &Connection, printing: &str, cm: Option<i64>, ct: Option<i64>) {
+fn link(c: &Connection, printing: &str, ct: Option<i64>) {
     c.execute(
-        "INSERT OR REPLACE INTO market_link(printing_id, cm_product_id, ct_blueprint_id) VALUES (?1, ?2, ?3)",
-        params![printing, cm, ct],
+        "INSERT OR REPLACE INTO market_link(printing_id, ct_blueprint_id) VALUES (?1, ?2)",
+        params![printing, ct],
     )
     .unwrap();
 }
 
-fn item_ids(c: &Connection) -> (Option<i64>, Option<i64>) {
+fn item_id(c: &Connection) -> Option<i64> {
     let n = prices::needed(c, Market::CardTrader).unwrap();
-    let i = &n.items[0].item;
-    (i.cm_product_id, i.ct_blueprint_id)
+    n.items[0].item.ct_blueprint_id
 }
 
 #[test]
@@ -306,13 +302,13 @@ fn catalog_ids_win_over_learned_ones() {
     db.with(|c| {
         let i = item(c, COUNTERSPELL);
         make().on(c, i);
-        link(c, COUNTERSPELL, Some(1201), Some(77));
-        assert_eq!(item_ids(c), (Some(1201), Some(77)));
-        set_catalog(c, COUNTERSPELL, Some(42), Some(7));
-        assert_eq!(item_ids(c), (Some(42), Some(7)));
-        // the catalog dropped its Cardmarket id: the learned one is back
-        set_catalog(c, COUNTERSPELL, None, Some(7));
-        assert_eq!(item_ids(c), (Some(1201), Some(7)));
+        link(c, COUNTERSPELL, Some(77));
+        assert_eq!(item_id(c), Some(77));
+        set_catalog(c, COUNTERSPELL, Some(7));
+        assert_eq!(item_id(c), Some(7));
+        // the catalog dropped its id: the learned one is back
+        set_catalog(c, COUNTERSPELL, None);
+        assert_eq!(item_id(c), Some(77));
         Ok(())
     })
     .unwrap();
@@ -324,29 +320,9 @@ fn catalog_ids_without_a_link() {
     db.with(|c| {
         let i = item(c, COUNTERSPELL);
         make().on(c, i);
-        assert_eq!(item_ids(c), (None, None));
-        set_catalog(c, COUNTERSPELL, Some(42), Some(7));
-        assert_eq!(item_ids(c), (Some(42), Some(7)));
-        Ok(())
-    })
-    .unwrap();
-}
-
-#[test]
-fn the_learned_expansion_name_is_in_the_item() {
-    let db = setup();
-    db.with(|c| {
-        let i = item(c, COUNTERSPELL);
-        make().on(c, i);
-        c.execute(
-            "INSERT INTO expansion_market_link(expansion_code, cm_expansion_name) VALUES ('dmr', 'Dominaria Remastered CM')",
-            [],
-        )?;
-        let n = prices::needed(c, Market::CardTrader)?;
-        assert_eq!(n.items[0].item.cm_expansion_name.as_deref(), Some("Dominaria Remastered CM"));
-        c.execute("UPDATE expansion_market_link SET cm_expansion_name = ''", [])?;
-        let n = prices::needed(c, Market::CardTrader)?;
-        assert_eq!(n.items[0].item.cm_expansion_name, None);
+        assert_eq!(item_id(c), None);
+        set_catalog(c, COUNTERSPELL, Some(7));
+        assert_eq!(item_id(c), Some(7));
         Ok(())
     })
     .unwrap();
@@ -381,16 +357,12 @@ fn a_row_without_offers_stores_null_offers() {
     let db = setup();
     db.with(|c| {
         let i = item(c, SHEOLDRED);
-        let l = Make {
-            market: "cm",
-            ..make()
-        }
-        .on(c, i);
+        let l = make().on(c, i);
         let no_count = PriceRow {
             offers: None,
             ..row(l, Some("2.40"), 0)
         };
-        let r = prices::record(c, Market::Cardmarket, &[no_count], &[])?;
+        let r = prices::record(c, Market::CardTrader, &[no_count], &[])?;
         assert_eq!(r.saved, 1);
         let (mp, offers, at, _) = prices_of(c, l);
         assert_eq!((mp, offers), (Some(240), None));
@@ -449,28 +421,18 @@ fn a_null_price_keeps_waiting() {
 }
 
 #[test]
-fn rows_of_another_market_or_a_gone_listing_are_skipped() {
+fn rows_of_a_gone_listing_are_skipped() {
     let db = setup();
     db.with(|c| {
         let it = items(c);
         let mine = make().on(c, it[0]);
-        let cm = Make {
-            market: "cm",
-            ..make()
-        }
-        .on(c, it[1]);
         let r = prices::record(
             c,
             Market::CardTrader,
-            &[
-                row(mine, Some("2.00"), 1),
-                row(cm, Some("2.00"), 1),
-                row(9999, Some("2.00"), 1),
-            ],
+            &[row(mine, Some("2.00"), 1), row(9999, Some("2.00"), 1)],
             &[],
         )?;
-        assert_eq!((r.saved, r.skipped), (1, 2));
-        assert_eq!(prices_of(c, cm).0, None);
+        assert_eq!((r.saved, r.skipped), (1, 1));
         Ok(())
     })
     .unwrap();
@@ -482,28 +444,15 @@ fn record_learns_market_ids() {
     db.with(|c| {
         let it = items(c);
         let ct = make().on(c, it[1]);
-        let cm = Make {
-            market: "cm",
-            ..make()
-        }
-        .on(c, it[2]);
         let mut a = row(ct, Some("2.00"), 1);
         a.ct_blueprint_id = Some(777);
-        a.cm_product_id = Some(888);
         prices::record(c, Market::CardTrader, &[a], &[])?;
-        let mut b = row(cm, Some("2.00"), 1);
-        b.cm_product_id = Some(999);
-        prices::record(c, Market::Cardmarket, &[b], &[])?;
-        let get = |p: &str| -> (Option<i64>, Option<i64>) {
-            c.query_row(
-                "SELECT cm_product_id, ct_blueprint_id FROM market_link WHERE printing_id = ?1",
-                [p],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .unwrap()
-        };
-        assert_eq!(get(COUNTERSPELL), (None, Some(777))); // a CardTrader run learns no Cardmarket id
-        assert_eq!(get(SOLITUDE), (Some(999), None));
+        let got: (Option<i64>, Option<i64>) = c.query_row(
+            "SELECT cm_product_id, ct_blueprint_id FROM market_link WHERE printing_id = ?1",
+            [COUNTERSPELL],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        assert_eq!(got, (None, Some(777)));
         Ok(())
     })
     .unwrap();
@@ -515,14 +464,10 @@ fn nothing_is_learned_where_the_catalog_has_an_id_and_a_different_one_is_warned_
     db.with(|c| {
         let it = items(c);
         let ct = make().on(c, it[1]);
-        let cm = Make { market: "cm", ..make() }.on(c, it[1]);
-        set_catalog(c, COUNTERSPELL, Some(42), Some(7));
+        set_catalog(c, COUNTERSPELL, Some(7));
         let mut a = row(ct, Some("2.00"), 1);
         a.ct_blueprint_id = Some(7);
         prices::record(c, Market::CardTrader, &[a], &[])?;
-        let mut b = row(cm, Some("2.00"), 1);
-        b.cm_product_id = Some(42);
-        prices::record(c, Market::Cardmarket, &[b], &[])?;
         let links: i64 = c.query_row("SELECT COUNT(*) FROM market_link", [], |r| r.get(0))?;
         assert_eq!(links, 0);
         assert!(log_messages(c).is_empty());
@@ -549,7 +494,7 @@ fn a_learned_id_is_not_overwritten_nor_taken_from_another_printing() {
         let it = items(c);
         let sol = make().on(c, it[2]);
         let fable = make().on(c, it[3]);
-        link(c, SOLITUDE, None, Some(3003));
+        link(c, SOLITUDE, Some(3003));
         let mut a = row(sol, Some("2.00"), 1);
         a.ct_blueprint_id = Some(3004);
         prices::record(c, Market::CardTrader, &[a], &[])?;
@@ -576,7 +521,7 @@ fn a_blueprint_the_catalog_gives_another_printing_is_learned() {
     db.with(|c| {
         let it = items(c);
         let fable = make().on(c, it[3]);
-        set_catalog(c, SOLITUDE, None, Some(3003));
+        set_catalog(c, SOLITUDE, Some(3003));
         let mut a = row(fable, Some("2.00"), 1);
         a.ct_blueprint_id = Some(3003);
         prices::record(c, Market::CardTrader, &[a], &[])?;
@@ -620,14 +565,14 @@ fn prices_arrive_as_decimal_strings_or_numbers() {
     let rows: Vec<PriceRow> = serde_json::from_value(json!([
         {"listing_id": 1, "price": "3.10", "offers": 4},
         {"listing_id": 2, "price": 3.1, "offers": 4},
-        {"listing_id": 3, "price": 3, "offers": 1, "cm_product_id": 5},
+        {"listing_id": 3, "price": 3, "offers": 1, "ct_blueprint_id": 5},
         {"listing_id": 4, "price": null, "offers": 0},
         {"listing_id": 5, "offers": 0},
     ]))
     .unwrap();
     let prices: Vec<_> = rows.iter().map(|r| r.price.as_deref()).collect();
     assert_eq!(prices, [Some("3.10"), Some("3.1"), Some("3"), None, None]);
-    assert_eq!(rows[2].cm_product_id, Some(5));
+    assert_eq!(rows[2].ct_blueprint_id, Some(5));
     assert!(serde_json::from_value::<PriceRow>(
         json!({"listing_id": 1, "price": [1], "offers": 1})
     )
@@ -661,28 +606,22 @@ fn a_number_price_is_stored_as_exact_cents() {
 fn the_market_price_is_rounded_to_the_sellers_step_and_the_market_minimum() {
     let db = setup();
     db.with(|c| {
-        let step = |c: &Connection, market: &str, mp: &str| -> Option<i64> {
+        let step = |c: &Connection, mp: &str| -> Option<i64> {
             let i = item(c, FABLE);
             let l = Make {
-                market: if market == "cm" { "cm" } else { "ct" },
                 status: "to_publish",
                 price: None,
                 ..make()
             }
             .on(c, i);
-            let m = if market == "cm" {
-                Market::Cardmarket
-            } else {
-                Market::CardTrader
-            };
-            prices::record(c, m, &[row(l, Some(mp), 1)], &[]).unwrap();
+            prices::record(c, Market::CardTrader, &[row(l, Some(mp), 1)], &[]).unwrap();
             prices_of(c, l).3
         };
-        assert_eq!(step(c, "ct", "3.12"), Some(310)); // default step 0.05, half up
-        assert_eq!(step(c, "ct", "3.13"), Some(315));
-        assert_eq!(step(c, "cm", "0.02"), Some(5)); // under the minimum: up to a step
+        assert_eq!(step(c, "3.12"), Some(310)); // default step 0.05, half up
+        assert_eq!(step(c, "3.13"), Some(315));
+        assert_eq!(step(c, "0.00"), Some(5)); // under the minimum: up to a step
         c.execute("UPDATE settings SET price_rounding = '0.10'", [])?;
-        assert_eq!(step(c, "ct", "3.15"), Some(320));
+        assert_eq!(step(c, "3.15"), Some(320));
         Ok(())
     })
     .unwrap();
@@ -694,12 +633,11 @@ fn a_published_listing_is_pushed_again_when_the_minimum_lifts_it() {
     db.with(|c| {
         let i = item(c, SHEOLDRED);
         let l = Make {
-            market: "cm",
-            price: Some(1),
+            price: Some(0),
             ..make()
         }
         .on(c, i);
-        let r = prices::record(c, Market::Cardmarket, &[], &[])?;
+        let r = prices::record(c, Market::CardTrader, &[], &[])?;
         assert_eq!(r.repriced, 1);
         let (_, _, _, price) = prices_of(c, l);
         assert_eq!(price, Some(5));
@@ -817,7 +755,7 @@ fn a_reading_clears_the_issue() {
 }
 
 #[test]
-fn candidates_are_capped_and_other_markets_listings_skipped() {
+fn candidates_are_capped_and_gone_listings_skipped() {
     let db = setup();
     db.with(|c| {
         let it = items(c);
@@ -827,13 +765,6 @@ fn candidates_are_capped_and_other_markets_listings_skipped() {
             ..make()
         }
         .on(c, it[0]);
-        let cm = Make {
-            market: "cm",
-            status: "to_publish",
-            price: None,
-            ..make()
-        }
-        .on(c, it[1]);
         let many: Vec<Candidate> = (0..9)
             .map(|i| Candidate {
                 name: format!("Card {i}"),
@@ -848,7 +779,7 @@ fn candidates_are_capped_and_other_markets_listings_skipped() {
             &[],
             &[
                 issue(ct, "several: A, B", Some(many)),
-                issue(cm, "nope", None),
+                issue(9999, "nope", None),
             ],
         )?;
         assert_eq!(r.unresolved, 1);
@@ -858,12 +789,6 @@ fn candidates_are_capped_and_other_markets_listings_skipped() {
             |r| r.get(0),
         )?;
         assert_eq!(n as usize, prices::ISSUE_CANDIDATES);
-        let cm_issue: String = c.query_row(
-            "SELECT market_issue FROM listing WHERE id = ?1",
-            [cm],
-            |r| r.get(0),
-        )?;
-        assert_eq!(cm_issue, "");
         Ok(())
     })
     .unwrap();

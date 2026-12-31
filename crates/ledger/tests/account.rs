@@ -279,36 +279,27 @@ async fn settings_validation() {
 async fn me_markets_reflect_connections() {
     let h = harness().await;
     let body = me(&h).await;
-    // migration 0009 deletes the seeded Cardmarket connection row
-    assert_eq!(body["markets"][0]["status"], "off");
+    assert_eq!(body["markets"][0]["status"], "never");
     assert_eq!(
         body["extension"],
         json!({"paired": true, "last_seen_at": null})
     );
     h.db.with(|c| {
         ledger::sync::mark_synced(c, ledger::domain::Market::CardTrader, None, Some("seller1"))?;
-        ledger::sync::mark_synced(
-            c,
-            ledger::domain::Market::Cardmarket,
-            Some("login needed"),
-            None,
-        )?;
         Ok(())
     })
     .unwrap();
     let body = me(&h).await;
-    let (cm, ct) = (&body["markets"][0], &body["markets"][1]);
+    assert_eq!(body["markets"].as_array().unwrap().len(), 1);
+    let ct = &body["markets"][0];
     assert_eq!(
         (
-            cm["code"].as_str(),
-            cm["status"].as_str(),
-            cm["connected"].as_bool()
+            ct["code"].as_str(),
+            ct["status"].as_str(),
+            ct["connected"].as_bool(),
+            ct["handle"].as_str()
         ),
-        (Some("cm"), Some("error"), Some(true))
-    );
-    assert_eq!(
-        (ct["status"].as_str(), ct["handle"].as_str()),
-        (Some("ok"), Some("seller1"))
+        (Some("ct"), Some("ok"), Some(true), Some("seller1"))
     );
     assert!(ct["last_sync"].is_string());
     assert_eq!(body["extension"]["paired"], true);

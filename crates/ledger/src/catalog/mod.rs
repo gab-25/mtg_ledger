@@ -49,7 +49,6 @@ pub struct Row {
     pub image_url: String,
     pub image_large_url: String,
     pub source_key: String,
-    pub source_cardmarket_id: Option<i64>,
     /// Scryfall's EUR prices in cents (none for other sources).
     pub price_eur_cents: Option<i64>,
     pub price_eur_foil_cents: Option<i64>,
@@ -97,8 +96,8 @@ pub fn finish(value: &str) -> String {
     out
 }
 
-/// Merges rows sharing an id: the first by `source_key`, with the languages and finishes of all; a market id is kept
-/// only when the rows agree on a single one; each price is the first one given.
+/// Merges rows sharing an id: the first by `source_key`, with the languages and finishes of all; each price is the
+/// first one given.
 pub fn merge_rows(mut rows: Vec<Row>) -> Row {
     rows.sort_by(|a, b| a.source_key.cmp(&b.source_key));
     let mut languages: Vec<String> = rows.iter().flat_map(|r| r.languages.clone()).collect();
@@ -107,15 +106,11 @@ pub fn merge_rows(mut rows: Vec<Row>) -> Row {
         v.sort();
         v.dedup();
     }
-    let mut ids: Vec<i64> = rows.iter().filter_map(|r| r.source_cardmarket_id).collect();
-    ids.sort();
-    ids.dedup();
     let price_eur_cents = rows.iter().find_map(|r| r.price_eur_cents);
     let price_eur_foil_cents = rows.iter().find_map(|r| r.price_eur_foil_cents);
     let mut first = rows.swap_remove(0);
     first.languages = languages;
     first.finishes = finishes;
-    first.source_cardmarket_id = if ids.len() == 1 { Some(ids[0]) } else { None };
     first.price_eur_cents = price_eur_cents;
     first.price_eur_foil_cents = price_eur_foil_cents;
     first

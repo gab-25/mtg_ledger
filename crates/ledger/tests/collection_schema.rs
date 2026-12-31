@@ -19,7 +19,6 @@ fn row(set: &str, number: &str) -> Row {
         image_url: "u".into(),
         image_large_url: "l".into(),
         source_key: String::new(),
-        source_cardmarket_id: None,
         price_eur_cents: None,
         price_eur_foil_cents: None,
     }

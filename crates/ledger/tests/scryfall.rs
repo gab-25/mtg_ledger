@@ -97,7 +97,6 @@ async fn keeps_only_english_paper_printings() {
     );
     assert_eq!((r.variant.as_str(), r.category.as_str()), ("", ""));
     assert_eq!(r.languages, ["en"]);
-    assert_eq!(r.source_cardmarket_id, Some(777725));
     assert_eq!(data.updated_at, "2026-11-26T22:06:24.338+00:00");
 }
 
@@ -162,7 +161,6 @@ async fn image_large_falls_back_to_png_then_normal() {
         (none.image_url.as_str(), none.image_large_url.as_str()),
         ("", "")
     );
-    assert_eq!(none.source_cardmarket_id, None);
 }
 
 #[tokio::test]
@@ -172,8 +170,6 @@ async fn same_id_rows_are_merged_with_all_finishes() {
     let r = row(&data, "mtg:mrg:1");
     assert_eq!(r.finishes, ["foil", "nonfoil"]);
     assert_eq!(r.source_key, "m1");
-    // two different market ids among the merged rows: none is kept
-    assert_eq!(r.source_cardmarket_id, None);
 }
 
 #[tokio::test]

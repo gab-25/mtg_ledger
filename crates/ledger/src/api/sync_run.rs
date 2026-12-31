@@ -1,4 +1,4 @@
-//! `POST /api/sync/run/?market=cm|ct` starts the market's sync job; `GET /api/sync/run/` is both jobs' status.
+//! `POST /api/sync/run/?market=ct` starts the market's sync job; `GET /api/sync/run/` is the jobs' status.
 
 use std::collections::HashMap;
 
@@ -15,7 +15,6 @@ use crate::sync::types::MarketCode;
 
 pub async fn status(State(state): State<AppState>) -> Json<serde_json::Value> {
     Json(json!({
-        "cm": state.sync_jobs.status(MarketCode::Cm),
         "ct": state.sync_jobs.status(MarketCode::Ct),
     }))
 }
@@ -33,9 +32,8 @@ pub async fn start(
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, ApiError> {
     let market = match query.get("market").map(String::as_str) {
-        Some("cm") => MarketCode::Cm,
         Some("ct") => MarketCode::Ct,
-        Some(_) => return Err(invalid("Must be cm or ct.")),
+        Some(_) => return Err(invalid("Must be ct.")),
         None => return Err(invalid("This field is required.")),
     };
     let started = state.sync_jobs.start(market);

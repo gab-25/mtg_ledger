@@ -9,11 +9,9 @@ use serde_json::Value;
 
 use crate::domain::Market;
 
-/// `"cm"` or `"ct"`.
+/// `"ct"`, the only market left.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MarketCode {
-    #[serde(rename = "cm")]
-    Cm,
     #[serde(rename = "ct")]
     Ct,
 }
@@ -21,7 +19,6 @@ pub enum MarketCode {
 impl From<Market> for MarketCode {
     fn from(m: Market) -> Self {
         match m {
-            Market::Cardmarket => MarketCode::Cm,
             Market::CardTrader => MarketCode::Ct,
         }
     }
@@ -30,7 +27,6 @@ impl From<Market> for MarketCode {
 impl From<MarketCode> for Market {
     fn from(m: MarketCode) -> Self {
         match m {
-            MarketCode::Cm => Market::Cardmarket,
             MarketCode::Ct => Market::CardTrader,
         }
     }
@@ -59,14 +55,11 @@ pub struct PlanItem {
     /// The catalog's own (lower-case) set code.
     pub set_code: String,
     pub set_name: String,
-    /// The Cardmarket expansion name learned for this printing's set, if any.
-    pub cm_expansion_name: Option<String>,
     pub collector_number: String,
     pub variant: String,
     pub rarity: String,
     /// `card` or `sealed`.
     pub kind: String,
-    pub cm_product_id: Option<i64>,
     pub ct_blueprint_id: Option<i64>,
     pub condition: String,
     pub language: String,
@@ -104,21 +97,6 @@ pub struct Plan {
     /// Listing ids left out of `changes` because they have no price yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unpriced: Option<Vec<i64>>,
-    /// Cardmarket: ids of the shipped orders whose commission is not known yet.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fees_wanted: Option<Vec<String>>,
-}
-
-/// The commission the market took on one order, in euros ("0.23").
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct FeeRow {
-    pub market_order_id: String,
-    #[serde(deserialize_with = "required_amount")]
-    pub market_fee: String,
-}
-
-fn required_amount<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    amount(d)?.ok_or_else(|| serde::de::Error::custom("expected a decimal amount"))
 }
 
 /// A listing whose price the agent must read on its market (prices phase).
@@ -138,7 +116,7 @@ pub struct PricesNeeded {
 }
 
 /// One of the market's closest products shown to the seller when the lookup found none for certain (`id`:
-/// Cardmarket product / CardTrader blueprint).
+/// CardTrader blueprint).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Candidate {
     pub name: String,
@@ -165,11 +143,9 @@ pub struct PriceRow {
     pub listing_id: i64,
     #[serde(default, deserialize_with = "amount")]
     pub price: Option<String>,
-    /// The comparable offers counted; `None` when the source has no count (Cardmarket's price guide).
+    /// The comparable offers counted; `None` when the source has no count.
     #[serde(default)]
     pub offers: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cm_product_id: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ct_blueprint_id: Option<i64>,
 }
@@ -192,12 +168,6 @@ pub struct ChangeResult {
     /// CardTrader: the blueprint the market chose for the listing, when it was not known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ct_blueprint_id: Option<i64>,
-    /// Cardmarket: the product the listing was matched to, when it was not known.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cm_product_id: Option<i64>,
-    /// Cardmarket: the expansion name the market showed for the listing's set.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cm_expansion_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// What the market warned about while making the change (CardTrader: e.g. a property it ignored); the change
@@ -213,8 +183,6 @@ pub struct ChangeResult {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct StockRow {
     pub market_listing_id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cm_product_id: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ct_blueprint_id: Option<i64>,
     #[serde(default)]
@@ -308,9 +276,6 @@ pub struct MarketRunOutput {
     pub stock: Option<Vec<StockRow>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub orders: Option<Vec<OrderRow>>,
-    /// Commissions read for the plan's `fees_wanted` (Cardmarket).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fees: Option<Vec<FeeRow>>,
     /// Seller name on the market, when the adapter learns it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handle: Option<String>,
@@ -330,8 +295,6 @@ pub struct Report {
     pub stock: Option<Vec<StockRow>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub orders: Option<Vec<OrderRow>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fees: Option<Vec<FeeRow>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// Seller name on the market, when the run learned it.

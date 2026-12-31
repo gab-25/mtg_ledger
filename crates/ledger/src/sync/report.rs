@@ -143,25 +143,16 @@ fn preference(finishes: &str, number: &str, id: i64, foil: bool) -> (bool, bool,
 /// else the learned one; same copies), or None. An id several printings share picks by foil, then the English
 /// printing.
 fn suggest_item(conn: &Connection, row: &StockRow) -> Result<Option<i64>> {
-    let (market, id) = if let Some(id) = row.cm_product_id.filter(|i| *i != 0) {
-        (Market::Cardmarket, id)
-    } else if let Some(id) = row.ct_blueprint_id.filter(|i| *i != 0) {
-        (Market::CardTrader, id)
-    } else {
+    let Some(id) = row.ct_blueprint_id.filter(|i| *i != 0) else {
         return Ok(None);
     };
-    let column = match market {
-        Market::Cardmarket => "cm_product_id",
-        Market::CardTrader => "ct_blueprint_id",
-    };
-    let sql = format!(
+    let mut stmt = conn.prepare(
         "SELECT ci.id, p.finishes, p.number FROM collection_item ci JOIN printing p ON p.id = ci.printing_id \
-         WHERE (p.{column} = ?1 OR (p.{column} IS NULL AND EXISTS( \
-             SELECT 1 FROM market_link ml WHERE ml.printing_id = p.id AND ml.{column} = ?1))) \
+         WHERE (p.ct_blueprint_id = ?1 OR (p.ct_blueprint_id IS NULL AND EXISTS( \
+             SELECT 1 FROM market_link ml WHERE ml.printing_id = p.id AND ml.ct_blueprint_id = ?1))) \
            AND (?2 = '' OR ci.condition = ?2) AND (?3 = '' OR ci.language = ?3) AND ci.foil = ?4 \
-         ORDER BY ci.id LIMIT 50"
-    );
-    let mut stmt = conn.prepare(&sql)?;
+         ORDER BY ci.id LIMIT 50",
+    )?;
     let items = stmt
         .query_map(params![id, row.condition, row.language, row.foil], |r| {
             Ok((
@@ -178,7 +169,7 @@ fn suggest_item(conn: &Connection, row: &StockRow) -> Result<Option<i64>> {
 }
 
 /// Conflicts for the known listings that differ from the market's stock, and the stock rows not known here. A
-/// known listing's row teaches its printing the market's ids (ids only, no expansion name).
+/// known listing's row teaches its printing the market's id.
 fn reconcile(
     conn: &Connection,
     market: Market,
@@ -205,9 +196,7 @@ fn reconcile(
                 printing,
                 market,
                 Reported {
-                    cm_product_id: row.cm_product_id,
                     ct_blueprint_id: row.ct_blueprint_id,
-                    cm_expansion_name: None,
                 },
             )?;
         } else {
@@ -382,16 +371,6 @@ pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
         }
         None => (None, Vec::new(), Vec::new(), Vec::new()),
     };
-    let mut fees = Vec::new();
-    for fee in report.fees.iter().flatten() {
-        match money::parse(&fee.market_fee) {
-            Ok(cents) => fees.push((fee.market_order_id.clone(), cents)),
-            Err(e) => skipped.push(format!(
-                "fee of order {} skipped (invalid fee {:?}: {e})",
-                fee.market_order_id, fee.market_fee
-            )),
-        }
-    }
     let mut orders_to_save = Vec::new();
     for order in report.orders.iter().flatten() {
         match prepare_order(order) {
@@ -435,8 +414,6 @@ pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
             &listing.printing_id,
             market,
             Reported {
-                cm_product_id: result.cm_product_id,
-                cm_expansion_name: result.cm_expansion_name.as_deref(),
                 ct_blueprint_id: result.ct_blueprint_id,
             },
         )?;
@@ -450,7 +427,6 @@ pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
         let (_, created) = orders::save_order(&tx, market, market_order_id, fields, lines)?;
         orders_new += i64::from(created);
     }
-    orders::save_fees(&tx, market, &fees)?;
 
     let (conflicts, unmatched) = match &stock {
         Some(stock) => reconcile(&tx, market, stock, &stock_prices, &unreadable)?,

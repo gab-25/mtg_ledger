@@ -124,13 +124,7 @@ async fn bulk_list_creates_unpriced_listings() {
     let h = harness().await;
     let a = id(&h, SHEOLDRED, json!({"quantity": 3})).await;
     let b = id(&h, THOUGHTSEIZE, json!({})).await;
-    let (status, body) = bulk(
-        &h,
-        json!([a, b, 9999]),
-        "list",
-        json!({"markets": ["cm", "ct"]}),
-    )
-    .await;
+    let (status, body) = bulk(&h, json!([a, b, 9999]), "list", json!({"markets": ["ct"]})).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
         body,
@@ -140,10 +134,7 @@ async fn bulk_list_creates_unpriced_listings() {
         ]})
     );
     let t = |i, m: &str, q| (i, m.to_string(), q, None, "to_publish".to_string());
-    assert_eq!(
-        listings(&h),
-        [t(a, "cm", 3), t(a, "ct", 3), t(b, "cm", 1), t(b, "ct", 1)]
-    );
+    assert_eq!(listings(&h), [t(a, "ct", 3), t(b, "ct", 1)]);
 }
 
 #[tokio::test]

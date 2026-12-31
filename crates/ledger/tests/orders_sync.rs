@@ -5,10 +5,9 @@ use ledger::domain::Market;
 use ledger::orders::shipments::{
     add_working_days, carrier_for, due, due_by, expected_by, record_shipment,
 };
-use ledger::orders::{fees_wanted, save_order, OrderFields, OrderLine, FEES_CAP};
-use ledger::sync::plan::plan;
+use ledger::orders::{save_order, OrderFields, OrderLine};
 use ledger::sync::report::apply;
-use ledger::sync::types::{PlanAction, Report};
+use ledger::sync::types::Report;
 use ledger::Db;
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
@@ -243,67 +242,38 @@ fn a_paid_ct_zero_order_is_applied_when_it_is_merged() {
 }
 
 #[test]
-fn orders_decrement_stock_once_and_share_it() {
+fn orders_decrement_stock_once() {
     let db = setup();
     db.with(|c| {
-        let (item, ct) = listed(c, SHEOLDRED, "ct", "77", "published", 2, 2);
-        let cm = listing_on(c, item, "cm", "C1", "published", 2);
-        let r = run_orders(c, "cm", json!([order_json("paid", "C1", 1)]));
+        let (item, listing) = listed(c, SHEOLDRED, "ct", "C1", "published", 2, 2);
+        let r = run_orders(c, "ct", json!([order_json("paid", "C1", 1)]));
         assert_eq!(r.orders_new, 1);
-        let r = run_orders(c, "cm", json!([order_json("sent", "C1", 1)])); // updated, not re-applied
+        let r = run_orders(c, "ct", json!([order_json("sent", "C1", 1)])); // updated, not re-applied
         assert_eq!(r.orders_new, 0);
         let (state, name, net, size, linked): (String, String, i64, i64, i64) = c.query_row(
             "SELECT state, buyer_name, net_cents, size, (SELECT listing_id FROM order_item WHERE order_id = o.id) \
-             FROM \"order\" o WHERE market = 'cm' AND market_order_id = '1001'",
+             FROM \"order\" o WHERE market = 'ct' AND market_order_id = '1001'",
             [],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )?;
-        assert_eq!((state.as_str(), name.as_str(), net, size, linked), ("sent", "Bob Rossi", 1100, 1, cm));
-        assert_eq!(listing_state(c, cm).0, 1);
+        assert_eq!((state.as_str(), name.as_str(), net, size, linked), ("sent", "Bob Rossi", 1100, 1, listing));
+        assert_eq!(listing_state(c, listing).0, 1);
         assert_eq!(item_quantity(c, item), 1);
-        // shared stock: CardTrader's listing is capped to the copy left and queued for the next sync
-        let (quantity, status, _, _) = listing_state(c, ct);
-        assert_eq!((quantity, status.as_str()), (1, "to_publish"));
-        let p = plan(c, Market::CardTrader)?;
-        let change = p.changes.iter().find(|ch| ch.listing_id == ct).unwrap();
-        assert_eq!(change.action, PlanAction::Update);
         Ok(())
     })
     .unwrap();
 }
 
 #[test]
-fn last_copy_sold_removes_other_markets_listing() {
+fn last_copy_sold_marks_the_listing_sold() {
     let db = setup();
     db.with(|c| {
-        let (item, ct) = listed(c, RAGAVAN, "ct", "88", "published", 1, 1);
-        let cm = listing_on(c, item, "cm", "C1", "published", 1);
+        let (item, listing) = listed(c, RAGAVAN, "ct", "C1", "published", 1, 1);
         let mut order = order_json("paid", "C1", 1);
         order["items"][0]["name"] = json!("Ragavan");
-        run_orders(c, "cm", json!([order]));
-        assert!(listing_state(c, ct).2); // pending delete
-        let p = plan(c, Market::CardTrader)?;
-        let change = p.changes.iter().find(|ch| ch.listing_id == ct).unwrap();
-        assert_eq!(change.action, PlanAction::Delete);
-        assert_eq!(listing_state(c, cm).1, "sold");
-        Ok(())
-    })
-    .unwrap();
-}
-
-#[test]
-fn a_last_copy_sold_deletes_a_listing_not_yet_on_its_market() {
-    let db = setup();
-    db.with(|c| {
-        let (item, ct) = listed(c, RAGAVAN, "ct", "", "to_publish", 1, 1);
-        listing_on(c, item, "cm", "C1", "published", 1);
-        run_orders(c, "cm", json!([order_json("paid", "C1", 1)]));
-        let gone: bool = c.query_row(
-            "SELECT NOT EXISTS(SELECT 1 FROM listing WHERE id = ?1)",
-            [ct],
-            |r| r.get(0),
-        )?;
-        assert!(gone);
+        run_orders(c, "ct", json!([order]));
+        assert_eq!(listing_state(c, listing).1, "sold");
+        assert_eq!(item_quantity(c, item), 0);
         Ok(())
     })
     .unwrap();
@@ -313,14 +283,14 @@ fn a_last_copy_sold_deletes_a_listing_not_yet_on_its_market() {
 fn same_order_in_three_syncs_decrements_once() {
     let db = setup();
     db.with(|c| {
-        let (item, listing) = listed(c, SHEOLDRED, "cm", "C1", "published", 3, 3);
-        let first = run_orders(c, "cm", json!([order_json("paid", "C1", 1)]));
+        let (item, listing) = listed(c, SHEOLDRED, "ct", "C1", "published", 3, 3);
+        let first = run_orders(c, "ct", json!([order_json("paid", "C1", 1)]));
         let mut sent = order_json("sent", "C1", 1);
         sent["sent_at"] = json!(now_minus(0));
         sent["tracking_code"] = json!("JD1");
-        let second = run_orders(c, "cm", json!([sent.clone()]));
+        let second = run_orders(c, "ct", json!([sent.clone()]));
         sent["state"] = json!("arrived");
-        let third = run_orders(c, "cm", json!([sent]));
+        let third = run_orders(c, "ct", json!([sent]));
         assert_eq!(
             (first.orders_new, second.orders_new, third.orders_new),
             (1, 0, 0)
@@ -346,22 +316,20 @@ fn same_order_in_three_syncs_decrements_once() {
 fn selling_more_than_owned_stops_at_zero() {
     let db = setup();
     db.with(|c| {
-        let (item, listing) = listed(c, SHEOLDRED, "cm", "C1", "published", 1, 2);
-        let other = listing_on(c, item, "ct", "77", "published", 2);
-        let r = run_orders(c, "cm", json!([order_json("paid", "C1", 5)]));
+        let (item, listing) = listed(c, SHEOLDRED, "ct", "C1", "published", 1, 2);
+        let r = run_orders(c, "ct", json!([order_json("paid", "C1", 5)]));
         assert_eq!(r.orders_new, 1);
         assert_eq!(item_quantity(c, item), 0);
         let (quantity, status, _, _) = listing_state(c, listing);
         assert_eq!((quantity, status.as_str()), (0, "sold"));
-        assert!(listing_state(c, other).2); // the other market's listing is removed
-                                            // the order is saved with what the market said
+        // the order is saved with what the market said
         let q: i64 = c.query_row("SELECT quantity FROM order_item", [], |r| r.get(0))?;
         assert_eq!(q, 5);
         // a second order of a sold-out copy never goes negative
         let mut again = order_json("paid", "C1", 1);
         again["market_order_id"] = json!("1002");
         again["items"][0]["market_item_id"] = json!("L2");
-        run_orders(c, "cm", json!([again]));
+        run_orders(c, "ct", json!([again]));
         assert_eq!(item_quantity(c, item), 0);
         assert_eq!(listing_state(c, listing).0, 0);
         Ok(())
@@ -373,12 +341,12 @@ fn selling_more_than_owned_stops_at_zero() {
 fn two_lines_of_one_listing_both_count() {
     let db = setup();
     db.with(|c| {
-        let (item, listing) = listed(c, SHEOLDRED, "cm", "C1", "published", 5, 5);
+        let (item, listing) = listed(c, SHEOLDRED, "ct", "C1", "published", 5, 5);
         let mut order = order_json("paid", "C1", 2);
         let mut second = order["items"][0].clone();
         second["market_item_id"] = json!("L2");
         order["items"].as_array_mut().unwrap().push(second);
-        run_orders(c, "cm", json!([order]));
+        run_orders(c, "ct", json!([order]));
         assert_eq!(listing_state(c, listing).0, 1);
         assert_eq!(item_quantity(c, item), 1);
         Ok(())
@@ -390,11 +358,11 @@ fn two_lines_of_one_listing_both_count() {
 fn order_of_a_deleted_item_is_saved_without_item() {
     let db = setup();
     db.with(|c| {
-        let (item, listing) = listed(c, SHEOLDRED, "cm", "C1", "published", 1, 1);
+        let (item, listing) = listed(c, SHEOLDRED, "ct", "C1", "published", 1, 1);
         c.execute("DELETE FROM collection_item WHERE id = ?1", [item])?;
         assert_eq!(count(c, "SELECT COUNT(*) FROM listing"), 0);
         let _ = listing;
-        let r = run_orders(c, "cm", json!([order_json("paid", "C1", 1)]));
+        let r = run_orders(c, "ct", json!([order_json("paid", "C1", 1)]));
         assert_eq!(r.orders_new, 1);
         let (listing_id, market_listing, name): (Option<i64>, String, String) = c.query_row(
             "SELECT listing_id, market_listing_id, name FROM order_item",
@@ -412,34 +380,19 @@ fn order_of_a_deleted_item_is_saved_without_item() {
 }
 
 #[test]
-fn a_line_ties_to_the_listing_of_its_own_market() {
-    let db = setup();
-    db.with(|c| {
-        let (item, ct) = listed(c, SHEOLDRED, "ct", "C1", "published", 2, 2);
-        run_orders(c, "cm", json!([order_json("paid", "C1", 1)]));
-        let linked: Option<i64> =
-            c.query_row("SELECT listing_id FROM order_item", [], |r| r.get(0))?;
-        assert_eq!(linked, None);
-        assert_eq!((listing_state(c, ct).0, item_quantity(c, item)), (2, 2));
-        Ok(())
-    })
-    .unwrap();
-}
-
-#[test]
 fn canceled_after_paid_does_not_restore_stock() {
     let db = setup();
     db.with(|c| {
-        let (item, _) = listed(c, SHEOLDRED, "cm", "C1", "published", 2, 2);
-        run_orders(c, "cm", json!([order_json("paid", "C1", 1)]));
-        run_orders(c, "cm", json!([order_json("canceled", "C1", 1)]));
+        let (item, _) = listed(c, SHEOLDRED, "ct", "C1", "published", 2, 2);
+        run_orders(c, "ct", json!([order_json("paid", "C1", 1)]));
+        run_orders(c, "ct", json!([order_json("canceled", "C1", 1)]));
         assert_eq!(item_quantity(c, item), 1);
         let state: String = c.query_row("SELECT state FROM \"order\"", [], |r| r.get(0))?;
         assert_eq!(state, "canceled");
         // a canceled order never seen paid takes nothing
         let mut other = order_json("canceled", "C1", 1);
         other["market_order_id"] = json!("2002");
-        run_orders(c, "cm", json!([other]));
+        run_orders(c, "ct", json!([other]));
         assert_eq!(item_quantity(c, item), 1);
         Ok(())
     })
@@ -450,7 +403,7 @@ fn canceled_after_paid_does_not_restore_stock() {
 fn orders_fill_the_columns() {
     let db = setup();
     db.with(|c| {
-        let r = run_orders(c, "cm", json!([order_json("paid", "C1", 1)]));
+        let r = run_orders(c, "ct", json!([order_json("paid", "C1", 1)]));
         assert_eq!(r.orders_new, 1);
         let (code, items, ship, fee, total, net, created, paid, raw, updated): (
             String,
@@ -496,27 +449,18 @@ fn orders_fill_the_columns() {
 fn orders_synced_at_is_set_when_orders_are_read() {
     let db = setup();
     db.with(|c| {
-        apply(c, &report("cm", json!({}))).unwrap();
+        apply(c, &report("ct", json!({}))).unwrap();
         let at = |c: &Connection| -> Option<String> {
             c.query_row(
-                "SELECT orders_synced_at FROM market_connection WHERE market = 'cm'",
+                "SELECT orders_synced_at FROM market_connection WHERE market = 'ct'",
                 [],
                 |r| r.get(0),
             )
             .unwrap()
         };
         assert!(at(c).is_none());
-        run_orders(c, "cm", json!([]));
+        run_orders(c, "ct", json!([]));
         assert!(at(c).is_some());
-        let ct: Option<String> = c
-            .query_row(
-                "SELECT orders_synced_at FROM market_connection WHERE market = 'ct'",
-                [],
-                |r| r.get(0),
-            )
-            .ok()
-            .flatten();
-        assert!(ct.is_none());
         Ok(())
     })
     .unwrap();
@@ -526,7 +470,7 @@ fn orders_synced_at_is_set_when_orders_are_read() {
 fn an_invalid_order_is_skipped_with_a_warning_and_the_rest_is_saved() {
     let db = setup();
     db.with(|c| {
-        listed(c, SHEOLDRED, "cm", "C1", "published", 3, 3);
+        listed(c, SHEOLDRED, "ct", "C1", "published", 3, 3);
         let mut bad_money = order_json("paid", "C1", 1);
         bad_money["market_order_id"] = json!("B1");
         bad_money["total"] = json!("1.505");
@@ -540,9 +484,9 @@ fn an_invalid_order_is_skipped_with_a_warning_and_the_rest_is_saved() {
         let r = apply(
             c,
             &report(
-                "cm",
+                "ct",
                 json!({"orders": [bad_money, bad_quantity, bad_date, good],
-                       "results": [], "fees": [{"market_order_id": "1001", "market_fee": "0.23"}]}),
+                       "results": []}),
             ),
         )
         .unwrap();
@@ -560,8 +504,6 @@ fn an_invalid_order_is_skipped_with_a_warning_and_the_rest_is_saved() {
         for (w, id) in warnings.iter().zip(["B1", "B2", "B3"]) {
             assert!(w.contains(&format!("order {id} skipped")), "{warnings:?}");
         }
-        let fee: i64 = c.query_row("SELECT market_fee_cents FROM \"order\"", [], |r| r.get(0))?;
-        assert_eq!(fee, 23);
         Ok(())
     })
     .unwrap();
@@ -574,7 +516,7 @@ fn a_report_with_an_error_still_saves_the_orders_read() {
         apply(
             c,
             &report(
-                "cm",
+                "ct",
                 json!({"orders": [order_json("paid", "C1", 1)], "error": "stopped"}),
             ),
         )
@@ -596,7 +538,7 @@ fn a_line_without_market_item_id_gets_a_position_id_and_a_zero_quantity_is_one()
         l2.quantity = Some(0);
         save_order(
             c,
-            Market::Cardmarket,
+            Market::CardTrader,
             "X",
             &OrderFields::default(),
             &[l1, l2],
@@ -612,7 +554,7 @@ fn a_line_without_market_item_id_gets_a_position_id_and_a_zero_quantity_is_one()
     .unwrap();
 }
 
-// ---- fees ----
+// ---- fees kept ----
 
 fn make_order(
     c: &Connection,
@@ -643,118 +585,17 @@ fn fee_net(c: &Connection, id: &str) -> (Option<i64>, Option<i64>) {
 }
 
 #[test]
-fn plan_lists_shipped_cm_orders_without_fee() {
-    let db = setup();
-    db.with(|c| {
-        make_order(c, "A", Market::Cardmarket, "sent", 1, None, Some(863));
-        make_order(c, "B", Market::Cardmarket, "sent", 1, Some(10), Some(863));
-        make_order(c, "C", Market::Cardmarket, "paid", 1, None, Some(863));
-        make_order(c, "D", Market::CardTrader, "sent", 1, None, Some(863));
-        let wanted = |c: &Connection, m| plan(c, m).unwrap().fees_wanted.unwrap();
-        assert_eq!(wanted(c, Market::Cardmarket), ["A"]);
-        assert!(wanted(c, Market::CardTrader).is_empty());
-        for n in 0..25 {
-            make_order(
-                c,
-                &format!("N{n}"),
-                Market::Cardmarket,
-                "sent",
-                30 - n,
-                None,
-                Some(863),
-            );
-        }
-        let w = wanted(c, Market::Cardmarket);
-        assert_eq!(w.len(), FEES_CAP);
-        assert_eq!(&w[..2], ["A", "N24"]); // newest paid first
-        Ok(())
-    })
-    .unwrap();
-}
-
-#[test]
-fn plan_gives_up_on_old_orders() {
-    let db = setup();
-    db.with(|c| {
-        make_order(c, "old", Market::Cardmarket, "sent", 61, None, None);
-        make_order(c, "recent", Market::Cardmarket, "sent", 59, None, None);
-        assert_eq!(fees_wanted(c, Market::Cardmarket)?, ["recent"]);
-        Ok(())
-    })
-    .unwrap();
-}
-
-#[test]
-fn fees_are_saved_and_not_asked_again() {
-    let db = setup();
-    db.with(|c| {
-        make_order(
-            c,
-            "1319340364",
-            Market::Cardmarket,
-            "sent",
-            1,
-            None,
-            Some(863),
-        );
-        make_order(c, "9", Market::CardTrader, "sent", 1, None, Some(863));
-        let r = apply(
-            c,
-            &report(
-                "cm",
-                json!({"fees": [{"market_order_id": "1319340364", "market_fee": "0.23"},
-                                {"market_order_id": "404", "market_fee": "1.00"},
-                                {"market_order_id": "9", "market_fee": "1.00"}]}),
-            ),
-        )
-        .unwrap();
-        assert_eq!(r.orders_new, 0);
-        assert_eq!(fee_net(c, "1319340364"), (Some(23), Some(840)));
-        assert_eq!(fee_net(c, "9"), (None, None)); // the other market's
-        assert!(fees_wanted(c, Market::Cardmarket)?.is_empty());
-        Ok(())
-    })
-    .unwrap();
-}
-
-#[test]
-fn fee_without_total_leaves_net_unknown() {
-    let db = setup();
-    db.with(|c| {
-        make_order(c, "1", Market::Cardmarket, "sent", 1, None, None);
-        apply(
-            c,
-            &report(
-                "cm",
-                json!({"fees": [{"market_order_id": "1", "market_fee": "0.23"}]}),
-            ),
-        )
-        .unwrap();
-        assert_eq!(fee_net(c, "1"), (Some(23), None));
-        Ok(())
-    })
-    .unwrap();
-}
-
-#[test]
 fn reread_order_keeps_learned_fee() {
     let db = setup();
     db.with(|c| {
-        make_order(c, "1", Market::Cardmarket, "sent", 1, None, Some(863));
-        apply(
-            c,
-            &report(
-                "cm",
-                json!({"fees": [{"market_order_id": "1", "market_fee": "0.23"}]}),
-            ),
-        )
-        .unwrap();
+        make_order(c, "1", Market::CardTrader, "sent", 1, Some(23), Some(863));
+        c.execute("UPDATE \"order\" SET net_cents = 840", [])?;
         let mut order = order_json("sent", "C1", 1);
         order["market_order_id"] = json!("1");
         order["total"] = json!("8.63");
         order["market_fee"] = Value::Null;
         order["net"] = Value::Null;
-        run_orders(c, "cm", json!([order]));
+        run_orders(c, "ct", json!([order]));
         assert_eq!(fee_net(c, "1"), (Some(23), Some(840)));
         Ok(())
     })
@@ -861,7 +702,7 @@ fn an_order_reported_already_sent_gets_a_shipment() {
             shipping_method: "Lettre suivie".into(),
             ..OrderFields::default()
         };
-        save_order(c, Market::Cardmarket, "X1", &fields, &[]).unwrap();
+        save_order(c, Market::CardTrader, "X1", &fields, &[]).unwrap();
         let (carrier, _, shipped, expected, _) = shipment(c, "X1");
         assert_eq!(carrier, "La Poste");
         assert_eq!(shipped.as_deref(), Some("2026-11-16T10:00:00+00:00"));
@@ -879,7 +720,7 @@ fn a_shipped_order_without_sent_at_is_shipped_now() {
             state: "sent".into(),
             ..OrderFields::default()
         };
-        save_order(c, Market::Cardmarket, "X2", &fields, &[]).unwrap();
+        save_order(c, Market::CardTrader, "X2", &fields, &[]).unwrap();
         assert!(shipment(c, "X2").2.is_some());
         Ok(())
     })

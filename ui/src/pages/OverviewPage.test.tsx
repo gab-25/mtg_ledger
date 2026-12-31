@@ -225,10 +225,10 @@ describe("OverviewPage", () => {
     await userEvent.click(screen.getByRole("radio", { name: "7D" }));
     expect(await screen.findByText("Revenue · 7d")).toBeInTheDocument();
     expect(overview.getOverview).toHaveBeenLastCalledWith({ period: "7d", market: "" });
-    await userEvent.click(screen.getByRole("radio", { name: /Cardmarket/ }));
-    await vi.waitFor(() => expect(overview.getOverview).toHaveBeenLastCalledWith({ period: "7d", market: "cm" }));
+    await userEvent.click(screen.getByRole("radio", { name: /CardTrader/ }));
+    await vi.waitFor(() => expect(overview.getOverview).toHaveBeenLastCalledWith({ period: "7d", market: "ct" }));
     await userEvent.click(screen.getByRole("radio", { name: "30D" }));
-    await vi.waitFor(() => expect(overview.getOverview).toHaveBeenLastCalledWith({ period: "", market: "cm" }));
+    await vi.waitFor(() => expect(overview.getOverview).toHaveBeenLastCalledWith({ period: "", market: "ct" }));
   });
 
   describe("with the period figures, sell-through and alerts", () => {

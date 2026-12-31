@@ -6,7 +6,7 @@
 //!    current one (or the fallback when there is none: the listing's market price);
 //! 2. every floor rule that applies raises it to its floor (the highest wins);
 //! 3. hold_below_cost: never below the item's cost;
-//! 4. the market minimum (Cardmarket 0.02, CardTrader 0.01);
+//! 4. the market minimum (CardTrader 0.01);
 //! 5. rounding last, to the winning rule's step (else the seller's): to the nearest step, or up when a floor, the
 //!    cost or the market minimum is binding, so the result never goes back under it.
 //!
@@ -25,8 +25,7 @@ use crate::domain::{Market, RuleKind, RuleMarkets, RuleReference};
 /// The seller's step when nothing else says, in cents.
 pub const DEFAULT_STEP_CENTS: i64 = 5;
 /// The smallest price each market takes, in cents.
-pub const MARKET_MINIMUM_CENTS: [(Market, i64); 2] =
-    [(Market::Cardmarket, 2), (Market::CardTrader, 1)];
+pub const MARKET_MINIMUM_CENTS: [(Market, i64); 1] = [(Market::CardTrader, 1)];
 
 /// The smallest price `market` takes, in cents.
 pub fn market_minimum(market: Market) -> i64 {
@@ -367,7 +366,6 @@ pub fn condition_matches(cond: &Value, facts: &Facts) -> bool {
 pub fn rule_matches(rule: &Rule, facts: &Facts) -> bool {
     let market_ok = match rule.markets {
         RuleMarkets::All => true,
-        RuleMarkets::Cardmarket => facts.market == Market::Cardmarket,
         RuleMarkets::CardTrader => facts.market == Market::CardTrader,
     };
     market_ok && rule.conditions.iter().all(|c| condition_matches(c, facts))

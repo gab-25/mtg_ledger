@@ -36,8 +36,7 @@ pub fn needed_at(conn: &Connection, market: Market, now: DateTime<Utc>) -> Resul
     select_needed(conn, market, Some((&cutoff, PRICES_CAP)))
 }
 
-/// Every active listing on `market`, read or not, never read first then the oldest: for a source that prices them all
-/// at once (Cardmarket's price guide).
+/// Every active listing on `market`, read or not, never read first then the oldest.
 pub fn needed_all(conn: &Connection, market: Market) -> Result<PricesNeeded> {
     select_needed(conn, market, None)
 }
@@ -166,9 +165,7 @@ fn record_rows(conn: &Connection, market: Market, rows: &[PriceRow]) -> Result<(
             &printing,
             market,
             Reported {
-                cm_product_id: row.cm_product_id,
                 ct_blueprint_id: row.ct_blueprint_id,
-                cm_expansion_name: None,
             },
         )?;
         saved += 1;

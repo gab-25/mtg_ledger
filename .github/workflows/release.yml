@@ -46,11 +46,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: |
-            ui/package-lock.json
-            market-agents/package-lock.json
+          cache-dependency-path: ui/package-lock.json
 
-      # beforeBuildCommand installs and builds market-agents and builds the UI, but does not install the UI's packages.
+      # beforeBuildCommand builds the UI, but does not install its packages.
       - name: Install UI packages
         run: npm --prefix ui ci
 

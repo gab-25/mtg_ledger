@@ -1,5 +1,5 @@
-//! Marking orders shipped on their markets from the app: one session per market (a Cardmarket window, CardTrader's
-//! API), the market's own page or API call for each order, then the order is marked shipped here (`runShip` of the
+//! Marking orders shipped on their markets from the app: one agent per market (CardTrader's API), the market's API
+//! call for each order, then the order is marked shipped here (`runShip` of the
 //! extension, `extension.mark_shipped` of CardLedger).
 //!
 //! The job takes the markets' locks it needs together with the syncs (`sync::lock`): while a market's sync runs the
@@ -16,11 +16,10 @@ use super::atomically;
 use crate::cardtrader::{agent_of, CtConfig};
 use crate::collection::timestamp;
 use crate::domain::{Market, OrderState};
-use crate::sync::driver::MarketDriver;
 use crate::sync::lock::{Busy, MarketGuard, MarketLocks};
-use crate::sync::session::{needs_user, open_session, AgentCall, MarketSession};
+use crate::sync::session::needs_user;
 use crate::sync::types::MarketCode;
-use crate::sync::{cardmarket, cardtrader, log, Level};
+use crate::sync::{cardtrader, log, Level};
 use crate::{Db, Error, Result};
 
 /// Longest tracking code stored on an order.
@@ -115,7 +114,7 @@ pub struct ShipStatus {
     pub done: usize,
     pub total: usize,
     pub results: Vec<ShipResult>,
-    /// The user must act: log in or pass a check in a market's window, or fix the CardTrader token in the Settings.
+    /// The user must act: fix the CardTrader token in the Settings.
     pub needs_user: bool,
     pub started_at: Option<String>,
     pub finished_at: Option<String>,
@@ -220,7 +219,6 @@ fn targets(conn: &Connection, requests: &[ShipRequest]) -> Result<Vec<Target>> {
 
 struct Inner {
     db: Db,
-    driver: Arc<dyn MarketDriver + Send + Sync>,
     locks: MarketLocks,
     /// CardTrader's API and token, shared with the syncs.
     ct_config: Arc<OnceLock<CtConfig>>,
@@ -271,9 +269,8 @@ impl Inner {
         }
     }
 
-    /// The orders of one market through one agent (a Cardmarket window, CardTrader's API); a failing order leaves the
-    /// others going, except an error that needs the user (not logged in, Cloudflare's check, the CardTrader token):
-    /// the rest of the market's orders fail with its message and a window stays in front.
+    /// The orders of one market through one agent (CardTrader's API); a failing order leaves the others going, except
+    /// an error that needs the user (the CardTrader token): the rest of the market's orders fail with its message.
     async fn ship_market(&self, market: MarketCode, orders: &[&Target]) {
         let fail_all = |message: &str| {
             for t in orders {
@@ -283,31 +280,11 @@ impl Inner {
                 self.lock().needs_user = true;
             }
         };
-        let mut session: Option<MarketSession> = None;
-        let mut agent: Box<dyn AgentCall> = match market {
-            // CardTrader through its API: no window
+        let mut agent = match market {
             MarketCode::Ct => match agent_of(self.ct_config.get()) {
-                Ok(a) => Box::new(a),
+                Ok(a) => a,
                 Err(e) => return fail_all(&e.to_string()),
             },
-            MarketCode::Cm => {
-                let opened = match open_session(self.driver.clone(), market).await {
-                    Ok(s) => s,
-                    Err(e) => return fail_all(&e.to_string()),
-                };
-                match opened.with_recovery().await {
-                    Ok(a) => {
-                        session = Some(opened);
-                        Box::new(a)
-                    }
-                    Err(e) => {
-                        let message = e.to_string();
-                        fail_all(&message);
-                        opened.release(Some(&message)).await;
-                        return;
-                    }
-                }
-            }
         };
         let mut stop: Option<String> = None;
         for t in orders {
@@ -315,7 +292,7 @@ impl Inner {
                 self.push(t, Err(message.clone()));
                 continue;
             }
-            // the state may have changed since the request was read (a sync of another window, an earlier job):
+            // the state may have changed since the request was read (a sync, an earlier job):
             // an order shipped meanwhile is not shipped on the market again, only its tracking is kept
             let id = t.id;
             let current = self
@@ -352,14 +329,8 @@ impl Inner {
                     continue;
                 }
             }
-            let on_market = match market {
-                MarketCode::Ct => {
-                    cardtrader::ship(agent.as_mut(), &t.market_order_id, &t.tracking_code).await
-                }
-                MarketCode::Cm => {
-                    cardmarket::ship(agent.as_mut(), &t.market_order_id, &t.tracking_code).await
-                }
-            };
+            let on_market =
+                cardtrader::ship(&mut agent, &t.market_order_id, &t.tracking_code).await;
             match on_market {
                 Ok(()) => {
                     let recorded = self.record(t).await.map_err(|e| {
@@ -382,9 +353,6 @@ impl Inner {
                 }
             }
         }
-        if let Some(session) = session {
-            session.release(stop.as_deref()).await;
-        }
     }
 
     async fn run(&self, targets: &[Target]) {
@@ -398,7 +366,7 @@ impl Inner {
                 Action::Ship => {}
             }
         }
-        for market in [MarketCode::Cm, MarketCode::Ct] {
+        for market in [MarketCode::Ct] {
             let orders: Vec<&Target> = targets
                 .iter()
                 .filter(|t| {
@@ -420,16 +388,10 @@ pub struct ShipJobs {
 }
 
 impl ShipJobs {
-    pub fn new(
-        db: Db,
-        driver: Arc<dyn MarketDriver + Send + Sync>,
-        locks: MarketLocks,
-        ct_config: Arc<OnceLock<CtConfig>>,
-    ) -> ShipJobs {
+    pub fn new(db: Db, locks: MarketLocks, ct_config: Arc<OnceLock<CtConfig>>) -> ShipJobs {
         ShipJobs {
             inner: Arc::new(Inner {
                 db,
-                driver,
                 locks,
                 ct_config,
                 status: Mutex::new(ShipStatus::idle()),

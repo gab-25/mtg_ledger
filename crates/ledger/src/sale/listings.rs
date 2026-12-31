@@ -179,7 +179,7 @@ pub fn put_on_sale(
 }
 
 /// Lists the copies just added to an item on `markets` at the quoted price, or unpriced when no rule sets one.
-/// Returns the markets listed at a price ("Cardmarket at €4.50") and the names of those listed without one.
+/// Returns the markets listed at a price ("CardTrader at €4.50") and the names of those listed without one.
 pub fn list_new_copies(
     conn: &Connection,
     item_id: i64,
@@ -517,40 +517,25 @@ pub fn list(conn: &Connection, params: &HashMap<String, String>) -> Result<Value
 
 // ---- one item's listings ----
 
-/// The product of a printing on a market: its id (the catalog's, else the one the sync learned), where it comes
+/// The CardTrader blueprint of a printing: its id (the catalog's, else the one the sync learned), where it comes
 /// from and the link that opens it.
-fn market_link(market: &str, catalog: Option<i64>, learned: Option<i64>) -> Value {
+fn market_link(catalog: Option<i64>, learned: Option<i64>) -> Value {
     let (id, source) = match (catalog, learned) {
         (Some(id), _) => (Some(id), Some("catalog")),
         (None, Some(id)) => (Some(id), Some("learned")),
         _ => (None, None),
     };
-    let url = id.map(|id| {
-        if market == "ct" {
-            format!("https://www.cardtrader.com/en/cards/{id}")
-        } else {
-            format!("https://www.cardmarket.com/en/Magic/Products?idProduct={id}")
-        }
-    });
+    let url = id.map(|id| format!("https://www.cardtrader.com/en/cards/{id}"));
     json!({"product_id": id, "source": source, "url": url})
 }
 
 /// `GET /api/listings/{item_id}/`; None when there is no such item.
 pub fn detail(conn: &Connection, item_id: i64) -> Result<Option<Value>> {
-    type Item = (
-        String,
-        String,
-        String,
-        String,
-        bool,
-        i64,
-        Option<i64>,
-        Option<i64>,
-    );
+    type Item = (String, String, String, String, bool, i64, Option<i64>);
     let item: Option<Item> = conn
         .query_row(
             "SELECT p.name, p.expansion_code, ci.condition, ci.language, ci.foil, ci.quantity, \
-             p.cm_product_id, p.ct_blueprint_id FROM collection_item ci JOIN printing p ON p.id = ci.printing_id \
+             p.ct_blueprint_id FROM collection_item ci JOIN printing p ON p.id = ci.printing_id \
              WHERE ci.id = ?1",
             [item_id],
             |r| {
@@ -562,24 +547,22 @@ pub fn detail(conn: &Connection, item_id: i64) -> Result<Option<Value>> {
                     r.get(4)?,
                     r.get(5)?,
                     r.get(6)?,
-                    r.get(7)?,
                 ))
             },
         )
         .optional()?;
-    let Some((name, set_code, condition, language, foil, quantity, cm_catalog, ct_catalog)) = item
-    else {
+    let Some((name, set_code, condition, language, foil, quantity, ct_catalog)) = item else {
         return Ok(None);
     };
-    let (cm_learned, ct_learned): (Option<i64>, Option<i64>) = conn
+    let ct_learned: Option<i64> = conn
         .query_row(
-            "SELECT ml.cm_product_id, ml.ct_blueprint_id FROM market_link ml \
+            "SELECT ml.ct_blueprint_id FROM market_link ml \
              JOIN collection_item ci ON ci.printing_id = ml.printing_id WHERE ci.id = ?1",
             [item_id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| r.get(0),
         )
         .optional()?
-        .unwrap_or((None, None));
+        .flatten();
     let mut stmt = conn.prepare(
         "SELECT market, quantity, price_cents, status, error_message, listed_at, market_listing_id, \
          market_price_cents, market_offers, market_price_at, market_issue, market_issue_candidates, market_issue_at \
@@ -594,15 +577,10 @@ pub fn detail(conn: &Connection, item_id: i64) -> Result<Option<Value>> {
             if market == "ct" {
                 ct = Some((qty, price, status.clone()));
             }
-            let (catalog, learned) = if market == "ct" {
-                (ct_catalog, ct_learned)
-            } else {
-                (cm_catalog, cm_learned)
-            };
             let issue_text: String = r.get(10)?;
             let candidates: String = r.get(11)?;
             Ok(json!({
-                "market_link": market_link(&market, catalog, learned),
+                "market_link": market_link(ct_catalog, ct_learned),
                 "market": market,
                 "quantity": qty,
                 "price": money::to_api(price),

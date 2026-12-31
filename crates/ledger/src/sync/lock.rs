@@ -21,17 +21,16 @@ impl std::error::Error for Busy {}
 
 fn slot(market: MarketCode) -> usize {
     match market {
-        MarketCode::Cm => 0,
-        MarketCode::Ct => 1,
+        MarketCode::Ct => 0,
     }
 }
 
-/// The two markets' locks; cloning shares them.
+/// The markets' locks; cloning shares them.
 #[derive(Clone, Default)]
-pub struct MarketLocks(Arc<Mutex<[bool; 2]>>);
+pub struct MarketLocks(Arc<Mutex<[bool; 1]>>);
 
 impl MarketLocks {
-    fn held(&self) -> MutexGuard<'_, [bool; 2]> {
+    fn held(&self) -> MutexGuard<'_, [bool; 1]> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 

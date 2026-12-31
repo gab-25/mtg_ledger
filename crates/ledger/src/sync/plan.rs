@@ -107,7 +107,6 @@ pub fn plan(conn: &Connection, market: Market) -> Result<Plan> {
         has_listings,
         changes,
         unpriced: Some(waiting),
-        fees_wanted: Some(crate::orders::fees_wanted(conn, market)?),
     })
 }
 

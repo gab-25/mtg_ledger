@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 fn facts() -> Facts {
     Facts {
-        market: Market::Cardmarket,
+        market: Market::CardTrader,
         rarity: "Rare".into(),
         condition: "NM".into(),
         language: "EN".into(),
@@ -224,13 +224,6 @@ fn markets_and_all_conditions() {
         conditions: vec![cond("foil", "eq", json!(false))],
         ..rule("r")
     };
-    assert!(!rule_matches(
-        &r,
-        &Facts {
-            market: Market::Cardmarket,
-            ..facts()
-        }
-    ));
     assert!(rule_matches(
         &r,
         &Facts {
@@ -389,19 +382,11 @@ fn market_minimum() {
         round_to: Some(1),
         ..rule("r")
     };
-    let f = with_refs(refs(Some(1), None, None, Some(100)));
+    let f = with_refs(refs(Some(0), None, None, Some(100)));
     assert_eq!(
         evaluate(&f, std::slice::from_ref(&r), 5, false, None, None).price,
-        Some(2)
-    ); // Cardmarket
-    let ct = Facts {
-        market: Market::CardTrader,
-        ..f.clone()
-    };
-    assert_eq!(
-        evaluate(&ct, std::slice::from_ref(&r), 5, false, None, None).price,
         Some(1)
-    );
+    ); // CardTrader's minimum
     assert!(!evaluate(&f, &[r], 5, false, None, None).blocked_by_floor);
 }
 

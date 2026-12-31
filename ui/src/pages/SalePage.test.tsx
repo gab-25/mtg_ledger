@@ -119,26 +119,20 @@ describe("SalePage", () => {
     renderPage("/sale/?status=published", <Probe />);
     await screen.findByRole("table");
     expect(screen.queryByRole("radiogroup", { name: "Market" })).not.toBeInTheDocument();
-    vi.mocked(api.getListings).mockResolvedValue(listings({ market: "cm", status: "published", results: [sale({ market: "cm" })] }));
+    vi.mocked(api.getListings).mockResolvedValue(listings({
+      market: "ct", status: "published", results: [sale()],
+      by_market: { cm: ZERO, ct: { active: 1, value: "23.40", sold_month: 0, to_publish: 0, paused: 0, error: 0, below_market: 0 } },
+    }));
     await user.click(screen.getByRole("button", { name: /^Market, / }));
-    await user.click(await screen.findByRole("checkbox", { name: "Cardmarket" }));
+    await user.click(await screen.findByRole("checkbox", { name: "CardTrader" }));
     await user.click(screen.getByRole("button", { name: "Apply" }));
-    await vi.waitFor(() => expect(api.getListings).toHaveBeenLastCalledWith(new URLSearchParams("status=published&market=cm")));
+    await vi.waitFor(() => expect(api.getListings).toHaveBeenLastCalledWith(new URLSearchParams("status=published&market=ct")));
     const stats = screen.getByRole("region", { name: "Sales summary" });
-    expect(await within(stats).findByText("on Cardmarket")).toBeInTheDocument();
+    expect(await within(stats).findByText("on CardTrader")).toBeInTheDocument();
     expect(within(stats).getByText("€23")).toBeInTheDocument();
     expect(within(stats).getByText("all up to date")).toBeInTheDocument();
     const tabs = screen.getByRole("navigation", { name: "Filter by status" });
-    expect(within(tabs).getByRole("link", { name: "Errors" })).toHaveAttribute("href", "/sale?status=error&market=cm");
-  });
-
-  it("market=cm,ct shows the totals, not a market's KPIs", async () => {
-    vi.mocked(api.getListings).mockResolvedValue(listings());
-    renderPage("/sale?market=cm,ct");
-    const stats = await screen.findByRole("region", { name: "Sales summary" });
-    expect(api.getListings).toHaveBeenCalledWith(new URLSearchParams("market=cm,ct"));
-    expect(within(stats).getByText("€123")).toBeInTheDocument();
-    expect(within(stats).getByText("1 Cardmarket · 3 CardTrader")).toBeInTheDocument();
+    expect(within(tabs).getByRole("link", { name: "Errors" })).toHaveAttribute("href", "/sale?status=error&market=ct");
   });
 
   it("to publish tab: its own status, between Live and Paused", async () => {

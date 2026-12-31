@@ -11,14 +11,10 @@ use ledger::catalog::{http, Sources};
 use ledger::images::ImageCache;
 use ledger::orders::ship::ShipState;
 use ledger::sync::job::{CtConfig, SyncJobs, SyncState};
-use ledger::sync::price_guide::{HttpPriceGuide, CACHE_FILE, CM_PRICE_GUIDE_URL};
 use ledger::sync::types::MarketCode;
 use ledger::Db;
-mod cookies;
 mod fonts;
-mod market;
 
-use market::{CallRegistry, TauriDriver};
 use percent_encoding::percent_decode_str;
 use tauri::webview::{NewWindowResponse, PermissionKind, PermissionResponse};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
@@ -56,7 +52,7 @@ fn attachment_path(origin: &str, media_dir: &Path, url: &str) -> Option<PathBuf>
 }
 
 /// The origins a link may open in the system browser from the main window (the token page, "Open on <market>").
-const MARKET_ORIGINS: [&str; 2] = ["https://www.cardtrader.com", "https://www.cardmarket.com"];
+const MARKET_ORIGINS: [&str; 1] = ["https://www.cardtrader.com"];
 
 /// The URL of a link to a market site, to open in the system browser: https on exactly one of `MARKET_ORIGINS`
 /// (default port, no credentials). None for any other URL.
@@ -90,8 +86,8 @@ const CLOSE_WARNING: &str = "A sync or a shipment is running. Closing now can le
 
 /// Closing the app while a market sync or a shipment runs loses what the run confirmed but has not reported yet:
 /// the user is asked.
-fn close_needs_confirmation(cm: SyncState, ct: SyncState, ship: ShipState) -> bool {
-    cm == SyncState::Running || ct == SyncState::Running || ship == ShipState::Running
+fn close_needs_confirmation(ct: SyncState, ship: ShipState) -> bool {
+    ct == SyncState::Running || ship == ShipState::Running
 }
 
 fn main() {
@@ -108,11 +104,12 @@ fn main() {
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![market::agent_result])
         .setup(|app| {
             let data_dir = data_dir()?;
             std::fs::create_dir_all(&data_dir)
                 .map_err(|e| format!("failed to create {}: {e}", data_dir.display()))?;
+            // what the removed Cardmarket engine left there: session cookies, price guide cache, window profile
+            ledger::leftovers::remove(&data_dir);
             let db_path = data_dir.join("ledger.sqlite3");
             let db = Db::open(&db_path)
                 .map_err(|e| format!("failed to open database at {}: {e}", db_path.display()))?;
@@ -123,9 +120,6 @@ fn main() {
                 data_dir.join("cache"),
             )
             .with_vision(VisionConfig::new(data_dir.clone()));
-            let registry = Arc::new(CallRegistry::default());
-            app.manage(registry.clone());
-            let driver = TauriDriver::new(app.handle().clone(), data_dir.clone(), registry);
             let (launch, ticket) = LaunchTicket::new();
             let dev = cfg!(debug_assertions);
             let ui_dir = if dev {
@@ -133,18 +127,11 @@ fn main() {
             } else {
                 Some(app.path().resource_dir()?.join("ui/dist"))
             };
-            let price_guide = HttpPriceGuide::new(
-                http::client(),
-                CM_PRICE_GUIDE_URL.into(),
-                data_dir.join("cache").join(CACHE_FILE),
-            );
-            let sync_jobs = SyncJobs::new(db.clone(), Arc::new(driver))
-                .with_price_guide(Arc::new(price_guide))
-                .with_cardtrader(CtConfig {
-                    api_base: API_BASE.into(),
-                    data_dir: data_dir.clone(),
-                    job_poll: None,
-                });
+            let sync_jobs = SyncJobs::new(db.clone()).with_cardtrader(CtConfig {
+                api_base: API_BASE.into(),
+                data_dir: data_dir.clone(),
+                job_poll: None,
+            });
             let state = AppState {
                 sync_jobs: sync_jobs.clone(),
                 db,
@@ -174,7 +161,7 @@ fn main() {
             let main = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 .title("MTG Ledger")
                 .inner_size(1400.0, 900.0)
-                // An attachment link (target=_blank) opens in the system viewer, a link to a market site in the system
+                // An attachment link (target=_blank) opens in the system viewer, a link to CardTrader in the system
                 // browser; no new window is ever allowed.
                 .on_new_window(move |url, _features| {
                     if let Some(path) = attachment_path(&own_origin, &media_dir, url.as_str()) {
@@ -194,8 +181,7 @@ fn main() {
                     }
                     NewWindowResponse::Deny
                 })
-                // Only the main window has this handler (market windows have none). WebKit does not tell which page
-                // asks, so the webview's current URL stands in for it.
+                // WebKit does not tell which page asks, so the webview's current URL stands in for it.
                 .on_permission_request(move |webview, kind| {
                     let page = webview.url().map(|u| u.to_string()).unwrap_or_default();
                     media_permission(&permission_origin, &page, kind)
@@ -209,20 +195,17 @@ fn main() {
                     settings.set_enable_media_stream(true);
                 }
             })?;
-            // Closing the app interrupts a running sync: market windows (even hidden ones) must not keep it alive.
+            // Closing the app interrupts a running sync or shipment: the user is asked first.
             let handle = app.handle().clone();
             let window = main.clone();
             let asking = Arc::new(AtomicBool::new(false));
             main.on_window_event(move |event| match event {
                 WindowEvent::CloseRequested { api, .. } => {
                     let running = close_needs_confirmation(
-                        sync_jobs.status(MarketCode::Cm).state,
                         sync_jobs.status(MarketCode::Ct).state,
                         sync_jobs.ship().status().state,
                     );
                     if !running {
-                        // Too late to read the webview cookies once the window is destroyed: save the session now.
-                        market::save_open_cardmarket_session(&handle, &data_dir);
                         return;
                     }
                     api.prevent_close();
@@ -231,8 +214,7 @@ fn main() {
                         return;
                     }
                     let asking = asking.clone();
-                    let (handle, window, data_dir) =
-                        (handle.clone(), window.clone(), data_dir.clone());
+                    let (handle, window) = (handle.clone(), window.clone());
                     handle
                         .dialog()
                         .message(CLOSE_WARNING)
@@ -246,7 +228,6 @@ fn main() {
                         .show(move |close| {
                             asking.store(false, Ordering::SeqCst);
                             if close {
-                                market::save_open_cardmarket_session(&handle, &data_dir);
                                 let _ = window.destroy();
                             }
                         });
@@ -296,7 +277,6 @@ mod tests {
         for url in [
             "https://www.cardtrader.com/en/profile/manage_api_token",
             "https://www.cardtrader.com/",
-            "https://www.cardmarket.com/en/Magic/Products/Singles/x",
         ] {
             assert_eq!(open(url).as_deref(), Some(url), "{url}");
         }
@@ -306,8 +286,9 @@ mod tests {
             "https://api.cardtrader.com/api/v2/info",
             "https://www.cardtrader.com:8443/",
             "https://www.cardtrader.com.evil.example/",
-            "https://user:pw@www.cardmarket.com/",
-            "https://evil.example/?www.cardmarket.com",
+            "https://user:pw@www.cardtrader.com/",
+            "https://evil.example/?www.cardtrader.com",
+            "https://www.cardmarket.com/en/Magic/Products/Singles/x",
             "http://127.0.0.1:4000/media/x.pdf",
             "javascript:alert(1)",
             "file:///etc/passwd",
@@ -360,13 +341,12 @@ mod tests {
     fn closing_asks_only_while_a_sync_or_a_shipment_runs() {
         use SyncState::*;
         let idle = ShipState::Idle;
-        assert!(close_needs_confirmation(Running, Idle, idle));
-        assert!(close_needs_confirmation(Done, Running, idle));
-        assert!(close_needs_confirmation(Running, Running, idle));
-        assert!(close_needs_confirmation(Idle, Idle, ShipState::Running));
-        assert!(!close_needs_confirmation(Idle, Idle, idle));
-        assert!(!close_needs_confirmation(Done, Failed, ShipState::Done));
-        assert!(!close_needs_confirmation(Done, Failed, ShipState::Failed));
+        assert!(close_needs_confirmation(Running, idle));
+        assert!(close_needs_confirmation(Running, ShipState::Running));
+        assert!(close_needs_confirmation(Idle, ShipState::Running));
+        assert!(!close_needs_confirmation(Idle, idle));
+        assert!(!close_needs_confirmation(Done, ShipState::Done));
+        assert!(!close_needs_confirmation(Failed, ShipState::Failed));
     }
 
     #[test]

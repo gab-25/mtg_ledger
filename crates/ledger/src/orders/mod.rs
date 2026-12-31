@@ -1,23 +1,16 @@
 //! Sale orders read from the markets: saving them with their lines, the commissions, the stock they take out of the
-//! collection and the shipments they create (`services.save_order`, `extension._save_order`/`_save_fees`/`fees_wanted`).
+//! collection and the shipments they create (`services.save_order`, `extension._save_order`).
 
 pub mod query;
 pub mod ship;
 pub mod shipments;
 pub mod stock;
 
-use chrono::{Duration, Utc};
 use rusqlite::{named_params, params, Connection, OptionalExtension};
 
 use crate::collection::timestamp;
-use crate::domain::{Market, OrderState};
+use crate::domain::Market;
 use crate::Result;
-
-/// Orders whose commission is read in one sync.
-pub const FEES_CAP: usize = 20;
-/// An order paid longer ago than this (days) is no longer asked for its commission (Cardmarket posts it when the
-/// order is sent).
-pub const FEES_MAX_AGE_DAYS: i64 = 60;
 
 /// The order columns a report sets. `None` in the optional-by-nature fields (email, phone, packing number, CT Zero,
 /// created at, fee, net) leaves what is stored: a market that does not know a commission never clears one learned
@@ -242,54 +235,6 @@ fn save_lines(conn: &Connection, order_id: i64, market: Market, lines: &[OrderLi
                 clip(&line.language, 10),
                 line.foil,
             ],
-        )?;
-    }
-    Ok(())
-}
-
-/// The market order ids of the shipped Cardmarket orders still without a commission (the order page has none: the
-/// agent reads it from Cardmarket's transactions), paid in the last `FEES_MAX_AGE_DAYS`, newest first (an order that
-/// never gets one, e.g. refunded after sending, cannot block the newer ones), at most `FEES_CAP`. Empty on
-/// CardTrader, whose orders carry their fee.
-pub fn fees_wanted(conn: &Connection, market: Market) -> Result<Vec<String>> {
-    if market != Market::Cardmarket {
-        return Ok(Vec::new());
-    }
-    let cutoff = (Utc::now() - Duration::days(FEES_MAX_AGE_DAYS))
-        .to_rfc3339_opts(chrono::SecondsFormat::Micros, false);
-    let shipped: Vec<&str> = OrderState::SHIPPED_STATES
-        .iter()
-        .map(|s| s.code())
-        .collect();
-    let mut stmt = conn.prepare(
-        "SELECT market_order_id FROM \"order\" WHERE market = ?1 AND market_fee_cents IS NULL \
-         AND state IN (?2, ?3, ?4) AND paid_at >= ?5 ORDER BY paid_at DESC, id DESC LIMIT ?6",
-    )?;
-    let ids = stmt
-        .query_map(
-            params![
-                market.code(),
-                shipped[0],
-                shipped[1],
-                shipped[2],
-                cutoff,
-                FEES_CAP
-            ],
-            |r| r.get(0),
-        )?
-        .collect::<std::result::Result<Vec<String>, _>>()?;
-    Ok(ids)
-}
-
-/// Stores the commissions read (`(market order id, cents)`) on the orders of `market`, with net = total - fee when
-/// the total is known; unknown orders are ignored.
-pub fn save_fees(conn: &Connection, market: Market, fees: &[(String, i64)]) -> Result<()> {
-    for (order_id, fee) in fees {
-        conn.execute(
-            "UPDATE \"order\" SET market_fee_cents = ?3, \
-             net_cents = CASE WHEN total_cents IS NOT NULL THEN total_cents - ?3 ELSE net_cents END, \
-             updated_at = ?4 WHERE market = ?1 AND market_order_id = ?2",
-            params![market.code(), order_id, fee, timestamp()],
         )?;
     }
     Ok(())

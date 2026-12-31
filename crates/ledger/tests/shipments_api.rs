@@ -339,13 +339,6 @@ async fn statuses_tabs_and_kpis() {
         ),
         (json!(4), json!(1), json!(1))
     );
-    let cm = get(&h, "market=cm").await;
-    assert_eq!(cm["market"], "cm");
-    assert_eq!(cm["kpis"]["in_transit"], 1);
-    assert_eq!(
-        cm["kpis"]["in_transit_by_market"],
-        json!({"cm": 1, "ct": 3})
-    );
     assert_eq!(get(&h, "tab=nope").await["tab"], "in_transit");
     // the sidebar counter agrees with the problems tab
     assert_eq!(h.db.with(|c| problem_count(c)).unwrap(), 2);

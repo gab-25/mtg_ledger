@@ -321,7 +321,7 @@ async fn list_unlisted() {
         f.h.send(
             "POST",
             &format!("/api/purchases/{}/list/", f.id),
-            Some(json!({"markets": ["cm", "ct"]})),
+            Some(json!({"markets": ["ct"]})),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -345,10 +345,7 @@ async fn list_unlisted() {
     .unwrap();
     assert_eq!(
         rows,
-        [
-            ("cm".to_owned(), Some(100), 3, "to_publish".to_owned()),
-            ("ct".to_owned(), Some(100), 3, "to_publish".to_owned())
-        ]
+        [("ct".to_owned(), Some(100), 3, "to_publish".to_owned())]
     );
     let (status, _) =
         f.h.send(
@@ -369,7 +366,7 @@ async fn nothing_to_list_warns() {
         .send(
             "POST",
             &format!("/api/purchases/{id}/list/"),
-            Some(json!({"markets": ["cm"]})),
+            Some(json!({"markets": ["ct"]})),
         )
         .await;
     assert_eq!(status, StatusCode::OK);
@@ -392,7 +389,7 @@ async fn lot_list_waits_for_price() {
         .send(
             "POST",
             &format!("/api/purchases/{id}/list/"),
-            Some(json!({"markets": ["cm"]})),
+            Some(json!({"markets": ["ct"]})),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -404,7 +401,7 @@ async fn lot_list_waits_for_price() {
     let price = |item: i64| -> (Option<i64>, String) {
         h.db.with(|c| {
             Ok(c.query_row(
-                "SELECT price_cents, status FROM listing WHERE item_id = ?1 AND market = 'cm'",
+                "SELECT price_cents, status FROM listing WHERE item_id = ?1 AND market = 'ct'",
                 [item],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )?)

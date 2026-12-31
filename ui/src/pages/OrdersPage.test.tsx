@@ -224,11 +224,11 @@ describe("OrdersPage", () => {
     expect(within(row).getByText("CM")).toHaveAttribute("data-market", "cm");
     expect(within(row).getAllByRole("cell")[3]).toHaveTextContent("Jonas WeberDE");
     await user.click(screen.getByRole("button", { name: /^Market, / }));
-    await user.click(await screen.findByRole("checkbox", { name: "Cardmarket" }));
+    await user.click(await screen.findByRole("checkbox", { name: "CardTrader" }));
     await user.click(screen.getByRole("button", { name: "Apply" }));
-    await vi.waitFor(() => expect(api.getOrders).toHaveBeenLastCalledWith(new URLSearchParams("market=cm&tab=to_pack")));
+    await vi.waitFor(() => expect(api.getOrders).toHaveBeenLastCalledWith(new URLSearchParams("market=ct&tab=to_pack")));
     const tabs = screen.getByRole("navigation", { name: "Order status" });
-    expect(within(tabs).getByRole("link", { name: "Issues 1" })).toHaveAttribute("href", "/orders?tab=issues&market=cm");
+    expect(within(tabs).getByRole("link", { name: "Issues 1" })).toHaveAttribute("href", "/orders?tab=issues&market=ct");
   });
 
   it("sorts by Value from its header", async () => {
@@ -310,11 +310,11 @@ describe("URL", () => {
 
   it("the default tab is not written to the URL, the others are", async () => {
     vi.mocked(api.getOrders).mockResolvedValue(orders());
-    renderPage("/orders?tab=to_pack&market=cm", <Probe />);
+    renderPage("/orders?tab=to_pack&market=ct", <Probe />);
     await screen.findByRole("heading", { name: "Orders" });
-    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/orders\?market=cm$/));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/orders\?market=ct$/));
     const tabs = screen.getByRole("navigation", { name: "Order status" });
-    expect(within(tabs).getByRole("link", { name: "To pack 1" })).toHaveAttribute("href", "/orders?market=cm");
+    expect(within(tabs).getByRole("link", { name: "To pack 1" })).toHaveAttribute("href", "/orders?market=ct");
   });
 
   it("an order that is not a number is Not found, inside the layout", async () => {

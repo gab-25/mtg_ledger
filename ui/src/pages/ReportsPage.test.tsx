@@ -160,10 +160,10 @@ describe("ReportsPage", () => {
   });
 
   it("downloads the sets CSV from the backend's plain link, with the period and market", async () => {
-    show("/reports?range=quarter&market=cm");
+    show("/reports?range=quarter&market=ct");
     const link = await screen.findByRole("link", { name: "Download CSV" });
     expect(link).toHaveAttribute("download");
-    expect(link).toHaveAttribute("href", "/api/reports/sets.csv?from=2026-10-01&to=2026-11-23&market=cm");
+    expect(link).toHaveAttribute("href", "/api/reports/sets.csv?from=2026-10-01&to=2026-11-23&market=ct");
   });
 
   it("sorts the sets by profit, beside the page's range and market", async () => {

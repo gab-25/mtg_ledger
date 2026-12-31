@@ -128,8 +128,7 @@ async fn listings_stats_and_filter() {
                "below_market": 0})
     );
     assert_eq!(body["by_market"]["ct"], body["stats"]);
-    assert_eq!(body["by_market"]["cm"]["active"], 0);
-    assert_eq!(body["by_market"]["cm"]["value"], "0.00");
+    assert_eq!(body["by_market"].as_object().unwrap().len(), 1);
     assert_eq!(body["status"], "");
     assert_eq!(body["market"], "");
     assert_eq!(body["below_market"], false);
@@ -182,11 +181,8 @@ async fn listings_stats_and_filter() {
     assert_eq!(sold["stats"]["active"], 2);
     // an unknown status is not echoed
     assert_eq!(listings(&h, "status=nope").await["status"], "");
-    assert_eq!(listings(&h, "market=cm").await["market"], "cm");
-    assert!(listings(&h, "market=cm").await["results"]
-        .as_array()
-        .unwrap()
-        .is_empty());
+    // an unknown market is not echoed either
+    assert_eq!(listings(&h, "market=cm").await["market"], "");
 }
 
 #[tokio::test]
@@ -320,14 +316,14 @@ async fn put_new_listing_without_price_waits_for_the_market() {
     let h = harness().await;
     let id = item(&h, SHEOLDRED, json!({})).await;
     for body in [
-        json!({"market": "cm", "quantity": 1, "status": "to_publish"}),
-        json!({"market": "cm", "quantity": 1, "price": "", "status": "to_publish"}),
+        json!({"market": "ct", "quantity": 1, "status": "to_publish"}),
+        json!({"market": "ct", "quantity": 1, "price": "", "status": "to_publish"}),
     ] {
         h.db.with(|c| Ok(c.execute("DELETE FROM listing", [])?))
             .unwrap();
         let (status, resp) = put(&h, id, body).await;
         assert_eq!(status, StatusCode::OK, "{resp}");
-        let s = stored(&h, id, "cm").unwrap();
+        let s = stored(&h, id, "ct").unwrap();
         assert_eq!((s.price, s.status.as_str()), (None, "to_publish"));
     }
 }
@@ -483,27 +479,20 @@ async fn new_listing_defaults_and_detail() {
         json!({"quantity": 1, "price": "2.00", "status": "to_publish"}),
     )
     .await;
-    put(
-        &h,
-        id,
-        json!({"market": "cm", "quantity": 2, "status": "to_publish"}),
-    )
-    .await;
     let (_, data) = h.get_raw(&format!("/api/listings/{id}/"), true).await;
     assert_eq!(data["listing"]["exists"], true);
     assert_eq!(data["listing"]["price"], "2.00");
     let rows = data["listings"].as_array().unwrap();
-    assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0]["market"], "cm");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["market"], "ct");
     assert_eq!(rows[0]["market_issue"], Value::Null);
     assert_eq!(rows[0]["market_link"]["source"], Value::Null);
     assert_eq!(rows[0]["market_link"]["url"], Value::Null);
-    assert_eq!(rows[1]["market"], "ct");
-    assert_eq!(rows[1]["market_listing_id"], "");
+    assert_eq!(rows[0]["market_listing_id"], "");
     // a learned id links to the product; the catalog's wins
     h.db.with(|c| {
         c.execute(
-            "INSERT INTO market_link(printing_id, cm_product_id, ct_blueprint_id) VALUES ('mtg:dmu:107', 10, 20)",
+            "INSERT INTO market_link(printing_id, ct_blueprint_id) VALUES ('mtg:dmu:107', 20)",
             [],
         )?;
         Ok(())
@@ -512,8 +501,7 @@ async fn new_listing_defaults_and_detail() {
     let (_, data) = h.get_raw(&format!("/api/listings/{id}/"), true).await;
     assert_eq!(
         data["listings"][0]["market_link"],
-        json!({"product_id": 10, "source": "learned",
-               "url": "https://www.cardmarket.com/en/Magic/Products?idProduct=10"})
+        json!({"product_id": 20, "source": "learned", "url": "https://www.cardtrader.com/en/cards/20"})
     );
     h.db.with(|c| {
         Ok(c.execute(
@@ -524,7 +512,7 @@ async fn new_listing_defaults_and_detail() {
     .unwrap();
     let (_, data) = h.get_raw(&format!("/api/listings/{id}/"), true).await;
     assert_eq!(
-        data["listings"][1]["market_link"],
+        data["listings"][0]["market_link"],
         json!({"product_id": 99, "source": "catalog", "url": "https://www.cardtrader.com/en/cards/99"})
     );
     let (status, _) = h.get_raw("/api/listings/9999/", true).await;
@@ -572,26 +560,26 @@ async fn delete_removes_or_flags_the_listing() {
     put(
         &h,
         id,
-        json!({"market": "cm", "quantity": 1, "price": "1.00", "status": "to_publish"}),
+        json!({"market": "ct", "quantity": 1, "price": "1.00", "status": "to_publish"}),
     )
     .await;
     set(
         &h,
         id,
-        "cm",
+        "ct",
         "status = 'published', market_listing_id = '9'",
     );
-    assert_eq!(delete(&h, id, "?market=cm").await.0, StatusCode::OK);
-    assert!(stored(&h, id, "cm").unwrap().pending_delete);
+    assert_eq!(delete(&h, id, "?market=ct").await.0, StatusCode::OK);
+    assert!(stored(&h, id, "ct").unwrap().pending_delete);
     assert!(listings(&h, "").await["results"]
         .as_array()
         .unwrap()
         .is_empty());
-    assert_eq!(delete(&h, id, "?market=cm").await.0, StatusCode::NOT_FOUND);
+    assert_eq!(delete(&h, id, "?market=ct").await.0, StatusCode::NOT_FOUND);
     // sold ones are deleted outright
-    set(&h, id, "cm", "status = 'sold', pending_delete = 0");
-    assert_eq!(delete(&h, id, "?market=cm").await.0, StatusCode::OK);
-    assert!(stored(&h, id, "cm").is_none());
+    set(&h, id, "ct", "status = 'sold', pending_delete = 0");
+    assert_eq!(delete(&h, id, "?market=ct").await.0, StatusCode::OK);
+    assert!(stored(&h, id, "ct").is_none());
     assert_eq!(
         delete(&h, id, "?market=zz").await.0,
         StatusCode::BAD_REQUEST
@@ -607,12 +595,6 @@ async fn bulk_pause_resume_delete() {
     let h = harness().await;
     let a = listed(&h, SHEOLDRED, 100, None).await;
     let b = listed(&h, THOUGHTSEIZE, 100, None).await;
-    put(
-        &h,
-        a,
-        json!({"market": "cm", "quantity": 1, "price": "1.00", "status": "to_publish"}),
-    )
-    .await;
     set(&h, b, "ct", "status = 'error', error_message = 'x'");
     let (status, body) = bulk(
         &h,
@@ -624,7 +606,7 @@ async fn bulk_pause_resume_delete() {
         body,
         json!({"messages": [{"level": "success", "text": "Paused 2 listings."}], "count": 2})
     );
-    assert_eq!(stored(&h, a, "cm").unwrap().status, "to_publish");
+    assert_eq!(stored(&h, a, "ct").unwrap().status, "paused");
     let s = stored(&h, b, "ct").unwrap();
     assert_eq!(
         (s.status.as_str(), s.error_message.as_str()),
@@ -635,6 +617,7 @@ async fn bulk_pause_resume_delete() {
         body["messages"][0]["text"],
         "Resumed 1 listing: they will be published by the next sync."
     );
+    bulk(&h, json!({"ids": [a], "action": "resume"})).await;
     assert_eq!(stored(&h, b, "ct").unwrap().status, "to_publish");
     // nothing to resume: a warning
     let (_, body) = bulk(&h, json!({"ids": [b], "action": "resume"})).await;
@@ -643,11 +626,10 @@ async fn bulk_pause_resume_delete() {
         json!({"messages": [{"level": "warning", "text": "Resumed 0 listings: they will be published by the next sync."}],
                "count": 0})
     );
-    set(&h, a, "cm", "status = 'published', market_listing_id = '3'");
+    set(&h, a, "ct", "status = 'published', market_listing_id = '3'");
     let (_, body) = bulk(&h, json!({"ids": [a, b], "action": "delete"})).await;
-    assert_eq!(body["messages"][0]["text"], "Removed 3 listings.");
-    assert!(stored(&h, a, "ct").is_none());
-    assert!(stored(&h, a, "cm").unwrap().pending_delete);
+    assert_eq!(body["messages"][0]["text"], "Removed 2 listings.");
+    assert!(stored(&h, a, "ct").unwrap().pending_delete);
     assert!(stored(&h, b, "ct").is_none());
 }
 
@@ -687,7 +669,6 @@ async fn quote_without_rules() {
     assert_eq!(
         body,
         json!({"markets": [
-            {"market": "cm", "price": null, "rule": null, "floor_rule": null, "note": note},
             {"market": "ct", "price": null, "rule": null, "floor_rule": null, "note": note},
         ]})
     );

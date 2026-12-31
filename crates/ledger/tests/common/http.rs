@@ -21,7 +21,7 @@ pub struct Harness {
 }
 
 pub async fn harness() -> Harness {
-    harness_with(|db| ledger::sync::fake::idle_jobs(db.clone())).await
+    harness_with(|db| ledger::sync::job::SyncJobs::new(db.clone())).await
 }
 
 /// A harness whose sync/ship jobs are built from the database by `jobs`.
@@ -31,7 +31,11 @@ pub async fn harness_with(jobs: impl FnOnce(&Db) -> ledger::sync::job::SyncJobs)
 
 /// A harness whose CardTrader API calls go to `ct_api_base` (a mock server).
 pub async fn harness_ct(ct_api_base: String) -> Harness {
-    harness_full(|db| ledger::sync::fake::idle_jobs(db.clone()), ct_api_base).await
+    harness_full(
+        |db| ledger::sync::job::SyncJobs::new(db.clone()),
+        ct_api_base,
+    )
+    .await
 }
 
 async fn harness_full(

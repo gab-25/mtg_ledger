@@ -21,7 +21,6 @@ const RAGAVAN: &str = "mtg:mh2:138";
 const ONE_RING: &str = "mtg:ltr:246";
 const BOX: &str = "mtg:sealed:dmu-draft-booster-box";
 
-const CM: Market = Market::Cardmarket;
 const CT: Market = Market::CardTrader;
 
 fn setup() -> Db {
@@ -193,8 +192,8 @@ fn runs(c: &Connection) -> i64 {
 
 /// The PreviewAndRunTest fixture.
 struct World {
-    cm: i64,
-    ct: i64,
+    published: i64,
+    waiting: i64,
     paused: i64,
     error: i64,
     sold: i64,
@@ -204,24 +203,31 @@ struct World {
 
 fn world(c: &Connection) -> World {
     let sheoldred = item(c, SHEOLDRED, 2, None);
-    let cm = listing(
+    let published = listing(
         c,
         sheoldred,
         L {
             quantity: 2,
-            ..l("cm", Some("12.00"), "published")
+            ..l("ct", Some("12.00"), "published")
         },
     );
-    let ct = listing(c, sheoldred, l("ct", Some("12.00"), "to_publish"));
+    let waiting = listing(
+        c,
+        item(c, SHEOLDRED, 1, None),
+        l("ct", Some("12.00"), "to_publish"),
+    );
     let counterspell = item(c, COUNTERSPELL, 1, None);
     let paused = listing(c, counterspell, l("ct", Some("1.00"), "paused"));
-    let solitude = item(c, SOLITUDE, 2, None);
-    let error = listing(c, solitude, l("ct", Some("5.00"), "error"));
-    let sold = listing(c, solitude, l("cm", Some("5.00"), "sold"));
+    let error = listing(
+        c,
+        item(c, SOLITUDE, 1, None),
+        l("ct", Some("5.00"), "error"),
+    );
+    let sold = listing(c, item(c, SOLITUDE, 1, None), l("ct", Some("5.00"), "sold"));
     let rule = add_rule(c, r("Market -10"));
     World {
-        cm,
-        ct,
+        published,
+        waiting,
         paused,
         error,
         sold,
@@ -241,7 +247,7 @@ fn preview_proposes_without_saving() {
         let moved: Vec<_> = p.iter().filter(|p| p.new_price().is_some()).collect();
         assert_eq!(moved.len(), 3);
         let by = |id: i64| p.iter().find(|p| p.listing_id == id).unwrap();
-        assert_eq!(by(w.cm).new_price(), Some(900));
+        assert_eq!(by(w.published).new_price(), Some(900));
         assert_eq!(by(w.paused).new_price(), Some(300));
         assert_eq!(
             by(w.paused).outcome.rule.as_ref().unwrap().name,
@@ -251,10 +257,10 @@ fn preview_proposes_without_saving() {
         assert!(!p
             .iter()
             .any(|p| p.listing_id == w.error || p.listing_id == w.sold));
-        // ?market limits the proposals
-        let cm_only = repricer::propose(c, None, Some(CM))?;
-        assert_eq!(cm_only.len(), 1);
-        assert_eq!(price(c, w.cm), Some(1200));
+        // ?market=ct is every listing
+        let ct_only = repricer::propose(c, None, Some(CT))?;
+        assert_eq!(ct_only.len(), 3);
+        assert_eq!(price(c, w.published), Some(1200));
         assert_eq!(runs(c), 0);
         Ok(())
     })
@@ -276,7 +282,7 @@ fn preview_blocked_by_floor() {
             },
         );
         let p = repricer::propose(c, None, None)?;
-        let cm = p.iter().find(|p| p.listing_id == w.cm).unwrap();
+        let cm = p.iter().find(|p| p.listing_id == w.published).unwrap();
         assert_eq!(
             (
                 cm.new_price(),
@@ -290,7 +296,7 @@ fn preview_blocked_by_floor() {
             [w.rule],
         )?;
         let p = repricer::propose(c, None, None)?;
-        let cm = p.iter().find(|p| p.listing_id == w.cm).unwrap();
+        let cm = p.iter().find(|p| p.listing_id == w.published).unwrap();
         assert_eq!(cm.new_price(), Some(750));
         assert_eq!(cm.outcome.floor_rule.as_ref().unwrap().name, "floor");
         assert!(cm.outcome.blocked_by_floor);
@@ -305,14 +311,14 @@ fn run_applies() {
     let db = setup();
     db.with(|c| {
         let w = world(c);
-        c.execute("UPDATE listing SET market_listing_id = '77' WHERE id = ?1", [w.cm])?;
+        c.execute("UPDATE listing SET market_listing_id = '77' WHERE id = ?1", [w.published])?;
         let run = repricer::run(c, RunTrigger::Manual, None)?;
         assert_eq!(
             (run.changes, run.raised, run.lowered, run.value_delta_cents, run.blocked),
             (3, 1, 2, -700, 0)
         );
-        assert_eq!((price(c, w.cm), status(c, w.cm)), (Some(900), "to_publish".into()));
-        assert_eq!((price(c, w.ct), status(c, w.ct)), (Some(900), "to_publish".into()));
+        assert_eq!((price(c, w.published), status(c, w.published)), (Some(900), "to_publish".into()));
+        assert_eq!((price(c, w.waiting), status(c, w.waiting)), (Some(900), "to_publish".into()));
         assert_eq!((price(c, w.paused), status(c, w.paused)), (Some(300), "paused".into()));
         assert_eq!((price(c, w.error), price(c, w.sold)), (Some(500), Some(500)));
         let id = run.id.unwrap();
@@ -326,7 +332,7 @@ fn run_applies() {
         let change: (Option<i64>, i64, Option<i64>, String, String, String, String) = c.query_row(
             "SELECT old_price_cents, new_price_cents, rule_id, market, rule_name, name, set_code \
              FROM repricing_change WHERE run_id = ?1 AND listing_id = ?2",
-            params![id, w.cm],
+            params![id, w.published],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)),
         )?;
         assert_eq!(
@@ -335,7 +341,7 @@ fn run_applies() {
                 Some(1200),
                 900,
                 Some(w.rule),
-                "cm".into(),
+                "ct".into(),
                 "Market -10".into(),
                 "Sheoldred, the Apocalypse".into(),
                 "DMU".into()
@@ -363,7 +369,7 @@ fn hold_below_cost_and_seller_rounding() {
             [w.sheoldred],
         )?;
         repricer::run(c, RunTrigger::Manual, None)?;
-        assert_eq!(price(c, w.cm), Some(1000)); // 9.00 held at cost 9.80, up to 0.50
+        assert_eq!(price(c, w.published), Some(1000)); // 9.00 held at cost 9.80, up to 0.50
         assert_eq!(price(c, w.paused), Some(300));
         Ok(())
     })
@@ -422,7 +428,7 @@ fn market_rules_and_the_listings_own_market_price() {
     db.with(|c| {
         let w = world(c);
         c.execute(
-            "UPDATE repricing_rule SET markets = 'cm' WHERE id = ?1",
+            "UPDATE repricing_rule SET markets = 'ct' WHERE id = ?1",
             [w.rule],
         )?;
         let foil = item(c, SHEOLDRED, 1, None);
@@ -432,11 +438,11 @@ fn market_rules_and_the_listings_own_market_price() {
             foil,
             L {
                 market_price: Some(Some(3000)),
-                ..l("cm", Some("10.00"), "to_publish")
+                ..l("ct", Some("10.00"), "to_publish")
             },
         );
         repricer::run(c, RunTrigger::Manual, None)?;
-        assert_eq!(price(c, w.ct), Some(1200)); // a CardTrader listing
+        assert_eq!(price(c, w.waiting), Some(900));
         assert_eq!(price(c, fl), Some(2700)); // its own market price 30 - 10%
         Ok(())
     })
@@ -454,10 +460,10 @@ fn no_rule_prices_unpriced_listing_at_market() {
             item(c, BOX, 3, None),
             L {
                 quantity: 3,
-                ..l("cm", None, "to_publish")
+                ..l("ct", None, "to_publish")
             },
         );
-        let waiting = listing(c, item(c, ONE_RING, 1, None), l("cm", None, "to_publish"));
+        let waiting = listing(c, item(c, ONE_RING, 1, None), l("ct", None, "to_publish"));
         let run = repricer::run(c, RunTrigger::Manual, None)?;
         assert_eq!(
             (run.changes, run.raised, run.lowered, run.value_delta_cents),
@@ -465,34 +471,13 @@ fn no_rule_prices_unpriced_listing_at_market() {
         );
         assert_eq!(price(c, unpriced), Some(10000));
         assert_eq!(price(c, waiting), None);
-        assert_eq!(price(c, w.cm), Some(1200)); // priced: kept without a rule
+        assert_eq!(price(c, w.published), Some(1200)); // priced: kept without a rule
         let old: Option<i64> = c.query_row(
             "SELECT old_price_cents FROM repricing_change WHERE run_id = ?1",
             [run.id.unwrap()],
             |r| r.get(0),
         )?;
         assert_eq!(old, None);
-        Ok(())
-    })
-    .unwrap();
-}
-
-#[test]
-fn other_market_ignores_unpriced_listings() {
-    let db = setup();
-    db.with(|c| {
-        let w = world(c);
-        c.execute(
-            "UPDATE repricing_rule SET reference = 'other_market', adjust_pct_hundredths = 0 WHERE id = ?1",
-            [w.rule],
-        )?;
-        c.execute("UPDATE listing SET price_cents = NULL WHERE id = ?1", [w.ct])?;
-        let moved: Vec<(i64, i64)> = repricer::propose(c, None, None)?
-            .iter()
-            .filter_map(|p| p.new_price().map(|n| (p.listing_id, n)))
-            .collect();
-        // the cm listing has no priced other listing; the ct one takes the cm price
-        assert_eq!(moved, vec![(w.ct, 1200)]);
         Ok(())
     })
     .unwrap();
@@ -515,25 +500,25 @@ fn over_time_steps() {
         );
         c.execute(
             "UPDATE listing SET listed_at = ?2 WHERE id = ?1",
-            params![w.cm, ago_days(8)],
+            params![w.published, ago_days(8)],
         )?;
         repricer::run(c, RunTrigger::Manual, None)?;
-        assert_eq!(price(c, w.cm), Some(1080));
+        assert_eq!(price(c, w.published), Some(1080));
         let step: Option<String> = c.query_row(
             "SELECT last_step_at FROM listing WHERE id = ?1",
-            [w.cm],
+            [w.published],
             |r| r.get(0),
         )?;
         assert!(step.is_some());
-        assert_eq!(price(c, w.ct), Some(1200)); // never published: no step
+        assert_eq!(price(c, w.waiting), Some(1200)); // never published: no step
         repricer::run(c, RunTrigger::Manual, None)?;
-        assert_eq!(price(c, w.cm), Some(1080)); // next step in 7 days
+        assert_eq!(price(c, w.published), Some(1080)); // next step in 7 days
         c.execute(
             "UPDATE listing SET last_step_at = ?2 WHERE id = ?1",
-            params![w.cm, ago_days(7)],
+            params![w.published, ago_days(7)],
         )?;
         repricer::run(c, RunTrigger::Manual, None)?;
-        assert_eq!(price(c, w.cm), Some(970)); // 9.72
+        assert_eq!(price(c, w.published), Some(970)); // 9.72
         Ok(())
     })
     .unwrap();
@@ -560,8 +545,6 @@ fn conditions_on_listing_facts() {
             )
             .unwrap();
         };
-        set(c, json!([{"field": "both_markets", "op": "eq", "value": true}]));
-        assert_eq!(moved(c), vec![(w.cm, 900), (w.ct, 900)]);
         set(
             c,
             json!([
@@ -570,14 +553,12 @@ fn conditions_on_listing_facts() {
                 {"field": "cost_known", "op": "eq", "value": false}
             ]),
         );
-        assert_eq!(moved(c), vec![(w.cm, 900), (w.ct, 900)]);
-        c.execute(
-            "UPDATE repricing_rule SET reference = 'other_market', adjust_pct_hundredths = 0 WHERE id = ?1",
-            [w.rule],
-        )?;
-        set(c, json!([{"field": "both_markets", "op": "eq", "value": true}]));
-        c.execute("UPDATE listing SET price_cents = 1100 WHERE id = ?1", [w.ct])?;
-        assert_eq!(moved(c), vec![(w.cm, 1100), (w.ct, 1200)]);
+        assert_eq!(moved(c), vec![(w.published, 900), (w.waiting, 900)]);
+        set(
+            c,
+            json!([{"field": "cost_known", "op": "eq", "value": true}]),
+        );
+        assert_eq!(moved(c), vec![]);
         Ok(())
     })
     .unwrap();
@@ -592,7 +573,7 @@ fn run_skips_market_rule_on_listing_without_market_price() {
         repricer::run(c, RunTrigger::Manual, None)?;
         assert_eq!(price(c, ring), Some(5000)); // no market price: untouched, not 0, not gone
         assert_eq!(status(c, ring), "published");
-        assert_eq!(price(c, w.cm), Some(900));
+        assert_eq!(price(c, w.published), Some(900));
         c.execute("DELETE FROM repricing_rule", [])?;
         add_rule(
             c,
@@ -843,13 +824,13 @@ fn quote_without_price_rule_has_no_price() {
 fn quote_with_rules() {
     let db = setup();
     db.with(|c| {
-        add_rule(
+        let up = add_rule(
             c,
             R {
-                markets: "cm",
+                markets: "ct",
                 reference: "cost",
                 pct: 1000,
-                ..r("cm only")
+                ..r("ct only")
             },
         );
         add_rule(
@@ -871,17 +852,31 @@ fn quote_with_rules() {
             },
         );
         let q = repricer::quote(c, SHEOLDRED, "NM", "EN", false, Some(950), Market::ALL)?;
+        assert_eq!(q.len(), 1);
         assert_eq!(
-            (q[0].price, q[0].rule.as_deref(), q[0].floor_rule.as_deref()),
-            (Some(1045), Some("cm only"), None)
+            (
+                q[0].price,
+                q[0].rule.as_deref(),
+                q[0].floor_rule.as_deref(),
+                q[0].note.as_str()
+            ),
+            (Some(1045), Some("ct only"), None, "")
         );
+        c.execute("UPDATE repricing_rule SET enabled = 0 WHERE id = ?1", [up])?;
+        let q = repricer::quote(c, SHEOLDRED, "NM", "EN", false, Some(950), Market::ALL)?;
         assert_eq!(
-            (q[1].price, q[1].rule.as_deref(), q[1].floor_rule.as_deref()),
-            (Some(1000), Some("all"), Some("floor"))
-        );
-        assert_eq!(
-            (q[0].note.as_str(), q[1].note.as_str()),
-            ("", "Raised to the floor of floor.")
+            (
+                q[0].price,
+                q[0].rule.as_deref(),
+                q[0].floor_rule.as_deref(),
+                q[0].note.as_str()
+            ),
+            (
+                Some(1000),
+                Some("all"),
+                Some("floor"),
+                "Raised to the floor of floor."
+            )
         );
         let none = repricer::quote(c, SHEOLDRED, "NM", "EN", false, None, Market::ALL)?;
         assert_eq!(none[0].price, None); // no cost: the cost rules cannot price it
@@ -934,7 +929,7 @@ async fn quote_endpoint_uses_the_rules() {
     assert_eq!(status, 200, "{body}");
     assert_eq!(
         body["markets"][0],
-        json!({"market": "cm", "price": "10.45", "rule": "up", "floor_rule": null, "note": ""})
+        json!({"market": "ct", "price": "10.45", "rule": "up", "floor_rule": null, "note": ""})
     );
 }
 
@@ -945,20 +940,21 @@ fn put_on_sale_without_price_keeps_the_price() {
     let db = setup();
     db.with(|c| {
         let it = item(c, SHEOLDRED, 3, None);
-        let removed = listing(c, it, l("cm", Some("5.00"), "published"));
+        let removed = listing(c, it, l("ct", Some("5.00"), "published"));
         c.execute(
             "UPDATE listing SET pending_delete = 1, market_listing_id = '77' WHERE id = ?1",
             [removed],
         )?;
-        listings::put_on_sale(c, it, 3, CM, None, 1)?;
+        listings::put_on_sale(c, it, 3, CT, None, 1)?;
         let row: (Option<i64>, String, bool, String) = c.query_row(
             "SELECT price_cents, status, pending_delete, market_listing_id FROM listing WHERE id = ?1",
             [removed],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )?;
         assert_eq!(row, (Some(500), "to_publish".into(), false, "77".into()));
-        let paused = listing(c, it, l("ct", Some("5.00"), "paused"));
-        listings::put_on_sale(c, it, 3, CT, None, 1)?;
+        let other = item(c, SHEOLDRED, 3, None);
+        let paused = listing(c, other, l("ct", Some("5.00"), "paused"));
+        listings::put_on_sale(c, other, 3, CT, None, 1)?;
         let row: (Option<i64>, String, i64) = c.query_row(
             "SELECT price_cents, status, quantity FROM listing WHERE id = ?1",
             [paused],
@@ -993,7 +989,7 @@ fn list_new_copies_and_list_items_use_the_quote() {
         );
         let it = item(c, SHEOLDRED, 3, Some(450));
         let (listed, waiting) = listings::list_new_copies(c, it, Market::ALL, 3)?;
-        assert_eq!(listed, vec!["Cardmarket at €4.50", "CardTrader at €4.95"]);
+        assert_eq!(listed, vec!["CardTrader at €4.95"]);
         assert!(waiting.is_empty());
         let rows: Vec<(String, Option<i64>, i64, String)> = {
             let mut s = c.prepare(
@@ -1005,16 +1001,10 @@ fn list_new_copies_and_list_items_use_the_quote() {
                 .collect::<std::result::Result<_, _>>()?;
             v
         };
-        assert_eq!(
-            rows,
-            vec![
-                ("cm".into(), Some(450), 3, "to_publish".into()),
-                ("ct".into(), Some(495), 3, "to_publish".into())
-            ]
-        );
+        assert_eq!(rows, vec![("ct".into(), Some(495), 3, "to_publish".into())]);
         // no cost: nothing prices it
         let bare = item(c, RAGAVAN, 1, None);
-        assert_eq!(listings::list_items(c, &[bare], &[CM])?, (1, 1));
+        assert_eq!(listings::list_items(c, &[bare], &[CT])?, (1, 1));
         let bare_listing: i64 =
             c.query_row("SELECT id FROM listing WHERE item_id = ?1", [bare], |r| {
                 r.get(0)
@@ -1052,13 +1042,13 @@ async fn add_with_list_on_uses_the_rules_in_the_message() {
     let (status, body) = h
         .add(
             SHEOLDRED,
-            json!({"quantity": 3, "cost": "4.50", "list_on": ["cm", "ct"]}),
+            json!({"quantity": 3, "cost": "4.50", "list_on": ["ct"]}),
         )
         .await;
     assert_eq!(status, 201, "{body}");
     assert_eq!(
         body["messages"][0]["text"],
-        "Added 3× Sheoldred, the Apocalypse. Listed on Cardmarket at €4.50 and CardTrader at €4.95."
+        "Added 3× Sheoldred, the Apocalypse. Listed on CardTrader at €4.95."
     );
 }
 
@@ -1066,10 +1056,10 @@ async fn add_with_list_on_uses_the_rules_in_the_message() {
 
 fn adhoc_world(c: &Connection) -> (i64, i64, i64, i64) {
     let sheoldred = item(c, SHEOLDRED, 2, None);
-    let cm = listing(c, sheoldred, l("cm", Some("12.00"), "published")); // market price 10.00
+    let listed = listing(c, sheoldred, l("ct", Some("12.00"), "published")); // market price 10.00
     let counterspell = item(c, COUNTERSPELL, 3, None);
     let ragavan = item(c, RAGAVAN, 1, None);
-    (sheoldred, cm, counterspell, ragavan)
+    (sheoldred, listed, counterspell, ragavan)
 }
 
 fn adhoc_new(
@@ -1079,9 +1069,10 @@ fn adhoc_new(
     value: i64,
     unit: AdhocUnit,
     basis: AdhocBasis,
-) -> [Option<i64>; 2] {
+) -> Option<i64> {
     let lines = repricer::adhoc(c, &[id], mode, value, unit, basis, Market::ALL).unwrap();
-    [lines[0].new[0].1, lines[0].new[1].1]
+    assert_eq!(lines[0].new.len(), 1);
+    lines[0].new[0].1
 }
 
 #[test]
@@ -1102,13 +1093,9 @@ fn adhoc_market_pct_notes_and_dry_run() {
         let s = by(sheoldred);
         assert_eq!(
             (s.now.clone(), s.new.clone(), s.note.as_str()),
-            (
-                vec![(CM, Some(1200)), (CT, None)],
-                vec![(CM, Some(900)), (CT, None)],
-                "No market price."
-            )
+            (vec![(CT, Some(1200))], vec![(CT, Some(900))], "")
         );
-        assert_eq!(by(counterspell).new, vec![(CM, None), (CT, None)]);
+        assert_eq!(by(counterspell).new, vec![(CT, None)]);
         assert_eq!(by(ragavan).note, "No market price.");
         assert_eq!(price(c, cm), Some(1200));
         assert_eq!(runs(c), 0);
@@ -1121,7 +1108,7 @@ fn adhoc_market_pct_notes_and_dry_run() {
 fn adhoc_modes() {
     let db = setup();
     db.with(|c| {
-        let (sheoldred, _cm, _counterspell, ragavan) = adhoc_world(c);
+        let (sheoldred, _listed, counterspell, ragavan) = adhoc_world(c);
         c.execute(
             "UPDATE collection_item SET cost_cents = 800 WHERE id = ?1",
             [sheoldred],
@@ -1135,7 +1122,7 @@ fn adhoc_modes() {
                 AdhocUnit::Eur,
                 AdhocBasis::Market
             ),
-            [Some(775), Some(775)]
+            Some(775)
         );
         assert_eq!(
             adhoc_new(
@@ -1146,7 +1133,7 @@ fn adhoc_modes() {
                 AdhocUnit::Eur,
                 AdhocBasis::Current
             ),
-            [Some(1100), None]
+            Some(1100)
         );
         assert_eq!(
             adhoc_new(
@@ -1157,7 +1144,7 @@ fn adhoc_modes() {
                 AdhocUnit::Pct,
                 AdhocBasis::Cost
             ),
-            [Some(880), Some(880)]
+            Some(880)
         );
         assert_eq!(
             adhoc_new(
@@ -1168,11 +1155,11 @@ fn adhoc_modes() {
                 AdhocUnit::Pct,
                 AdhocBasis::Market
             ),
-            [Some(1000), None]
+            Some(1000)
         );
         let l = repricer::adhoc(
             c,
-            &[sheoldred],
+            &[counterspell],
             AdhocMode::Change,
             100,
             AdhocUnit::Eur,
@@ -1199,7 +1186,7 @@ fn adhoc_modes() {
 fn adhoc_floors_and_cost() {
     let db = setup();
     db.with(|c| {
-        let (sheoldred, _cm, counterspell, _) = adhoc_world(c);
+        let (sheoldred, _listed, counterspell, _) = adhoc_world(c);
         c.execute("UPDATE settings SET hold_below_cost = 1 WHERE id = 1", [])?;
         c.execute(
             "UPDATE collection_item SET cost_cents = 400 WHERE id = ?1",
@@ -1223,14 +1210,14 @@ fn adhoc_floors_and_cost() {
             Market::ALL,
         )?;
         let s = lines.iter().find(|l| l.item_id == sheoldred).unwrap();
-        assert_eq!(s.new, vec![(CM, Some(800)), (CT, Some(100))]);
+        assert_eq!(s.new, vec![(CT, Some(800))]);
         assert!(
             s.note.contains("raised to the floor of floor"),
             "{}",
             s.note
         );
         let k = lines.iter().find(|l| l.item_id == counterspell).unwrap();
-        assert_eq!(k.new, vec![(CM, Some(400)), (CT, Some(400))]);
+        assert_eq!(k.new, vec![(CT, Some(400))]);
         assert!(k.note.contains("held at cost"), "{}", k.note);
         Ok(())
     })
@@ -1238,10 +1225,11 @@ fn adhoc_floors_and_cost() {
 }
 
 #[test]
-fn adhoc_apply_one_market_and_records_an_adhoc_run() {
+fn adhoc_apply_creates_listings_and_records_an_adhoc_run() {
     let db = setup();
     db.with(|c| {
-        let (sheoldred, cm, counterspell, ragavan) = adhoc_world(c);
+        let (sheoldred, listed, counterspell, ragavan) = adhoc_world(c);
+        c.execute("DELETE FROM listing WHERE id = ?1", [listed])?;
         c.execute("UPDATE collection_item SET cost_cents = 1000 WHERE id = ?1", [sheoldred])?;
         c.execute("UPDATE collection_item SET cost_cents = 333 WHERE id = ?1", [counterspell])?;
         let lines = repricer::adhoc(
@@ -1254,7 +1242,6 @@ fn adhoc_apply_one_market_and_records_an_adhoc_run() {
             &[CT],
         )?;
         assert_eq!(repricer::apply_adhoc(c, &lines)?, 2);
-        assert_eq!(price(c, cm), Some(1200)); // Cardmarket not chosen
         let (p, q, st): (Option<i64>, i64, String) = c.query_row(
             "SELECT price_cents, quantity, status FROM listing WHERE item_id = ?1 AND market = 'ct'",
             [sheoldred],
@@ -1287,7 +1274,7 @@ fn adhoc_apply_one_market_and_records_an_adhoc_run() {
 fn adhoc_apply_updates_a_published_listing_and_prices_an_unpriced_one() {
     let db = setup();
     db.with(|c| {
-        let (sheoldred, cm, ..) = adhoc_world(c);
+        let (sheoldred, listed, ..) = adhoc_world(c);
         let lines = repricer::adhoc(
             c,
             &[sheoldred],
@@ -1295,20 +1282,14 @@ fn adhoc_apply_updates_a_published_listing_and_prices_an_unpriced_one() {
             -1000,
             AdhocUnit::Pct,
             AdhocBasis::Market,
-            &[CM],
+            &[CT],
         )?;
         repricer::apply_adhoc(c, &lines)?;
-        assert_eq!((price(c, cm), status(c, cm)), (Some(900), "to_publish".into()));
-        let ct: bool = c.query_row(
-            "SELECT EXISTS(SELECT 1 FROM listing WHERE item_id = ?1 AND market = 'ct')",
-            [sheoldred],
-            |r| r.get(0),
-        )?;
-        assert!(!ct);
+        assert_eq!((price(c, listed), status(c, listed)), (Some(900), "to_publish".into()));
         c.execute("DELETE FROM repricing_run", [])?;
         c.execute(
             "UPDATE listing SET price_cents = NULL, status = 'to_publish' WHERE id = ?1",
-            [cm],
+            [listed],
         )?;
         let lines = repricer::adhoc(
             c,
@@ -1317,10 +1298,10 @@ fn adhoc_apply_updates_a_published_listing_and_prices_an_unpriced_one() {
             -1000,
             AdhocUnit::Pct,
             AdhocBasis::Market,
-            &[CM],
+            &[CT],
         )?;
         assert_eq!(repricer::apply_adhoc(c, &lines)?, 1);
-        assert_eq!(price(c, cm), Some(900));
+        assert_eq!(price(c, listed), Some(900));
         let (delta, old): (i64, Option<i64>) = c.query_row(
             "SELECT r.value_delta_cents, c.old_price_cents FROM repricing_run r JOIN repricing_change c ON c.run_id = r.id",
             [],
@@ -1339,7 +1320,6 @@ fn rows(listing_id: i64, price: Option<&str>) -> PriceRow {
         listing_id,
         price: price.map(str::to_owned),
         offers: Some(3),
-        cm_product_id: None,
         ct_blueprint_id: None,
     }
 }
@@ -1350,22 +1330,12 @@ fn sync_reprice_uses_the_rules_and_records_a_sync_run() {
     db.with(|c| {
         let it = item(c, SHEOLDRED, 1, None);
         let published = listing(c, it, l("ct", Some("12.00"), "published"));
-        let other = listing(c, it, l("cm", Some("12.00"), "published"));
         add_rule(c, r("Market -10"));
-        let r = prices::record(
-            c,
-            CT,
-            &[rows(published, Some("10.00")), rows(other, Some("10.00"))],
-            &[],
-        )?;
-        assert_eq!(r.repriced, 1); // only CardTrader's prices phase
+        let r = prices::record(c, CT, &[rows(published, Some("10.00"))], &[])?;
+        assert_eq!(r.repriced, 1);
         assert_eq!(
             (price(c, published), status(c, published)),
             (Some(900), "to_publish".into())
-        );
-        assert_eq!(
-            (price(c, other), status(c, other)),
-            (Some(1200), "published".into())
         );
         let (trigger, changes, id): (String, i64, i64) =
             c.query_row("SELECT trigger, changes, id FROM repricing_run", [], |r| {
@@ -1490,7 +1460,7 @@ fn engine_rules_reads_the_stored_rules() {
             c,
             R {
                 round_to: "0.50",
-                markets: "cm",
+                markets: "ct",
                 interval: Some(3),
                 draft: true,
                 ..r("a")
@@ -1526,7 +1496,7 @@ fn adhoc_pct_rounds_once_at_the_step() {
             -4504,
             AdhocUnit::Pct,
             AdhocBasis::Market,
-            &[CM],
+            &[CT],
         )?;
         assert_eq!(lines[0].new[0].1, Some(500));
         c.execute(
@@ -1534,7 +1504,7 @@ fn adhoc_pct_rounds_once_at_the_step() {
             [],
         )?;
         let counterspell = item(c, COUNTERSPELL, 1, None);
-        listing(c, counterspell, l("cm", Some("3.00"), "published")); // market 3.33
+        listing(c, counterspell, l("ct", Some("3.00"), "published")); // market 3.33
         let lines = repricer::adhoc(
             c,
             &[counterspell],
@@ -1542,7 +1512,7 @@ fn adhoc_pct_rounds_once_at_the_step() {
             -8660,
             AdhocUnit::Pct,
             AdhocBasis::Market,
-            &[CM],
+            &[CT],
         )?;
         assert_eq!(lines[0].new[0].1, Some(40));
         Ok(())
@@ -1580,7 +1550,7 @@ fn adhoc_sub_cent_candidate_is_compared_to_the_floor_exactly() {
             -9004,
             AdhocUnit::Pct,
             AdhocBasis::Market,
-            &[CM],
+            &[CT],
         )?;
         let (_, outcome) = &lines[0].outcomes[0];
         assert!(outcome.blocked_by_floor);
