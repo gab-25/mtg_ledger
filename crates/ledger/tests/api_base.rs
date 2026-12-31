@@ -270,7 +270,8 @@ async fn me_has_the_ui_shape() {
     assert!(me["user"]["date_joined"].is_string());
     assert_eq!(me["counts"]["copies"], 0);
     assert_eq!(me["markets"][0]["code"], "cm");
-    assert_eq!(me["markets"][0]["status"], "never");
+    // migration 0009 deletes the seeded Cardmarket connection row
+    assert_eq!(me["markets"][0]["status"], "off");
     assert_eq!(me["markets"][1]["code"], "ct");
     assert_eq!(me["extension"]["paired"], true);
 }

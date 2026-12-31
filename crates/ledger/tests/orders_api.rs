@@ -382,15 +382,15 @@ async fn orders_tabs_and_stats() {
         json!({"key": "to_pack", "label": "To pack", "count": 4})
     );
     assert_eq!(data["orders_synced_at"], Value::Null);
-    exec(&h, "UPDATE market_connection SET orders_synced_at = '2026-12-01T10:00:00.000000+00:00' WHERE market = 'cm'", []);
     exec(&h, "UPDATE market_connection SET orders_synced_at = '2026-12-02T10:00:00.000000+00:00' WHERE market = 'ct'", []);
     assert_eq!(
         orders(&h, "").await["orders_synced_at"],
         "2026-12-02T10:00:00.000000+00:00"
     );
+    // migration 0009 deleted the Cardmarket connection: nothing has been synced from there
     assert_eq!(
         orders(&h, "market=cm").await["orders_synced_at"],
-        "2026-12-01T10:00:00.000000+00:00"
+        Value::Null
     );
 }
 

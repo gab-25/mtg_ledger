@@ -279,7 +279,8 @@ async fn settings_validation() {
 async fn me_markets_reflect_connections() {
     let h = harness().await;
     let body = me(&h).await;
-    assert_eq!(body["markets"][0]["status"], "never");
+    // migration 0009 deletes the seeded Cardmarket connection row
+    assert_eq!(body["markets"][0]["status"], "off");
     assert_eq!(
         body["extension"],
         json!({"paired": true, "last_seen_at": null})
