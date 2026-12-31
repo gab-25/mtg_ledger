@@ -1,5 +1,5 @@
 // Posting a site's own HTML forms from an agent: the fields as the browser would send them (hidden anti-CSRF tokens
-// included), with overrides. Used by the Cardmarket and CardTrader agents.
+// included), with overrides. Used by the Cardmarket agent.
 
 import { challengedMessage, isCloudflareChallenge } from "../markets/cloudflare";
 

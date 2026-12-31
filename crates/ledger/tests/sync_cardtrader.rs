@@ -17,8 +17,7 @@ use ledger::sync::prices_phase::{read_prices, seller_name};
 use ledger::sync::types::*;
 use serde_json::{json, Value};
 
-const BLUEPRINTS: &str =
-    include_str!("../../../market-agents/test/fixtures/cardtrader/manasearch-blueprints.json");
+const BLUEPRINTS: &str = include_str!("fixtures/cardtrader/manasearch-blueprints.json");
 
 fn blueprints() -> Vec<CtBlueprint> {
     serde_json::from_str(BLUEPRINTS).unwrap()

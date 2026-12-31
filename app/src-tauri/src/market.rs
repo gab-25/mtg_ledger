@@ -26,7 +26,6 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(120);
 const CHALLENGE_TIMEOUT: Duration = Duration::from_secs(5);
 
 const CARDMARKET_AGENT: &str = include_str!("../../../market-agents/dist/cardmarket-agent.js");
-const CARDTRADER_AGENT: &str = include_str!("../../../market-agents/dist/cardtrader-agent.js");
 
 // Same markers as the extension's `isChallenge` (background.ts).
 const CHALLENGE_MARKERS: &str = "#challenge-running, #challenge-form, #challenge-stage";
@@ -119,7 +118,18 @@ fn not_loaded(market: MarketCode) -> String {
 fn agent_global(market: MarketCode) -> &'static str {
     match market {
         MarketCode::Cm => "__cardledgerAgent",
-        MarketCode::Ct => "__cardledgerCtAgent",
+        // No window, no agent: `no_window` stops CardTrader before anything gets here.
+        MarketCode::Ct => "",
+    }
+}
+
+/// CardTrader goes through its API (`ledger::cardtrader`); only Cardmarket has a market window.
+fn no_window(market: MarketCode) -> Result<()> {
+    match market {
+        MarketCode::Cm => Ok(()),
+        MarketCode::Ct => Err(Error::Source(
+            "CardTrader does not use a market window.".into(),
+        )),
     }
 }
 
@@ -287,6 +297,7 @@ fn tauri_err(e: tauri::Error) -> Error {
 #[async_trait]
 impl MarketDriver for TauriDriver {
     async fn create(&self, market: MarketCode, url: &str) -> Result<TabId> {
+        no_window(market)?;
         let n = self.next_tab.fetch_add(1, Ordering::Relaxed);
         let tab = TabId(n);
         let label = window_label(market, n);
@@ -445,11 +456,8 @@ impl MarketDriver for TauriDriver {
         let Some((_, window)) = self.window(tab) else {
             return Ok(());
         };
-        let bundle = match market {
-            MarketCode::Cm => CARDMARKET_AGENT,
-            MarketCode::Ct => CARDTRADER_AGENT,
-        };
-        window.eval(bundle).map_err(tauri_err)
+        no_window(market)?;
+        window.eval(CARDMARKET_AGENT).map_err(tauri_err)
     }
 
     async fn call(&self, tab: TabId, req: Value) -> Result<Value> {
@@ -546,11 +554,17 @@ mod tests {
     fn market_windows_use_separate_data_dirs() {
         let base = Path::new("/data/mtg-ledger");
         let cm = webview_data_dir(base, MarketCode::Cm);
-        let ct = webview_data_dir(base, MarketCode::Ct);
         assert_eq!(cm, Path::new("/data/mtg-ledger/webview/market-cm"));
-        assert_eq!(ct, Path::new("/data/mtg-ledger/webview/market-ct"));
-        assert_ne!(cm, ct);
-        assert_eq!(window_label(MarketCode::Ct, 7), "market-ct-7");
+        assert_eq!(window_label(MarketCode::Cm, 7), "market-cm-7");
+    }
+
+    #[test]
+    fn cardtrader_has_no_market_window() {
+        assert!(no_window(MarketCode::Cm).is_ok());
+        assert_eq!(
+            no_window(MarketCode::Ct).unwrap_err().to_string(),
+            "CardTrader does not use a market window."
+        );
     }
 
     #[test]
@@ -567,10 +581,9 @@ mod tests {
     #[test]
     fn agent_globals_match_the_agents() {
         assert_eq!(agent_global(MarketCode::Cm), "__cardledgerAgent");
-        assert_eq!(agent_global(MarketCode::Ct), "__cardledgerCtAgent");
         assert_eq!(
-            not_loaded(MarketCode::Ct),
-            "The MTG Ledger agent is not loaded in the CardTrader tab."
+            not_loaded(MarketCode::Cm),
+            "The MTG Ledger agent is not loaded in the Cardmarket tab."
         );
     }
 }
