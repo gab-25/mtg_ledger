@@ -185,6 +185,37 @@ async fn create_products_bulk_creates_with_the_tag_and_waits_for_the_job() {
 }
 
 #[tokio::test]
+async fn create_products_sends_mint_as_near_mint_and_no_foil_property_for_a_non_foil_card() {
+    let server = MockServer::start().await;
+    // Magic singles have no "Mint" condition, and a blueprint without `mtg_foil` (tokens) refuses it in strict
+    // mode: a non-foil card leaves it out (CardTrader's default is non-foil).
+    Mock::given(method("POST"))
+        .and(path("/products/bulk_create"))
+        .and(body_json(json!({"products": [
+            {"blueprint_id": 13, "quantity": 1, "price": 2.0, "user_data_field": "mtgledger:9", "error_mode": "strict",
+             "properties": {"condition": "Near Mint", "mtg_language": "en"}},
+        ]})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"job": "abc-123"})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    mount(
+        &server,
+        "/jobs/abc-123",
+        r#"{"state":"completed","results":[{"result":"ok","job_index":0,"product_id":1}]}"#,
+    )
+    .await;
+    let rows = json!([{"listingId": 9, "blueprintId": 13, "quantity": 1, "price": "2", "condition": "M",
+        "language": "EN", "foil": false, "comment": "", "isProduct": false}]);
+    let v = agent(&server)
+        .call(json!({"cmd": "createProducts", "rows": rows}))
+        .await
+        .unwrap();
+    assert_eq!(v["created"], 1);
+    assert_eq!(v["errors"], json!([]));
+}
+
+#[tokio::test]
 async fn create_products_reports_rejected_rows() {
     let server = MockServer::start().await;
     mount_bulk_create(&server).await;
@@ -277,6 +308,53 @@ async fn update_and_delete_use_the_single_product_endpoints() {
     a.call(json!({"cmd": "deleteProduct", "productId": "56", "blueprintId": 13}))
         .await
         .unwrap();
+}
+
+/// The properties `updateProduct` sends for a card (`foil`) whose product has `props` (`None`: not known).
+async fn update_properties(foil: bool, props: Option<Value>) -> Value {
+    let server = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .and(path("/products/55"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"result": "ok"})))
+        .mount(&server)
+        .await;
+    let mut req = json!({
+        "cmd": "updateProduct", "productId": "55", "blueprintId": 13, "quantity": 1, "price": "2",
+        "condition": "M", "language": "EN", "foil": foil, "comment": "", "isProduct": false,
+    });
+    if let Some(p) = props {
+        req["current"] = json!({"blueprint_id": 13, "tag": "", "properties_hash": p});
+    }
+    agent(&server).call(req).await.unwrap();
+    let sent = server.received_requests().await.unwrap();
+    let body: Value = serde_json::from_slice(&sent[0].body).unwrap();
+    body["properties"].clone()
+}
+
+#[tokio::test]
+async fn update_product_sends_the_foil_property_only_for_a_foil_card_or_a_product_that_has_it() {
+    assert_eq!(
+        update_properties(false, None).await,
+        json!({"condition": "Near Mint", "mtg_language": "en"})
+    );
+    assert_eq!(
+        update_properties(true, None).await,
+        json!({"condition": "Near Mint", "mtg_language": "en", "mtg_foil": true})
+    );
+    let no_foil = json!({"condition": "Near Mint", "mtg_language": "en"});
+    assert_eq!(
+        update_properties(false, Some(no_foil.clone())).await,
+        json!({"condition": "Near Mint", "mtg_language": "en"})
+    );
+    assert_eq!(
+        update_properties(true, Some(no_foil)).await,
+        json!({"condition": "Near Mint", "mtg_language": "en", "mtg_foil": true})
+    );
+    let foil = json!({"condition": "Near Mint", "mtg_language": "en", "mtg_foil": true});
+    assert_eq!(
+        update_properties(false, Some(foil)).await,
+        json!({"condition": "Near Mint", "mtg_language": "en", "mtg_foil": false})
+    );
 }
 
 #[tokio::test]

@@ -513,10 +513,10 @@ fn language_from_ct(value: &str) -> String {
     .to_string()
 }
 
+/// Magic singles have no "Mint" on CardTrader: Mint goes as Near Mint, its best condition.
 fn condition_to_ct(code: &str) -> Option<&'static str> {
     Some(match code {
-        "M" => "Mint",
-        "NM" => "Near Mint",
+        "M" | "NM" => "Near Mint",
         "EX" => "Slightly Played",
         "GD" => "Moderately Played",
         "LP" | "PL" => "Played",
@@ -583,13 +583,16 @@ fn language_property(req: &Value) -> Result<Option<String>> {
         .ok_or_else(|| Error::Source(format!("Unknown language \"{code}\" for CardTrader.")))
 }
 
-/// One product of `bulk_create`. Sealed products have no condition and no foil.
+/// One product of `bulk_create`. Sealed products have no condition and no foil; `mtg_foil` goes only for a foil card
+/// (non-foil is CardTrader's default, and strict mode refuses it on a blueprint without the property, e.g. tokens).
 fn create_body(row: &Value, listing_id: i64) -> Result<Value> {
     let sealed = flag(row.get("isProduct"));
     let mut properties = serde_json::Map::new();
     if !sealed {
         properties.insert("condition".into(), json!(condition_property(row)?));
-        properties.insert("mtg_foil".into(), json!(flag(row.get("foil"))));
+        if flag(row.get("foil")) {
+            properties.insert("mtg_foil".into(), json!(true));
+        }
     }
     if let Some(language) = language_property(row)? {
         properties.insert("mtg_language".into(), json!(language));
@@ -620,7 +623,8 @@ fn product_id(req: &Value) -> Result<String> {
 }
 
 /// The body of `PUT /products/:id`: quantity, price, description and the properties the product has (named as in
-/// its own `properties_hash`, `current`; the usual names without it).
+/// its own `properties_hash`, `current`; the usual names without it). The foil property goes when the product has
+/// one (its new value), else only for a foil card, as in `create_body`.
 fn update_body(req: &Value) -> Result<Value> {
     let sealed = flag(req.get("isProduct"));
     let props = req
@@ -639,12 +643,19 @@ fn update_body(req: &Value) -> Result<Value> {
     if let (Some(name), Some(language)) = (language_name, language_property(req)?) {
         properties.insert(name, json!(language));
     }
-    let foil_name = match &props {
-        Some(p) => p.keys().find(|k| k.ends_with("_foil")).cloned(),
-        None => Some("mtg_foil".to_string()),
-    };
-    if let (false, Some(name)) = (sealed, foil_name) {
-        properties.insert(name, json!(flag(req.get("foil"))));
+    let foil = flag(req.get("foil"));
+    let own_foil = props
+        .as_ref()
+        .and_then(|p| p.keys().find(|k| k.ends_with("_foil")).cloned());
+    match (sealed, own_foil) {
+        (true, _) => {}
+        (false, Some(name)) => {
+            properties.insert(name, json!(foil));
+        }
+        (false, None) if foil => {
+            properties.insert("mtg_foil".into(), json!(true));
+        }
+        (false, None) => {}
     }
     Ok(json!({
         "quantity": req.get("quantity").and_then(Value::as_i64).unwrap_or(0),
