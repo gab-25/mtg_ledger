@@ -20,6 +20,8 @@ fn row(id: &str, name: &str, number: &str, set_code: &str, variant: &str, rarity
         image_large_url: String::new(),
         source_key: String::new(),
         source_cardmarket_id: None,
+        price_eur_cents: None,
+        price_eur_foil_cents: None,
     }
 }
 

@@ -354,3 +354,23 @@ async fn stalled_download_times_out_and_leaves_no_bulk_file() {
         .collect();
     assert!(left.is_empty(), "left: {left:?}");
 }
+
+#[tokio::test]
+async fn prices_are_eur_cents() {
+    let data = fetched().await;
+    let lotus = row(&data, "mtg:lea:161");
+    assert_eq!(
+        (lotus.price_eur_cents, lotus.price_eur_foil_cents),
+        (Some(1_234_567), None)
+    );
+    let normal = row(&data, "mtg:lea:202");
+    assert_eq!(
+        (normal.price_eur_cents, normal.price_eur_foil_cents),
+        (Some(35), Some(120))
+    );
+    let no_prices = row(&data, "mtg:lea:201");
+    assert_eq!(
+        (no_prices.price_eur_cents, no_prices.price_eur_foil_cents),
+        (None, None)
+    );
+}

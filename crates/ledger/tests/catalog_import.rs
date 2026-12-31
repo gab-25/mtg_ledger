@@ -26,6 +26,8 @@ fn row(set: &str, number: &str, name: &str) -> Row {
         image_large_url: "l".into(),
         source_key: String::new(),
         source_cardmarket_id: None,
+        price_eur_cents: None,
+        price_eur_foil_cents: None,
     }
 }
 
@@ -466,4 +468,27 @@ fn a_printing_used_only_by_a_scan_line_is_retired_not_deleted() {
         count(&db, "SELECT COUNT(*) FROM printing WHERE id = 'mtg:a:3'"),
         0
     );
+}
+
+#[test]
+fn prices_are_stored_and_overwritten() {
+    let db = Db::open_in_memory().unwrap();
+    let sets = vec![set("lea", None)];
+    let mut first = row("lea", "161", "Black Lotus");
+    first.price_eur_cents = Some(500);
+    first.price_eur_foil_cents = Some(900);
+    import(&db, &sets, &[first], &MatchResult::default(), today()).unwrap();
+    let mut second = row("lea", "161", "Black Lotus");
+    second.price_eur_foil_cents = Some(950);
+    import(&db, &sets, &[second], &MatchResult::default(), today()).unwrap();
+    let prices: (Option<i64>, Option<i64>) = db
+        .with(|c| {
+            Ok(c.query_row(
+                "SELECT price_eur_cents, price_eur_foil_cents FROM printing WHERE id = 'mtg:lea:161'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(prices, (None, Some(950)));
 }
