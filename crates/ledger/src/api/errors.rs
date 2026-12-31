@@ -24,6 +24,8 @@ pub enum ApiError {
     Closed,
     /// 503 `service_missing`: something the action needs is not there (yet).
     ServiceMissing(String),
+    /// 502 `bad_gateway`: an outside service did not answer as needed.
+    BadGateway(String),
     /// 415 `unsupported_media_type`: the request body is not of the kind the endpoint reads.
     UnsupportedMediaType(String),
     /// 400 `parse_error`: the JSON body does not parse.
@@ -57,6 +59,7 @@ impl IntoResponse for ApiError {
             ApiError::ServiceMissing(msg) => {
                 detail(StatusCode::SERVICE_UNAVAILABLE, &msg, "service_missing")
             }
+            ApiError::BadGateway(msg) => detail(StatusCode::BAD_GATEWAY, &msg, "bad_gateway"),
             ApiError::UnsupportedMediaType(kind) => detail(
                 StatusCode::UNSUPPORTED_MEDIA_TYPE,
                 &format!("Unsupported media type \"{kind}\" in request."),

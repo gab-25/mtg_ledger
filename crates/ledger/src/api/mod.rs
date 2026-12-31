@@ -52,6 +52,8 @@ pub struct AppState {
     /// The app's data directory: the recognition index lives under `vision/`.
     pub data_dir: PathBuf,
     pub ui_dir: Option<PathBuf>,
+    /// The CardTrader API base URL (tests point it at a mock server).
+    pub ct_api_base: String,
 }
 
 async fn api_not_found() -> ApiError {
@@ -66,6 +68,12 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/account/settings/",
             get(account::settings).put(account::update_settings),
+        )
+        .route(
+            "/account/cardtrader/",
+            get(account::cardtrader)
+                .put(account::set_cardtrader)
+                .delete(account::clear_cardtrader),
         )
         .route("/images/{id}/{size}", get(images::image))
         .route("/choices/", get(collection::choices))

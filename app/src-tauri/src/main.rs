@@ -134,6 +134,7 @@ fn main() {
                 media_dir: data_dir.join("media"),
                 data_dir: data_dir.clone(),
                 ui_dir,
+                ct_api_base: ledger::cardtrader::client::API_BASE.to_string(),
             };
             let port = if dev { DEV_API_PORT } else { 0 };
             let addr = SocketAddr::from(([127, 0, 0, 1], port));

@@ -54,6 +54,7 @@ async fn harness() -> Harness {
         media_dir: dir.path().join("media"),
         data_dir: dir.path().to_path_buf(),
         ui_dir: Some(ui_dir),
+        ct_api_base: ledger::cardtrader::client::API_BASE.to_string(),
     });
     Harness {
         app,
@@ -405,6 +406,7 @@ async fn serve_binds_a_random_port() {
         media_dir: h._dir.path().join("media"),
         data_dir: h._dir.path().to_path_buf(),
         ui_dir: None,
+        ct_api_base: ledger::cardtrader::client::API_BASE.to_string(),
     };
     let (addr, handle) = ledger::api::serve(state, "127.0.0.1:0".parse().unwrap())
         .await
@@ -455,6 +457,7 @@ async fn serve_refuses_non_loopback_addresses() {
         media_dir: h._dir.path().join("media"),
         data_dir: h._dir.path().to_path_buf(),
         ui_dir: None,
+        ct_api_base: ledger::cardtrader::client::API_BASE.to_string(),
     };
     assert!(ledger::api::serve(state, "0.0.0.0:0".parse().unwrap())
         .await
