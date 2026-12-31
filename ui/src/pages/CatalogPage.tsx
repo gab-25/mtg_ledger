@@ -20,14 +20,14 @@ import { cn } from "@/lib/utils";
 import RetiredBadge from "../components/RetiredBadge";
 import PageState from "../components/PageState";
 import Pager from "../components/Pager";
-import { categoryLabel, intcomma } from "../format";
+import { categoryLabel, dateLong, euro, intcomma } from "../format";
 import CatalogUpdate from "../components/CatalogUpdate";
 import AddFromCatalog from "./AddFromCatalog";
 import CardPreview from "../components/CardPreview";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 
 /** The orderings of the API, as the result line names them. */
-const ORDERINGS: Record<string, string> = { name: "name", year: "year", stock: "stock", sold: "sold" };
+const ORDERINGS: Record<string, string> = { name: "name", year: "year", stock: "stock", sold: "sold", price: "price" };
 
 /** After an add the next search starts at once: focus on the search box, its text selected. */
 function focusSearch() {
@@ -94,6 +94,16 @@ const columns = (rarities: string[], open: (p: Printing) => CatalogSearch, onAdd
     id: "sold", header: "Sold 30d",
     meta: { sort: "sold", filters: [{ kind: "range", param: "sold", label: "Sold 30d" }], align: "right", className: cn(NUM, "text-[13px] text-muted-foreground") },
     cell: ({ row: { original: p } }) => p.sold_30d ?? "—",
+  },
+  {
+    id: "price", header: "Price",
+    meta: { sort: "price", filters: [{ kind: "range", param: "price", label: "Price (€)" }], align: "right", className: cn(NUM, "text-[13px]") },
+    cell: ({ row: { original: p } }) => (
+      <div className="flex flex-col items-end">
+        <span>{p.price_eur ? euro(p.price_eur, 2) : "—"}</span>
+        {p.price_eur_foil && <span className="text-[11.5px] text-muted-foreground">foil {euro(p.price_eur_foil, 2)}</span>}
+      </div>
+    ),
   },
   {
     id: "add", header: () => <span className="sr-only">Add</span>, meta: { align: "right", className: "text-right" },
@@ -220,15 +230,25 @@ export default function CatalogPage() {
               </TableFoot>
             </div>
           </section>
-          {selected && <PrintingDetail p={selected} closeSearch={selectSearch(null)} />}
+          {selected && (
+            <PrintingDetail p={selected} closeSearch={selectSearch(null)} pricesUpdatedAt={listed.prices_updated_at ?? null} />
+          )}
         </div>
       )}
     </>
   );
 }
 
-/** The aside of the selected printing: image, where it comes from, the copies held and the actions. */
-function PrintingDetail({ p, closeSearch }: { p: Printing; closeSearch: CatalogSearch }) {
+/** "€0.35 · foil €1.20", one of the two, or "No price". */
+function pricesLabel(p: Printing): string {
+  const prices = [p.price_eur && euro(p.price_eur, 2), p.price_eur_foil && `foil ${euro(p.price_eur_foil, 2)}`].filter(Boolean);
+  return prices.length ? prices.join(" · ") : "No price";
+}
+
+/** The aside of the selected printing: image, where it comes from, the prices, the copies held and the actions. */
+function PrintingDetail({ p, closeSearch, pricesUpdatedAt }: {
+  p: Printing; closeSearch: CatalogSearch; pricesUpdatedAt: string | null;
+}) {
   const held = p.owned_qty ?? 0;
   return (
     <aside aria-label="Printing detail"
@@ -255,6 +275,10 @@ function PrintingDetail({ p, closeSearch }: { p: Printing; closeSearch: CatalogS
         </div>
       </div>
       <div className="flex flex-col gap-2 p-4">
+        <div className="flex flex-col gap-0.5">
+          <span className="font-mono text-[13px] font-medium tabular-nums">{pricesLabel(p)}</span>
+          {pricesUpdatedAt && <span className={HINT}>Scryfall prices of {dateLong(pricesUpdatedAt)}</span>}
+        </div>
         <span className="text-[13px]">
           {held > 0 ? (
             <>

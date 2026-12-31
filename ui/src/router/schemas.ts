@@ -17,7 +17,7 @@ const ymd = z.string().refine(isYmd).optional().catch(undefined);
 export const COLLECTION_ORDERING = [
   "name", "cond", "lang", "location", "lot", "qty", "cost", "margin", "listing", "added",
 ] as const;
-export const CATALOG_ORDERING = ["name", "year", "stock", "sold"] as const;
+export const CATALOG_ORDERING = ["name", "year", "stock", "sold", "price"] as const;
 export const LISTING_ORDERING = ["name", "market", "qty", "price", "market_price", "vs_market", "listed", "status"] as const;
 export const ORDER_ORDERING = ["code", "market", "buyer", "items", "value", "paid"] as const;
 export const SHIPMENT_ORDERING = ["code", "market", "buyer", "shipped", "value", "expected"] as const;
@@ -141,6 +141,7 @@ export const catalogSearch = z.object({
   ...range("year"),
   ...range("stock"),
   ...range("sold"),
+  ...range("price"),
   ordering: ordering(CATALOG_ORDERING),
   page: id,
   p: text,

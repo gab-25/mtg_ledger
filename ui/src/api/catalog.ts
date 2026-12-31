@@ -1,5 +1,5 @@
-// /api/catalog/: every printing of the catalog, cards and sealed, with the user's copies (the catalog holds no
-// prices: market prices are read per listing from the market windows).
+// /api/catalog/: every printing of the catalog, cards and sealed, with the user's copies and Scryfall's EUR prices
+// (stored at each catalog update; a listing's market price comes from the market sync, not from here).
 import type { Page } from "./collection";
 import { queryString, request } from "./client";
 import type { PrintingKind } from "./types";
@@ -32,11 +32,14 @@ export type Printing = PrintingFields & {
   sold_30d: number | null;
   /** Locations holding the user's copies of this printing. */
   owned_locations: string[];
+  /** Scryfall's EUR prices ("0.35"), null when Scryfall has none (always for sealed products). */
+  price_eur: string | null;
+  price_eur_foil: string | null;
 };
 
 export type CatalogFilters = {
   q: string; set: string; number: string; kind: string; category: string; owned: boolean;
-  /** Exact rarity ("" = any) and ordering "name" | "year" | "" (default: relevance, or the latest releases). */
+  /** Exact rarity ("" = any) and ordering "name" | "year" | "stock" | "sold" | "price" | "" (default: relevance, or the latest releases). */
   rarity: string; ordering: string;
 };
 
@@ -46,6 +49,8 @@ export type CatalogPage = Page<Printing> & {
   rarities?: string[];
   /** With no results: a close product name to suggest ("Did you mean"), null when none. */
   suggestion?: string | null;
+  /** When Scryfall published the prices shown (the catalog's bulk file), null before a catalog update stores them. */
+  prices_updated_at?: string | null;
 };
 
 /**

@@ -52,10 +52,11 @@ describe("table schemas", () => {
       .toEqual({ view: "all" });
   });
 
-  it("keeps the old catalog ordering", () => {
+  it("keeps the old catalog ordering, with the Scryfall price and without the old trend", () => {
     expect(catalogSearch.parse({ ordering: "year" }).ordering).toBe("year");
     expect(catalogSearch.parse({ ordering: "-stock" }).ordering).toBe("-stock");
-    expect(catalogSearch.parse({ ordering: "price" }).ordering).toBeUndefined();
+    expect(catalogSearch.parse({ ordering: "-price" }).ordering).toBe("-price");
+    expect(catalogSearch.parse({ ordering: "-trend" }).ordering).toBeUndefined();
   });
 
   it("listings take status and market lists", () => {
