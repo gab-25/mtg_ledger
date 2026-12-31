@@ -1,4 +1,5 @@
 //! The sync of a market as a backend job: prices phase, plan, the market's adapter, release of the window, report.
+//! Cardmarket runs in a market window; CardTrader through its API (`cardtrader::agent`), without a window.
 //! One job per market (the two can run together); the status is polled through [`SyncJobs::status`].
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -13,7 +14,7 @@ use super::driver::MarketDriver;
 use super::lock::MarketLocks;
 use super::plan::plan;
 use super::price_guide::PriceGuideSource;
-use super::prices::{needed, needed_all, record};
+use super::prices::{needed_all, record};
 use super::prices_phase::{read_cm_prices, read_prices, seller_name};
 use super::report::apply;
 use super::session::{needs_user, open_session, AgentCall, MarketSession};
@@ -21,6 +22,8 @@ use super::types::{
     ChangeResult, LookupCount, MarketCode, MarketRunOutput, Report, ReportResponse,
 };
 use super::{log, Level};
+use crate::cardtrader::agent_of;
+pub use crate::cardtrader::CtConfig;
 use crate::domain::Market;
 use crate::orders::ship::ShipJobs;
 use crate::{Db, Error, Result};
@@ -98,7 +101,7 @@ pub struct SyncStatus {
     pub market: MarketCode,
     pub state: SyncState,
     pub phase: Option<SyncPhase>,
-    /// The market's window waits for the user (log in, a check that needs a human).
+    /// The user must act: log in or pass a check in the market's window, or fix the CardTrader token in the Settings.
     pub needs_user: bool,
     pub started_at: Option<String>,
     pub finished_at: Option<String>,
@@ -159,6 +162,8 @@ struct Inner {
     ship: ShipJobs,
     /// Where Cardmarket's prices come from; none: the Cardmarket prices phase is skipped.
     price_guide: OnceLock<Arc<dyn PriceGuideSource>>,
+    /// CardTrader's API and token, shared with the ship job; none: CardTrader runs fail for the missing token.
+    ct_config: Arc<OnceLock<CtConfig>>,
 }
 
 impl Inner {
@@ -179,9 +184,11 @@ pub struct SyncJobs {
 impl SyncJobs {
     pub fn new(db: Db, driver: Arc<dyn MarketDriver + Send + Sync>) -> SyncJobs {
         let locks = MarketLocks::default();
+        let ct_config = Arc::new(OnceLock::new());
         SyncJobs {
             inner: Arc::new(Inner {
-                ship: ShipJobs::new(db.clone(), driver.clone(), locks.clone()),
+                ship: ShipJobs::new(db.clone(), driver.clone(), locks.clone(), ct_config.clone()),
+                ct_config,
                 locks,
                 db,
                 driver,
@@ -195,6 +202,12 @@ impl SyncJobs {
     /// The source of Cardmarket's price guide, for the Cardmarket prices phase (set once, before the first sync).
     pub fn with_price_guide(self, source: Arc<dyn PriceGuideSource>) -> SyncJobs {
         let _ = self.inner.price_guide.set(source);
+        self
+    }
+
+    /// CardTrader's API and where its token lives, for the CardTrader sync and ship (set once, before the first run).
+    pub fn with_cardtrader(self, config: CtConfig) -> SyncJobs {
+        let _ = self.inner.ct_config.set(config);
         self
     }
 
@@ -336,7 +349,7 @@ async fn prices_phase(
     let m: Market = market.into();
     let read = match market {
         MarketCode::Ct => {
-            let asked = on_db(db, move |c| needed(c, m)).await?;
+            let asked = on_db(db, move |c| needed_all(c, m)).await?;
             if asked.items.is_empty() {
                 return Ok(PricesPhase::default());
             }
@@ -386,24 +399,24 @@ async fn prices_phase(
     })
 }
 
-/// The market's steps after the window is ready; what the adapter did before a failure stays in `output`.
+/// The market's steps once its agent is ready (a Cardmarket window, CardTrader's API); what the adapter did before a
+/// failure stays in `output`.
 async fn work(
     inner: &Inner,
     job: &MarketJob,
-    session: &MarketSession,
+    agent: &mut dyn AgentCall,
     market: MarketCode,
     output: &mut MarketRunOutput,
     phase: &mut PricesPhase,
 ) -> Result<()> {
-    let mut agent = session.with_recovery().await?;
     let m: Market = market.into();
-    *phase = prices_phase(inner, market, &mut agent).await?;
+    *phase = prices_phase(inner, market, agent).await?;
     job.set_phase(SyncPhase::Plan);
     let the_plan = on_db(&inner.db, move |c| plan(c, m)).await?;
     job.set_phase(SyncPhase::Apply);
     match market {
-        MarketCode::Ct => cardtrader::run(&mut agent, &the_plan, output).await,
-        MarketCode::Cm => cardmarket::run(&mut agent, &the_plan, output).await,
+        MarketCode::Ct => cardtrader::run(agent, &the_plan, output).await,
+        MarketCode::Cm => cardmarket::run(agent, &the_plan, output).await,
     }
 }
 
@@ -414,9 +427,19 @@ async fn run(inner: &Inner, job: &MarketJob, market: MarketCode) -> RunSummary {
     let mut phase = PricesPhase::default();
     let mut session: Option<MarketSession> = None;
     let outcome: Result<()> = async {
-        let opened = open_session(inner.driver.clone(), market).await?;
-        let session = session.insert(opened);
-        work(inner, job, session, market, &mut output, &mut phase).await
+        match market {
+            // CardTrader through its API: no window
+            MarketCode::Ct => {
+                let mut agent = agent_of(inner.ct_config.get())?;
+                work(inner, job, &mut agent, market, &mut output, &mut phase).await
+            }
+            MarketCode::Cm => {
+                let opened = open_session(inner.driver.clone(), market).await?;
+                let session = session.insert(opened);
+                let mut agent = session.with_recovery().await?;
+                work(inner, job, &mut agent, market, &mut output, &mut phase).await
+            }
+        }
     }
     .await;
     let error = outcome.err().map(|e| error_text(&e));

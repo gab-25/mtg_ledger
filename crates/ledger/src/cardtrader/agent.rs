@@ -23,7 +23,8 @@ const MAGIC_ID: i64 = 1;
 
 /// `GET /jobs/:uuid` allows one request per second; a job is waited for this long.
 const JOB_POLL_INTERVAL: Duration = Duration::from_secs(1);
-const JOB_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long a product job is waited for.
+pub const JOB_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The blueprint list is rebuilt once a day (new expansions come a few times a year).
 const BLUEPRINTS_TTL: Duration = Duration::from_secs(24 * 3600);

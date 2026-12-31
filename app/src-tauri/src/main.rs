@@ -5,11 +5,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use ledger::api::{auth::LaunchTicket, serve, AppState};
+use ledger::cardtrader::client::API_BASE;
 use ledger::catalog::job::{CatalogJob, VisionConfig};
 use ledger::catalog::{http, Sources};
 use ledger::images::ImageCache;
 use ledger::orders::ship::ShipState;
-use ledger::sync::job::{SyncJobs, SyncState};
+use ledger::sync::job::{CtConfig, SyncJobs, SyncState};
 use ledger::sync::price_guide::{HttpPriceGuide, CACHE_FILE, CM_PRICE_GUIDE_URL};
 use ledger::sync::types::MarketCode;
 use ledger::Db;
@@ -123,8 +124,13 @@ fn main() {
                 CM_PRICE_GUIDE_URL.into(),
                 data_dir.join("cache").join(CACHE_FILE),
             );
-            let sync_jobs =
-                SyncJobs::new(db.clone(), Arc::new(driver)).with_price_guide(Arc::new(price_guide));
+            let sync_jobs = SyncJobs::new(db.clone(), Arc::new(driver))
+                .with_price_guide(Arc::new(price_guide))
+                .with_cardtrader(CtConfig {
+                    api_base: API_BASE.into(),
+                    data_dir: data_dir.clone(),
+                    job_poll: None,
+                });
             let state = AppState {
                 sync_jobs: sync_jobs.clone(),
                 db,
@@ -134,7 +140,7 @@ fn main() {
                 media_dir: data_dir.join("media"),
                 data_dir: data_dir.clone(),
                 ui_dir,
-                ct_api_base: ledger::cardtrader::client::API_BASE.to_string(),
+                ct_api_base: API_BASE.to_string(),
             };
             let port = if dev { DEV_API_PORT } else { 0 };
             let addr = SocketAddr::from(([127, 0, 0, 1], port));

@@ -10,6 +10,9 @@ use crate::{Error, Result};
 
 pub const TOKEN_FILE: &str = "cardtrader-token";
 
+/// The error of a CardTrader sync or ship without a token: the user adds it in the Settings.
+pub const CT_TOKEN_MISSING: &str = "CardTrader API token not set: add it in Settings.";
+
 /// The saved token, trimmed; a missing or empty file is no token.
 pub fn load(data_dir: &Path) -> Option<String> {
     let text = fs::read_to_string(data_dir.join(TOKEN_FILE)).ok()?;
