@@ -1,5 +1,6 @@
 //! The CardTrader agent on the official API: answers the same JSON commands as the old page agent, from the API.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -11,7 +12,7 @@ use super::client::CtClient;
 use crate::sync::cardtrader::format::{user_data_tag, CtEditBase, CtStockRow};
 use crate::sync::matching::Offer;
 use crate::sync::session::AgentCall;
-use crate::sync::types::StockRow;
+use crate::sync::types::{OrderItemRow, OrderRow, OrderState, StockRow};
 use crate::text::normalize_number;
 use crate::{money, Error, Result};
 
@@ -22,6 +23,11 @@ const MAGIC_ID: i64 = 1;
 const JOB_POLL_INTERVAL: Duration = Duration::from_secs(1);
 const JOB_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// At most this many pages of each orders list are read per run (as `MAX_ORDER_PAGES` of the old page agent).
+const MAX_ORDER_PAGES: u32 = 5;
+/// The most orders `GET /orders` returns in a page.
+const ORDERS_PAGE_SIZE: usize = 100;
+
 pub struct CtApiAgent {
     client: CtClient,
     /// Where the blueprint cache lives (used by the blueprint commands).
@@ -29,6 +35,8 @@ pub struct CtApiAgent {
     cache_dir: PathBuf,
     job_poll_interval: Duration,
     job_timeout: Duration,
+    /// The orders `listOrders` read, by id: `readOrder` answers from here without a second request.
+    orders: HashMap<String, Value>,
 }
 
 impl CtApiAgent {
@@ -38,6 +46,7 @@ impl CtApiAgent {
             cache_dir,
             job_poll_interval: JOB_POLL_INTERVAL,
             job_timeout: JOB_TIMEOUT,
+            orders: HashMap::new(),
         }
     }
 
@@ -161,6 +170,82 @@ impl CtApiAgent {
         Ok(Value::Null)
     }
 
+    /// The ids of the seller's orders in `state`, every page (at most `MAX_ORDER_PAGES`); the full orders are kept
+    /// for `readOrder`.
+    async fn list_orders(&mut self, state: &str) -> Result<Value> {
+        let mut ids: Vec<String> = Vec::new();
+        for page in 1..=MAX_ORDER_PAGES {
+            let answer = self
+                .client
+                .get(
+                    "/orders",
+                    &[
+                        ("order_as", "seller".to_string()),
+                        ("state", state.to_string()),
+                        ("limit", ORDERS_PAGE_SIZE.to_string()),
+                        ("page", page.to_string()),
+                    ],
+                )
+                .await?;
+            let orders = answer.as_array().ok_or_else(|| {
+                Error::Source("CardTrader's orders answer is not a list".to_string())
+            })?;
+            for order in orders {
+                let Some(id) = order.get("id").and_then(Value::as_i64) else {
+                    continue;
+                };
+                let id = id.to_string();
+                if !ids.contains(&id) {
+                    ids.push(id.clone());
+                }
+                self.orders.insert(id, order.clone());
+            }
+            if orders.len() < ORDERS_PAGE_SIZE {
+                break;
+            }
+        }
+        Ok(json!(ids))
+    }
+
+    /// An order as the app stores it: from the list read before, else from `GET /orders/:id`.
+    async fn read_order(&self, id: &str, state: OrderState) -> Result<Value> {
+        let order = match self.orders.get(id) {
+            Some(order) => order.clone(),
+            None => {
+                if id.is_empty() || !id.chars().all(|c| c.is_ascii_digit()) {
+                    return Err(Error::Source(
+                        "the CardTrader command needs a numeric orderId".to_string(),
+                    ));
+                }
+                self.client.get(&format!("/orders/{id}"), &[]).await?
+            }
+        };
+        to_json(order_row(&order, state))
+    }
+
+    /// Saves the tracking code (when there is one), then marks the order shipped.
+    async fn mark_shipped(&self, id: &str, tracking_code: &str) -> Result<Value> {
+        if id.is_empty() || !id.chars().all(|c| c.is_ascii_digit()) {
+            return Err(Error::Source(
+                "the CardTrader command needs a numeric orderId".to_string(),
+            ));
+        }
+        let code = tracking_code.trim();
+        if !code.is_empty() {
+            self.client
+                .send(
+                    Method::PUT,
+                    &format!("/orders/{id}/tracking_code"),
+                    Some(json!({"tracking_code": code})),
+                )
+                .await?;
+        }
+        self.client
+            .send(Method::PUT, &format!("/orders/{id}/ship"), None)
+            .await?;
+        Ok(Value::Null)
+    }
+
     async fn read_inventory(&self) -> Result<Vec<CtStockRow>> {
         let export = self.client.get("/products/export", &[]).await?;
         let products = export.as_array().ok_or_else(|| {
@@ -234,6 +319,20 @@ impl AgentCall for CtApiAgent {
                     .cloned()
                     .unwrap_or_default();
                 self.create_products(&rows).await
+            }
+            "listOrders" => self.list_orders(str_of(&req, "state")).await,
+            "readOrder" => {
+                let state = match str_of(&req, "state") {
+                    "sent" => OrderState::Sent,
+                    "arrived" => OrderState::Arrived,
+                    "canceled" => OrderState::Canceled,
+                    _ => OrderState::Paid,
+                };
+                self.read_order(&text(req.get("orderId")), state).await
+            }
+            "markShipped" => {
+                self.mark_shipped(&text(req.get("orderId")), str_of(&req, "trackingCode"))
+                    .await
             }
             "updateProduct" => self.update_product(&req).await,
             "deleteProduct" => self.delete_product(&req).await,
@@ -564,6 +663,102 @@ fn to_offer(p: &Value) -> Option<Offer> {
         foil: flag(suffixed(&props, "_foil")),
         quantity: p.get("quantity").and_then(Value::as_i64).unwrap_or(0),
     })
+}
+
+/// CardTrader's order states as the app's (`CT_STATES` of the old agent); an unknown one keeps `fallback`.
+fn order_state(ct: &str, fallback: OrderState) -> OrderState {
+    match ct {
+        "paid" | "hub_pending" | "request_for_cancel" => OrderState::Paid,
+        "sent" | "lost" | "closed" => OrderState::Sent,
+        "arrived" | "done" => OrderState::Arrived,
+        "canceled" | "cancelled" => OrderState::Canceled,
+        _ => fallback,
+    }
+}
+
+fn cents_of(m: Option<&Value>) -> Option<i64> {
+    m?.get("cents").and_then(Value::as_i64)
+}
+
+/// An API `Order` (seen as its seller) as an `OrderRow`, like `orderFromJson` of the old page agent: amounts are the
+/// seller's own (cents, as decimal strings) and `currency` is the one of `seller_total`, "EUR" without it.
+fn order_row(o: &Value, list_state: OrderState) -> OrderRow {
+    let address = o.get("order_shipping_address");
+    let method = o.get("order_shipping_method");
+    let addr = |k: &str| text(address.and_then(|a| a.get(k)));
+    let total = cents_of(o.get("seller_total"));
+    let fee = cents_of(o.get("seller_fee_amount"));
+    let date = |k: &str| o.get(k).and_then(Value::as_str).map(str::to_string);
+    OrderRow {
+        market_order_id: text(o.get("id")),
+        state: order_state(str_of(o, "state"), list_state),
+        buyer_username: text(o.pointer("/buyer/username")),
+        buyer_name: addr("name"),
+        ship_name: addr("name"),
+        ship_street: addr("street"),
+        ship_zip: addr("zip"),
+        ship_city: addr("city"),
+        ship_province: addr("state_or_province"),
+        ship_country: addr("country"),
+        ship_country_code: addr("country_code"),
+        ship_note: addr("note"),
+        shipping_method: text(method.and_then(|m| m.get("name"))),
+        tracked: flag(method.and_then(|m| m.get("tracked"))),
+        tracking_code: text(method.and_then(|m| m.get("tracking_code"))),
+        paid_at: date("paid_at"),
+        sent_at: date("sent_at"),
+        items_total: money::to_api(cents_of(o.get("seller_subtotal"))),
+        shipping_cost: money::to_api(cents_of(method.and_then(|m| m.get("seller_price")))),
+        market_fee: money::to_api(fee),
+        total: money::to_api(total),
+        net: money::to_api(total.map(|t| t - fee.unwrap_or(0))),
+        currency: o
+            .pointer("/seller_total/currency")
+            .and_then(Value::as_str)
+            .unwrap_or("EUR")
+            .to_string(),
+        items: o
+            .get("order_items")
+            .and_then(Value::as_array)
+            .map(|items| items.iter().map(order_item_row).collect())
+            .unwrap_or_default(),
+    }
+}
+
+fn order_item_row(i: &Value) -> OrderItemRow {
+    let props = i
+        .get("properties")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let expansion = match i.get("expansion") {
+        Some(Value::Object(e)) => text(e.get("code").or_else(|| e.get("name_en"))),
+        other => text(other),
+    };
+    let listing = match i.get("product_id") {
+        Some(Value::Number(n)) if n.as_i64() != Some(0) => Some(n.to_string()),
+        Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
+        _ => None,
+    };
+    let foil = props.iter().any(|(k, v)| {
+        (k == "foil" || k.ends_with("_foil") || k.ends_with("_reverse") || k.ends_with("_holo"))
+            && flag(Some(v))
+    });
+    OrderItemRow {
+        market_item_id: text(i.get("id")),
+        market_listing_id: listing,
+        name: text(i.get("name")),
+        expansion,
+        condition: condition_of(&props),
+        language: props
+            .iter()
+            .find(|(k, _)| k.ends_with("_language") || *k == "language")
+            .map(|(_, v)| language_from_ct(&text(Some(v))))
+            .unwrap_or_default(),
+        foil,
+        quantity: i.get("quantity").and_then(Value::as_i64).unwrap_or(1),
+        price: money::to_api(cents_of(i.get("seller_price"))),
+    }
 }
 
 fn to_json<T: serde::Serialize>(value: T) -> Result<Value> {

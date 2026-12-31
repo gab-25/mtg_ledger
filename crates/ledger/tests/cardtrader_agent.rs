@@ -9,6 +9,7 @@ use wiremock::matchers::{body_json, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const EXPORT: &str = include_str!("fixtures/cardtrader-api/products-export.json");
+const ORDERS: &str = include_str!("fixtures/cardtrader-api/orders-paid.json");
 const MARKET: &str = include_str!("fixtures/cardtrader-api/marketplace-products.json");
 
 fn agent(server: &MockServer) -> CtApiAgent {
@@ -349,4 +350,195 @@ async fn update_product_fails_on_warnings_and_unknown_condition() {
     bad["condition"] = json!("XX");
     let err = a.call(bad).await.unwrap_err().to_string();
     assert_eq!(err, "Unknown condition \"XX\" for CardTrader.");
+}
+
+fn order_stub(id: i64) -> Value {
+    json!({"id": id, "state": "paid", "order_items": []})
+}
+
+#[tokio::test]
+async fn list_orders_reads_every_page() {
+    let server = MockServer::start().await;
+    let first: Vec<Value> = (1..=100).map(order_stub).collect();
+    Mock::given(method("GET"))
+        .and(path("/orders"))
+        .and(query_param("order_as", "seller"))
+        .and(query_param("state", "paid"))
+        .and(query_param("limit", "100"))
+        .and(query_param("page", "1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(first))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/orders"))
+        .and(query_param("state", "paid"))
+        .and(query_param("page", "2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(vec![order_stub(101)]))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let v = agent(&server)
+        .call(json!({"cmd": "listOrders", "state": "paid"}))
+        .await
+        .unwrap();
+    let ids = v.as_array().unwrap();
+    assert_eq!(ids.len(), 101);
+    assert_eq!(ids[0], "1");
+    assert_eq!(ids[100], "101");
+}
+
+async fn mount_paid_orders(server: &MockServer) {
+    Mock::given(method("GET"))
+        .and(path("/orders"))
+        .and(query_param("state", "paid"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(ORDERS, "application/json"))
+        .mount(server)
+        .await;
+}
+
+#[tokio::test]
+async fn read_order_maps_buyer_address_and_lines() {
+    let server = MockServer::start().await;
+    mount_paid_orders(&server).await;
+    let mut a = agent(&server);
+    let ids = a
+        .call(json!({"cmd": "listOrders", "state": "paid"}))
+        .await
+        .unwrap();
+    assert_eq!(ids, json!(["733733"]));
+    // Served from the list: no request to /orders/733733 is mounted.
+    let o = a
+        .call(json!({"cmd": "readOrder", "orderId": "733733", "state": "paid"}))
+        .await
+        .unwrap();
+    assert_eq!(o["market_order_id"], "733733");
+    assert_eq!(o["state"], "paid");
+    assert_eq!(o["buyer_username"], "mario.rossi");
+    assert_eq!(o["buyer_name"], "Mario Rossi");
+    assert_eq!(o["ship_name"], "Mario Rossi");
+    assert_eq!(o["ship_street"], "Via Roma 1");
+    assert_eq!(o["ship_zip"], "35010");
+    assert_eq!(o["ship_city"], "Borgoricco");
+    assert_eq!(o["ship_province"], "PD");
+    assert_eq!(o["ship_country"], "Italy");
+    assert_eq!(o["ship_country_code"], "IT");
+    assert_eq!(o["ship_note"], "Citofono 4");
+    assert_eq!(o["shipping_method"], "Tracked Letter");
+    assert_eq!(o["tracked"], true);
+    assert_eq!(o["tracking_code"], "TRK123");
+    assert_eq!(o["paid_at"], "2026-12-20T10:15:00.000Z");
+    assert_eq!(o["sent_at"], Value::Null);
+    assert_eq!(o["items_total"], "8.35");
+    assert_eq!(o["shipping_cost"], "2.00");
+    assert_eq!(o["market_fee"], "0.50");
+    assert_eq!(o["total"], "10.35");
+    assert_eq!(o["net"], "9.85");
+    assert_eq!(o["currency"], "EUR");
+    let items = o["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["market_item_id"], "34");
+    assert_eq!(items[0]["market_listing_id"], "19799784");
+    assert_eq!(items[0]["name"], "Tranquil Cove");
+    assert_eq!(items[0]["expansion"], "Commander 2018");
+    assert_eq!(items[0]["condition"], "NM");
+    assert_eq!(items[0]["language"], "IT");
+    assert_eq!(items[0]["foil"], true);
+    assert_eq!(items[0]["quantity"], 2);
+    assert_eq!(items[0]["price"], "0.25");
+    assert!(items[1].get("market_listing_id").is_none());
+    assert_eq!(items[1]["condition"], "EX");
+    assert_eq!(items[1]["foil"], false);
+    assert_eq!(items[1]["price"], "7.85");
+}
+
+#[tokio::test]
+async fn read_order_not_listed_falls_back_to_the_order_endpoint() {
+    let server = MockServer::start().await;
+    let one: Vec<Value> = serde_json::from_str(ORDERS).unwrap();
+    Mock::given(method("GET"))
+        .and(path("/orders/733733"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&one[0]))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let o = agent(&server)
+        .call(json!({"cmd": "readOrder", "orderId": "733733", "state": "sent"}))
+        .await
+        .unwrap();
+    assert_eq!(o["buyer_username"], "mario.rossi");
+    // The order's own state wins over the list the caller read it from.
+    assert_eq!(o["state"], "paid");
+}
+
+async fn mount_put(server: &MockServer, p: &str, status: u16, body: Value) {
+    Mock::given(method("PUT"))
+        .and(path(p))
+        .respond_with(ResponseTemplate::new(status).set_body_json(body))
+        .expect(1)
+        .mount(server)
+        .await;
+}
+
+#[tokio::test]
+async fn mark_shipped_sets_tracking_then_ships() {
+    let server = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .and(path("/orders/55/tracking_code"))
+        .and(body_json(json!({"tracking_code": "AB123"})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    mount_put(
+        &server,
+        "/orders/55/ship",
+        200,
+        json!({"id": 55, "state": "sent"}),
+    )
+    .await;
+    let v = agent(&server)
+        .call(json!({"cmd": "markShipped", "orderId": "55", "trackingCode": "  AB123 "}))
+        .await
+        .unwrap();
+    assert_eq!(v, Value::Null);
+    let reqs = server.received_requests().await.unwrap();
+    assert!(reqs[0].url.path().ends_with("tracking_code"));
+    assert!(reqs[1].url.path().ends_with("/ship"));
+}
+
+#[tokio::test]
+async fn mark_shipped_without_tracking_only_ships() {
+    let server = MockServer::start().await;
+    mount_put(
+        &server,
+        "/orders/55/ship",
+        200,
+        json!({"id": 55, "state": "sent"}),
+    )
+    .await;
+    agent(&server)
+        .call(json!({"cmd": "markShipped", "orderId": "55", "trackingCode": "  "}))
+        .await
+        .unwrap();
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn mark_shipped_reports_the_api_refusal() {
+    let server = MockServer::start().await;
+    mount_put(
+        &server,
+        "/orders/55/ship",
+        422,
+        json!({"errors": ["Order cannot be shipped in this state"]}),
+    )
+    .await;
+    let err = agent(&server)
+        .call(json!({"cmd": "markShipped", "orderId": "55", "trackingCode": ""}))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("cannot be shipped"), "{err}");
+    assert!(!err.contains("t0k"), "{err}");
 }

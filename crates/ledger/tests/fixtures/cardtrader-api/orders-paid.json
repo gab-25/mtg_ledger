@@ -1,0 +1,57 @@
+[
+  {
+    "order_as": "seller",
+    "buyer": {"id": 34089, "username": "mario.rossi"},
+    "id": 733733,
+    "code": "202109213e70f5",
+    "state": "paid",
+    "size": 3,
+    "paid_at": "2026-12-20T10:15:00.000Z",
+    "via_cardtrader_zero": false,
+    "sent_at": null,
+    "fee_percentage": "5.0",
+    "order_shipping_address": {
+      "id": 1522551,
+      "name": "Mario Rossi",
+      "street": "Via Roma 1",
+      "zip": "35010",
+      "city": "Borgoricco",
+      "state_or_province": "PD",
+      "country_code": "IT",
+      "note": "Citofono 4",
+      "country": "Italy"
+    },
+    "order_billing_address": {"id": 1, "name": "Not Used", "street": "x", "zip": "1", "city": "x", "country_code": "IT", "country": "Italy"},
+    "seller_total": {"cents": 1035, "currency": "EUR"},
+    "seller_fee_amount": {"cents": 50, "currency": "EUR"},
+    "seller_subtotal": {"cents": 835, "currency": "EUR"},
+    "order_shipping_method": {
+      "name": "Tracked Letter",
+      "tracked": true,
+      "tracking_code": "TRK123",
+      "seller_price": {"cents": 200, "currency": "EUR"}
+    },
+    "order_items": [
+      {
+        "id": 34,
+        "product_id": 19799784,
+        "blueprint_id": 121,
+        "name": "Tranquil Cove",
+        "expansion": "Commander 2018",
+        "quantity": 2,
+        "properties": {"condition": "Near Mint", "mtg_language": "it", "mtg_foil": true, "collector_number": "288"},
+        "seller_price": {"cents": 25, "currency": "EUR"}
+      },
+      {
+        "id": 35,
+        "product_id": null,
+        "blueprint_id": 122,
+        "name": "Lightning Bolt",
+        "expansion": "Fourth Edition",
+        "quantity": 1,
+        "properties": {"condition": "Slightly Played", "mtg_language": "en", "mtg_foil": false},
+        "seller_price": {"cents": 785, "currency": "EUR"}
+      }
+    ]
+  }
+]
