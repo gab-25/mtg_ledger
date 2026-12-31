@@ -596,7 +596,7 @@ async fn reads_the_inventory_imports_creates_edits_and_deletes_verifies_then_rea
             r.row.ct_blueprint_id = Some(129150);
         }),
     ];
-    let import_ok = || ok(json!({"message": "1 rows, 0 with errors", "errors": 0}));
+    let import_ok = || ok(json!({"created": 1, "errors": []}));
     let now = json!({
         "1": row("1", |r| { r.row.quantity = Some(2); r.row.price = Some("9.00".into()); }),
         "2": null, "3": null,
@@ -607,7 +607,7 @@ async fn reads_the_inventory_imports_creates_edits_and_deletes_verifies_then_rea
         .queue("whoami", [whoami("ledgershop")])
         .queue("readInventory", [rows(&before), rows(&after)])
         .queue("findBlueprints", [ok(blueprints_answer())])
-        .queue("importProducts", [import_ok()])
+        .queue("createProducts", [import_ok()])
         .queue("updateProduct", [ok(Value::Null)])
         .queue("deleteProduct", [ok(Value::Null), ok(Value::Null)])
         .queue("readProducts", [ok(now)])
@@ -639,7 +639,7 @@ async fn reads_the_inventory_imports_creates_edits_and_deletes_verifies_then_rea
             "whoami",
             "readInventory",
             "findBlueprints",
-            "importProducts",
+            "createProducts",
             "updateProduct",
             "deleteProduct",
             "deleteProduct",
@@ -657,9 +657,10 @@ async fn reads_the_inventory_imports_creates_edits_and_deletes_verifies_then_rea
         seen[2],
         json!({"cmd": "findBlueprints", "names": ["pikachu"]})
     );
-    let csv: Vec<&str> = seen[3]["csv"].as_str().unwrap().split('\n').collect();
-    assert!(csv[1].contains(&format!("mtgledger:{}", create.listing_id)));
-    assert!(csv[2].starts_with("129150,"));
+    let created = seen[3]["rows"].as_array().unwrap();
+    assert_eq!(created.len(), 2);
+    assert_eq!(created[0]["listingId"], create.listing_id);
+    assert_eq!(created[1]["blueprintId"], 129150);
     assert_eq!(seen[4]["productId"], "1");
     assert_eq!(seen[4]["blueprintId"], 9001);
     assert_eq!(seen[4]["quantity"], 2);
@@ -726,13 +727,13 @@ async fn reads_the_inventory_imports_creates_edits_and_deletes_verifies_then_rea
 }
 
 fn import_ok() -> Reply {
-    ok(json!({"message": "ok", "errors": 0}))
+    ok(json!({"created": 1, "errors": []}))
 }
 
 fn quiet_agent() -> FakeAgent {
     FakeAgent::new()
         .queue("whoami", [whoami("S")])
-        .queue("importProducts", [import_ok()])
+        .queue("createProducts", [import_ok()])
         .func("listOrders", no_orders())
 }
 
@@ -925,7 +926,7 @@ async fn reads_no_inventory_without_listings_nor_changes_and_keeps_an_actions_er
     let mut broken = FakeAgent::new()
         .queue("whoami", [whoami("S")])
         .queue("readInventory", [rows(&[]), rows(&[])])
-        .queue("importProducts", [fail("refused")])
+        .queue("createProducts", [fail("refused")])
         .func("listOrders", no_orders());
     let (result, out) = run_with(&mut broken, &plan(vec![c.clone()])).await;
     result.unwrap();
@@ -967,7 +968,7 @@ async fn lists_nothing_on_a_doubtful_blueprint_and_fails_the_creates_when_the_bl
         Some("no certain CardTrader blueprint (several: Evolving Skies)")
     );
     assert!(!r.candidates.as_ref().unwrap().is_empty());
-    assert!(!cmds_of(&doubtful).contains(&"importProducts".to_owned()));
+    assert!(!cmds_of(&doubtful).contains(&"createProducts".to_owned()));
 
     let pika = change(|c| {
         c.item.cm_product_id = None;
@@ -1025,7 +1026,7 @@ async fn stops_the_whole_sync_when_cloudflare_challenges_a_request() {
         .queue("whoami", [whoami("S")])
         .queue("readInventory", [rows(&[])])
         .queue(
-            "importProducts",
+            "createProducts",
             [fail("CardTrader asks you to confirm you're human: complete the check in the CardTrader tab, then sync again.")],
         )
         .func("listOrders", no_orders());
@@ -1036,7 +1037,7 @@ async fn stops_the_whole_sync_when_cloudflare_challenges_a_request() {
         .contains("confirm you're human"));
     assert_eq!(
         cmds_of(&agent),
-        ["whoami", "readInventory", "importProducts"]
+        ["whoami", "readInventory", "createProducts"]
     );
 }
 
@@ -1962,30 +1963,49 @@ async fn seller_name_is_whoamis_username_and_not_logged_in_is_the_markets_error(
     }
 }
 
-// ---- import CSV -----------------------------------------------------------------------------------------------------
+// ---- creates rejected by CardTrader ---------------------------------------------------------------------------------
 
-#[test]
-fn the_import_csv_has_a_header_crlf_ends_quoted_values_and_the_listings_tag() {
-    use ledger::sync::cardtrader::format::build_import_csv;
-    let c = change(|c| {
-        c.quantity = 2;
-        c.price = "12.5".into();
-        c.item.name = "Jace, \"the\" Mind Sculptor".into();
-        c.item.language = "IT".into();
-        c.item.foil = true;
+#[tokio::test]
+async fn a_create_rejected_by_cardtrader_fails_only_that_listing() {
+    let good = change(|c| c.item.ct_blueprint_id = Some(9001));
+    let bad = change(|c| {
+        c.listing_id += 1;
+        c.item.ct_blueprint_id = Some(9002);
     });
-    let csv = build_import_csv(std::slice::from_ref(&c)).unwrap();
-    assert_eq!(
-        csv,
-        format!(
-            "blueprint_id,mkm_id,expansion_code,collector_number,name,quantity,price,condition,language,foil,user_data_field\r\n\
-             ,576041,mh2,138,\"Jace, \"\"the\"\" Mind Sculptor\",2,12.50,Near Mint,it,true,mtgledger:{}\r\n",
-            c.listing_id
+    let stored = row("55", |r| {
+        r.row.quantity = Some(good.quantity);
+        r.row.price = Some(good.price.clone());
+        r.tag = format!("mtgledger:{}", good.listing_id);
+    });
+    let mut agent = FakeAgent::new()
+        .queue("whoami", [whoami("S")])
+        .queue("readInventory", [rows(&[]), rows(std::slice::from_ref(&stored))])
+        .queue(
+            "createProducts",
+            [ok(json!({
+                "created": 1,
+                "errors": [{"listingId": bad.listing_id, "message": "blueprint_id: Blueprint cant be blank"}],
+            }))],
         )
-    );
-    let bad = change(|c| c.price = "0".into());
+        .queue("readProducts", [ok(json!({}))])
+        .func("listOrders", no_orders());
+    let (result, out) = run_with(&mut agent, &plan(vec![good.clone(), bad.clone()])).await;
+    result.unwrap();
+    let by_id = |id: i64| out.results.iter().find(|r| r.listing_id == id).unwrap();
+    assert!(by_id(good.listing_id).ok);
     assert_eq!(
-        build_import_csv(&[bad]).unwrap_err().to_string(),
-        "Invalid price \"0\"."
+        by_id(good.listing_id).market_listing_id.as_deref(),
+        Some("55")
+    );
+    let failed = by_id(bad.listing_id);
+    assert!(!failed.ok);
+    assert!(
+        failed
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("blueprint_id: Blueprint cant be blank"),
+        "{:?}",
+        failed.error
     );
 }

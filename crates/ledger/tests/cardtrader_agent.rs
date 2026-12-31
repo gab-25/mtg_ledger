@@ -4,7 +4,8 @@ use ledger::cardtrader::agent::CtApiAgent;
 use ledger::cardtrader::client::CtClient;
 use ledger::sync::session::AgentCall;
 use serde_json::{json, Value};
-use wiremock::matchers::{method, path, query_param};
+use std::time::Duration;
+use wiremock::matchers::{body_json, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const EXPORT: &str = include_str!("fixtures/cardtrader-api/products-export.json");
@@ -15,6 +16,7 @@ fn agent(server: &MockServer) -> CtApiAgent {
         CtClient::new(server.uri(), "t0k".into()),
         std::env::temp_dir(),
     )
+    .with_job_polling(Duration::from_millis(5), Duration::from_millis(400))
 }
 
 async fn mount(server: &MockServer, p: &str, body: &str) {
@@ -119,4 +121,159 @@ async fn unknown_command_is_an_error() {
         .await
         .unwrap_err();
     assert!(err.to_string().contains("frobnicate"), "{err}");
+}
+
+fn create_rows() -> Value {
+    json!([
+        {"listingId": 7, "blueprintId": 13, "quantity": 4, "price": "3.5", "condition": "NM",
+         "language": "IT", "foil": true, "comment": "hello", "isProduct": false},
+        {"listingId": 8, "blueprintId": 14, "quantity": 1, "price": "20", "condition": "",
+         "language": "EN", "foil": false, "comment": "", "isProduct": true},
+    ])
+}
+
+async fn mount_bulk_create(server: &MockServer) {
+    Mock::given(method("POST"))
+        .and(path("/products/bulk_create"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"job": "abc-123"})))
+        .mount(server)
+        .await;
+}
+
+#[tokio::test]
+async fn create_products_bulk_creates_with_the_tag_and_waits_for_the_job() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/products/bulk_create"))
+        .and(body_json(json!({"products": [
+            {"blueprint_id": 13, "quantity": 4, "price": 3.5, "user_data_field": "mtgledger:7",
+             "description": "hello",
+             "properties": {"condition": "Near Mint", "mtg_foil": true, "mtg_language": "it"}},
+            {"blueprint_id": 14, "quantity": 1, "price": 20.0, "user_data_field": "mtgledger:8",
+             "properties": {"mtg_language": "en"}},
+        ]})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"job": "abc-123"})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    // First "running", then "completed" (the earlier mount wins until it is used up).
+    Mock::given(method("GET"))
+        .and(path("/jobs/abc-123"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"state": "running"})))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/jobs/abc-123"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "state": "completed",
+            "results": [
+                {"result": "ok", "job_index": 0, "product_id": 1},
+                {"result": "warning", "job_index": 1, "product_id": 2, "warnings": {}},
+            ],
+        })))
+        .with_priority(2)
+        .mount(&server)
+        .await;
+    let v = agent(&server)
+        .call(json!({"cmd": "createProducts", "rows": create_rows()}))
+        .await
+        .unwrap();
+    assert_eq!(v, json!({"created": 2, "errors": []}));
+}
+
+#[tokio::test]
+async fn create_products_reports_rejected_rows() {
+    let server = MockServer::start().await;
+    mount_bulk_create(&server).await;
+    mount(
+        &server,
+        "/jobs/abc-123",
+        r#"{"state":"completed","results":[
+            {"result":"ok","job_index":0,"product_id":1},
+            {"result":"error","job_index":1,"errors":{"blueprint_id":["Blueprint cant be blank"]}}]}"#,
+    )
+    .await;
+    let v = agent(&server)
+        .call(json!({"cmd": "createProducts", "rows": create_rows()}))
+        .await
+        .unwrap();
+    assert_eq!(v["created"], 1);
+    assert_eq!(
+        v["errors"],
+        json!([{"listingId": 8, "message": "blueprint_id: Blueprint cant be blank"}])
+    );
+}
+
+#[tokio::test]
+async fn create_products_gives_up_when_the_job_never_ends() {
+    let server = MockServer::start().await;
+    mount_bulk_create(&server).await;
+    mount(&server, "/jobs/abc-123", r#"{"state":"running"}"#).await;
+    let err = agent(&server)
+        .call(json!({"cmd": "createProducts", "rows": create_rows()}))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "CardTrader did not finish the product import in time"
+    );
+}
+
+#[tokio::test]
+async fn create_products_rejects_an_invalid_price_without_sending_it() {
+    let server = MockServer::start().await;
+    mount_bulk_create(&server).await;
+    mount(
+        &server,
+        "/jobs/abc-123",
+        r#"{"state":"completed","results":[{"result":"ok","job_index":0,"product_id":1}]}"#,
+    )
+    .await;
+    let mut rows = create_rows();
+    rows[0]["price"] = json!("0");
+    let v = agent(&server)
+        .call(json!({"cmd": "createProducts", "rows": rows}))
+        .await
+        .unwrap();
+    assert_eq!(v["created"], 1);
+    assert_eq!(v["errors"][0]["listingId"], 7);
+    assert_eq!(v["errors"][0]["message"], "Invalid price \"0\".");
+}
+
+#[tokio::test]
+async fn update_and_delete_use_the_single_product_endpoints() {
+    let server = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .and(path("/products/55"))
+        .and(body_json(json!({
+            "quantity": 2, "price": 9.0, "description": "c",
+            "properties": {"condition": "Slightly Played", "mtg_language": "de", "mtg_foil": false},
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"result": "ok"})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/products/56"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"result": "ok"})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let mut a = agent(&server);
+    let updated = a
+        .call(json!({
+            "cmd": "updateProduct", "productId": "55", "blueprintId": 13, "quantity": 2,
+            "price": "9", "condition": "EX", "language": "DE", "foil": false, "comment": "c",
+            "isProduct": false,
+            "current": {"blueprint_id": 13, "tag": "", "properties_hash":
+                {"condition": "Near Mint", "mtg_language": "en", "mtg_foil": true}},
+        }))
+        .await
+        .unwrap();
+    assert_eq!(updated, Value::Null);
+    a.call(json!({"cmd": "deleteProduct", "productId": "56", "blueprintId": 13}))
+        .await
+        .unwrap();
 }

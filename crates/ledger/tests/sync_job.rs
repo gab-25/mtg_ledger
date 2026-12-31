@@ -70,7 +70,7 @@ fn logged_in_cardtrader(driver: &FakeDriver, listing: i64) {
                     }])
                 }
             }
-            "importProducts" => json!({"message": "1 rows, 0 with errors", "errors": 0}),
+            "createProducts" => json!({"created": 1, "errors": []}),
             "listOrders" => json!([]),
             "readProducts" => json!({}),
             _ => Value::Null,

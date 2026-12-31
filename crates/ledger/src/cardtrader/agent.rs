@@ -1,12 +1,14 @@
 //! The CardTrader agent on the official API: answers the same JSON commands as the old page agent, from the API.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use async_trait::async_trait;
+use reqwest::Method;
 use serde_json::{json, Value};
 
 use super::client::CtClient;
-use crate::sync::cardtrader::format::{CtEditBase, CtStockRow};
+use crate::sync::cardtrader::format::{user_data_tag, CtEditBase, CtStockRow};
 use crate::sync::matching::Offer;
 use crate::sync::session::AgentCall;
 use crate::sync::types::StockRow;
@@ -16,16 +18,132 @@ use crate::{money, Error, Result};
 /// CardTrader's game id of Magic.
 const MAGIC_ID: i64 = 1;
 
+/// `GET /jobs/:uuid` allows one request per second; a job is waited for this long.
+const JOB_POLL_INTERVAL: Duration = Duration::from_secs(1);
+const JOB_TIMEOUT: Duration = Duration::from_secs(120);
+
 pub struct CtApiAgent {
     client: CtClient,
     /// Where the blueprint cache lives (used by the blueprint commands).
     #[allow(dead_code)]
     cache_dir: PathBuf,
+    job_poll_interval: Duration,
+    job_timeout: Duration,
 }
 
 impl CtApiAgent {
     pub fn new(client: CtClient, cache_dir: PathBuf) -> Self {
-        Self { client, cache_dir }
+        Self {
+            client,
+            cache_dir,
+            job_poll_interval: JOB_POLL_INTERVAL,
+            job_timeout: JOB_TIMEOUT,
+        }
+    }
+
+    /// How often and for how long a product job is polled (tests use a few milliseconds).
+    pub fn with_job_polling(mut self, interval: Duration, timeout: Duration) -> Self {
+        self.job_poll_interval = interval;
+        self.job_timeout = timeout;
+        self
+    }
+
+    /// Creates the products of `rows` with one `bulk_create` and waits for its job. The job's results keep the
+    /// position of the payload (`job_index`), so they are matched to the rows by position. A row that cannot be
+    /// built (bad price) or that the job rejects is reported in `errors`; the others count as created.
+    async fn create_products(&self, rows: &[Value]) -> Result<Value> {
+        let mut errors: Vec<Value> = Vec::new();
+        let mut listing_ids: Vec<i64> = Vec::new();
+        let mut products: Vec<Value> = Vec::new();
+        for row in rows {
+            let listing_id = row.get("listingId").and_then(Value::as_i64).unwrap_or(0);
+            match create_body(row, listing_id) {
+                Ok(body) => {
+                    listing_ids.push(listing_id);
+                    products.push(body);
+                }
+                Err(e) => errors.push(json!({"listingId": listing_id, "message": e.to_string()})),
+            }
+        }
+        if products.is_empty() {
+            return Ok(json!({"created": 0, "errors": errors}));
+        }
+        let started = self
+            .client
+            .send(
+                Method::POST,
+                "/products/bulk_create",
+                Some(json!({"products": products})),
+            )
+            .await?;
+        let uuid = started
+            .get("job")
+            .and_then(Value::as_str)
+            .ok_or_else(|| Error::Source("CardTrader did not start a product job".to_string()))?;
+        let job = self.wait_for_job(uuid).await?;
+        let results = job
+            .get("results")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let mut created = 0;
+        for (index, listing_id) in listing_ids.iter().enumerate() {
+            let result = results
+                .iter()
+                .find(|r| r.get("job_index").and_then(Value::as_u64) == Some(index as u64));
+            match result.map(|r| r.get("result").and_then(Value::as_str)) {
+                Some(Some("ok" | "warning")) => created += 1,
+                Some(_) => errors.push(json!({
+                    "listingId": listing_id,
+                    "message": job_errors(result.and_then(|r| r.get("errors"))),
+                })),
+                None => errors.push(json!({
+                    "listingId": listing_id,
+                    "message": "CardTrader returned no result for this product",
+                })),
+            }
+        }
+        Ok(json!({"created": created, "errors": errors}))
+    }
+
+    /// Polls the job until it is no longer pending or running.
+    async fn wait_for_job(&self, uuid: &str) -> Result<Value> {
+        let start = tokio::time::Instant::now();
+        loop {
+            tokio::time::sleep(self.job_poll_interval).await;
+            let job = self.client.get(&format!("/jobs/{uuid}"), &[]).await?;
+            match job.get("state").and_then(Value::as_str) {
+                Some("completed") => return Ok(job),
+                Some("unprocessable") => {
+                    return Err(Error::Source(
+                        "CardTrader could not process the product import".to_string(),
+                    ))
+                }
+                _ => {}
+            }
+            if start.elapsed() >= self.job_timeout {
+                return Err(Error::Source(
+                    "CardTrader did not finish the product import in time".to_string(),
+                ));
+            }
+        }
+    }
+
+    async fn update_product(&self, req: &Value) -> Result<Value> {
+        let id = product_id(req)?;
+        let body = update_body(req)?;
+        self.client
+            .send(Method::PUT, &format!("/products/{id}"), Some(body))
+            .await?;
+        Ok(Value::Null)
+    }
+
+    async fn delete_product(&self, req: &Value) -> Result<Value> {
+        let id = product_id(req)?;
+        self.client
+            .send(Method::DELETE, &format!("/products/{id}"), None)
+            .await?;
+        Ok(Value::Null)
     }
 
     async fn read_inventory(&self) -> Result<Vec<CtStockRow>> {
@@ -94,6 +212,16 @@ impl AgentCall for CtApiAgent {
                     .ok_or_else(|| Error::Source("readOffers needs a blueprintId".to_string()))?;
                 Ok(to_json(self.read_offers(id).await?)?)
             }
+            "createProducts" => {
+                let rows = req
+                    .get("rows")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                self.create_products(&rows).await
+            }
+            "updateProduct" => self.update_product(&req).await,
+            "deleteProduct" => self.delete_product(&req).await,
             other => Err(Error::Source(format!(
                 "the CardTrader API agent does not know the command {other:?}"
             ))),
@@ -135,6 +263,157 @@ fn language_from_ct(value: &str) -> String {
         _ => return v.to_uppercase(),
     }
     .to_string()
+}
+
+fn condition_to_ct(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "M" => "Mint",
+        "NM" => "Near Mint",
+        "EX" => "Slightly Played",
+        "GD" => "Moderately Played",
+        "LP" | "PL" => "Played",
+        "PO" => "Poor",
+        _ => return None,
+    })
+}
+
+fn language_to_ct(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "EN" => "en",
+        "IT" => "it",
+        "DE" => "de",
+        "FR" => "fr",
+        "ES" => "es",
+        "PT" => "pt",
+        "JP" => "jp",
+        "KO" => "kr",
+        "RU" => "ru",
+        "ZHS" => "zh-CN",
+        "ZHT" => "zh-TW",
+        _ => return None,
+    })
+}
+
+/// A price as CardTrader takes it (two decimals); a missing or non-positive price is an error.
+fn ct_price(price: &Value) -> Result<Value> {
+    let n = match price {
+        Value::String(s) => s.trim().parse::<f64>().ok(),
+        Value::Number(n) => n.as_f64(),
+        _ => None,
+    };
+    match n {
+        Some(n) if n.is_finite() && n > 0.0 => {
+            let rounded: f64 = format!("{n:.2}").parse().unwrap_or(n);
+            Ok(json!(rounded))
+        }
+        _ => Err(Error::Source(format!(
+            "Invalid price \"{}\".",
+            text(Some(price))
+        ))),
+    }
+}
+
+fn str_of<'a>(req: &'a Value, key: &str) -> &'a str {
+    req.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+fn condition_property(req: &Value) -> String {
+    let code = str_of(req, "condition");
+    condition_to_ct(code).unwrap_or(code).to_string()
+}
+
+fn language_property(req: &Value) -> String {
+    let code = str_of(req, "language");
+    language_to_ct(code)
+        .map(str::to_string)
+        .unwrap_or_else(|| code.to_lowercase())
+}
+
+/// One product of `bulk_create`. Sealed products have no condition and no foil.
+fn create_body(row: &Value, listing_id: i64) -> Result<Value> {
+    let sealed = flag(row.get("isProduct"));
+    let mut properties = serde_json::Map::new();
+    if !sealed {
+        properties.insert("condition".into(), json!(condition_property(row)));
+        properties.insert("mtg_foil".into(), json!(flag(row.get("foil"))));
+    }
+    properties.insert("mtg_language".into(), json!(language_property(row)));
+    let mut body = json!({
+        "blueprint_id": row.get("blueprintId").and_then(Value::as_i64).unwrap_or(0),
+        "quantity": row.get("quantity").and_then(Value::as_i64).unwrap_or(0),
+        "price": ct_price(row.get("price").unwrap_or(&Value::Null))?,
+        "user_data_field": user_data_tag(listing_id),
+        "properties": properties,
+    });
+    let comment = str_of(row, "comment");
+    if !comment.is_empty() {
+        body["description"] = json!(comment);
+    }
+    Ok(body)
+}
+
+fn product_id(req: &Value) -> Result<String> {
+    let id = str_of(req, "productId");
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_digit()) {
+        return Err(Error::Source(
+            "the CardTrader command needs a numeric productId".to_string(),
+        ));
+    }
+    Ok(id.to_string())
+}
+
+/// The body of `PUT /products/:id`: quantity, price, description and the properties the product has (named as in
+/// its own `properties_hash`, `current`; the usual names without it).
+fn update_body(req: &Value) -> Result<Value> {
+    let sealed = flag(req.get("isProduct"));
+    let props = req
+        .pointer("/current/properties_hash")
+        .and_then(Value::as_object)
+        .cloned();
+    let has = |name: &str| props.as_ref().is_none_or(|p| p.contains_key(name));
+    let mut properties = serde_json::Map::new();
+    if !sealed && has("condition") {
+        properties.insert("condition".into(), json!(condition_property(req)));
+    }
+    let language_name = match &props {
+        Some(p) => p.keys().find(|k| k.ends_with("_language")).cloned(),
+        None => Some("mtg_language".to_string()),
+    };
+    if let Some(name) = language_name {
+        properties.insert(name, json!(language_property(req)));
+    }
+    let foil_name = match &props {
+        Some(p) => p.keys().find(|k| k.ends_with("_foil")).cloned(),
+        None => Some("mtg_foil".to_string()),
+    };
+    if let (false, Some(name)) = (sealed, foil_name) {
+        properties.insert(name, json!(flag(req.get("foil"))));
+    }
+    Ok(json!({
+        "quantity": req.get("quantity").and_then(Value::as_i64).unwrap_or(0),
+        "price": ct_price(req.get("price").unwrap_or(&Value::Null))?,
+        "description": str_of(req, "comment"),
+        "properties": properties,
+    }))
+}
+
+/// The messages of a job result's `errors` ({"field": ["message", ...]}) as one text.
+fn job_errors(errors: Option<&Value>) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(map) = errors.and_then(Value::as_object) {
+        for (field, messages) in map {
+            let list: Vec<String> = match messages {
+                Value::Array(a) => a.iter().map(|m| text(Some(m))).collect(),
+                other => vec![text(Some(other))],
+            };
+            parts.push(format!("{field}: {}", list.join(", ")));
+        }
+    }
+    if parts.is_empty() {
+        "CardTrader rejected the product".to_string()
+    } else {
+        parts.join("; ")
+    }
 }
 
 fn flag(value: Option<&Value>) -> bool {
