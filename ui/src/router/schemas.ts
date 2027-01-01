@@ -25,7 +25,7 @@ export const LOT_ORDERING = ["code", "seller", "bought", "cards", "paid"] as con
 export const LOCATION_ORDERING = ["code", "capacity", "used", "free"] as const;
 export const SYNC_ORDERING = ["name", "service"] as const;
 export const RUN_ORDERING = ["started", "changes", "raised", "lowered", "delta", "blocked"] as const;
-export const CHANGE_ORDERING = ["name", "market", "old", "new", "rule"] as const;
+export const CHANGE_ORDERING = ["name", "old", "new", "rule"] as const;
 export const REPORT_SET_ORDERING = ["set", "units", "sales", "profit", "margin", "days"] as const;
 
 const text = z.string().optional().catch(undefined);
@@ -294,9 +294,8 @@ const changeFiltersAfter = {
   ordering: ordering(CHANGE_ORDERING),
 };
 
-/** The full preview's query: the market, the column filters, the ordering and the page. */
+/** The full preview's query: the column filters, the ordering and the page. */
 export const repricingPreviewSearch = z.object({
-  ...marketListSearch,
   ...changeFiltersBefore,
   ...changeFiltersAfter,
   page: id,
@@ -307,7 +306,6 @@ export type RepricingPreviewSearch = z.infer<typeof repricingPreviewSearch>;
 /** A run's query: the column filters and ordering of its changes, and their page. */
 export const repricingRunSearch = z.object({
   ...changeFiltersBefore,
-  ...marketListSearch,
   ...changeFiltersAfter,
   page: id,
 });

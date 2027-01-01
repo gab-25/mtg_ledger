@@ -16,18 +16,16 @@ use super::engine::{
     evaluate, insert_rule, rule_matches, Facts, Outcome, Ratio, Refs, Rule, DEFAULT_STEP_CENTS,
 };
 use crate::collection::timestamp;
-use crate::domain::{Market, RuleKind, RuleMarkets, RuleReference, RunTrigger};
+use crate::domain::{RuleKind, RuleReference, RunTrigger};
 use crate::money;
 use crate::{Error, Result};
 
 /// Runs kept (the newest).
 pub const KEEP_RUNS: usize = 50;
 /// Statuses of the listings the rules reprice: not error, sold nor removed.
+/// `repricing_change.market` stays a column (NOT NULL, no table rebuild) but only ever holds this.
+const CHANGE_MARKET: &str = "ct";
 const REPRICED: &str = "('to_publish','published','paused')";
-
-fn market_of(code: &str) -> Result<Market> {
-    Market::from_code(code).ok_or_else(|| Error::Source(format!("Unknown market '{code}'.")))
-}
 
 /// `SAVEPOINT` around `f`: all or nothing, inside the caller's transaction or alone.
 fn atomic<T>(conn: &Connection, f: impl FnOnce() -> Result<T>) -> Result<T> {
@@ -56,7 +54,6 @@ fn bad_value(column: &str, value: &str) -> rusqlite::Error {
 
 fn engine_rule(row: &rusqlite::Row) -> rusqlite::Result<Rule> {
     let kind: String = row.get("kind")?;
-    let markets: String = row.get("markets")?;
     let reference: String = row.get("reference")?;
     let conditions: String = row.get("conditions")?;
     let round_to: String = row.get("round_to")?;
@@ -66,7 +63,6 @@ fn engine_rule(row: &rusqlite::Row) -> rusqlite::Result<Rule> {
         id: row.get("id")?,
         name: row.get("name")?,
         kind: RuleKind::from_code(&kind).ok_or_else(|| bad_value("kind", &kind))?,
-        markets: RuleMarkets::from_code(&markets).ok_or_else(|| bad_value("markets", &markets))?,
         conditions: match serde_json::from_str(&conditions) {
             Ok(Value::Array(a)) => a,
             _ => return Err(bad_value("conditions", &conditions)),
@@ -88,7 +84,7 @@ fn engine_rule(row: &rusqlite::Row) -> rusqlite::Result<Rule> {
 /// All the rules as engine rules, by position (inactive ones included: `evaluate` skips them).
 pub fn engine_rules(conn: &Connection) -> Result<Vec<Rule>> {
     let mut stmt = conn.prepare(
-        "SELECT id, name, kind, markets, conditions, reference, adjust_pct_hundredths, adjust_abs_cents, \
+        "SELECT id, name, kind, conditions, reference, adjust_pct_hundredths, adjust_abs_cents, \
          round_to, interval_days, enabled, draft FROM repricing_rule ORDER BY position, id",
     )?;
     let rows = stmt
@@ -200,7 +196,6 @@ fn item_info(r: &rusqlite::Row, at: usize) -> rusqlite::Result<ItemInfo> {
 #[derive(Debug, Clone)]
 pub struct ListingState {
     pub id: i64,
-    pub market: Market,
     pub price: Option<i64>,
     pub market_price: Option<i64>,
     pub quantity: i64,
@@ -210,20 +205,17 @@ pub struct ListingState {
 }
 
 const LISTING_COLUMNS: &str =
-    "l.id, l.market, l.price_cents, l.market_price_cents, l.quantity, l.status, \
-     l.listed_at, l.last_step_at";
+    "l.id, l.price_cents, l.market_price_cents, l.quantity, l.status, l.listed_at, l.last_step_at";
 
 fn listing_state(r: &rusqlite::Row, at: usize) -> rusqlite::Result<ListingState> {
-    let market: String = r.get(at + 1)?;
     Ok(ListingState {
         id: r.get(at)?,
-        market: Market::from_code(&market).ok_or_else(|| bad_value("market", &market))?,
-        price: r.get(at + 2)?,
-        market_price: r.get(at + 3)?,
-        quantity: r.get(at + 4)?,
-        status: r.get(at + 5)?,
-        listed_at: r.get(at + 6)?,
-        last_step_at: r.get(at + 7)?,
+        price: r.get(at + 1)?,
+        market_price: r.get(at + 2)?,
+        quantity: r.get(at + 3)?,
+        status: r.get(at + 4)?,
+        listed_at: r.get(at + 5)?,
+        last_step_at: r.get(at + 6)?,
     })
 }
 
@@ -231,45 +223,16 @@ fn listing_state(r: &rusqlite::Row, at: usize) -> rusqlite::Result<ListingState>
 /// price (none for a listing to create or one not read yet: the rules that need it skip it).
 pub struct FactsLoader {
     now: DateTime<Utc>,
-    /// item id -> (market, price) of its active listings (not sold, not removed).
-    active: HashMap<i64, Vec<(Market, Option<i64>)>>,
 }
 
 impl FactsLoader {
-    pub fn load(conn: &Connection) -> Result<Self> {
-        let mut active: HashMap<i64, Vec<(Market, Option<i64>)>> = HashMap::new();
-        let mut stmt = conn.prepare(
-            "SELECT item_id, market, price_cents FROM listing WHERE status != 'sold' AND pending_delete = 0",
-        )?;
-        let rows = stmt.query_map([], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, Option<i64>>(2)?,
-            ))
-        })?;
-        for row in rows {
-            let (item, market, price) = row?;
-            active
-                .entry(item)
-                .or_default()
-                .push((market_of(&market)?, price));
-        }
-        Ok(FactsLoader {
-            now: Utc::now(),
-            active,
-        })
+    pub fn new() -> Self {
+        FactsLoader { now: Utc::now() }
     }
 
-    /// Facts of `item`'s listing on `market` (`listing`: `None` for one to create; pass only an active one).
-    pub fn facts(&self, item: &ItemInfo, market: Market, listing: Option<&ListingState>) -> Facts {
-        let others: Vec<&(Market, Option<i64>)> = self
-            .active
-            .get(&item.id)
-            .map(|v| v.iter().filter(|(m, _)| *m != market).collect())
-            .unwrap_or_default();
+    /// Facts of `item`'s listing (`listing`: `None` for one to create; pass only an active one).
+    pub fn facts(&self, item: &ItemInfo, listing: Option<&ListingState>) -> Facts {
         Facts {
-            market,
             rarity: item.rarity.clone(),
             condition: item.condition.clone(),
             language: item.language.clone(),
@@ -279,42 +242,30 @@ impl FactsLoader {
             refs: Refs {
                 market: listing.and_then(|l| l.market_price),
                 cost: item.cost,
-                other_market: others.iter().filter_map(|(_, p)| *p).min(),
                 current: listing.and_then(|l| l.price),
             },
             listed_days: listing.and_then(|l| days(l.listed_at.as_deref(), self.now)),
             last_step_days: listing.and_then(|l| days(l.last_step_at.as_deref(), self.now)),
-            both_markets: listing.is_some() && !others.is_empty(),
         }
     }
 }
 
-/// Facts of `item`'s listing on `market` (see [`FactsLoader::facts`]).
-pub fn facts_for(
-    conn: &Connection,
-    item: &ItemInfo,
-    market: Market,
-    listing: Option<&ListingState>,
-) -> Result<Facts> {
-    Ok(FactsLoader::load(conn)?.facts(item, market, listing))
+impl Default for FactsLoader {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
-/// The listings the rules reprice (to publish, published, paused; not removed) of `market` (`None`: every
-/// market), by printing name, set, market and id.
-fn repriced_listings(
-    conn: &Connection,
-    market: Option<Market>,
-) -> Result<Vec<(ItemInfo, ListingState)>> {
+/// The listings the rules reprice (to publish, published, paused; not removed), by printing name, set and id.
+fn repriced_listings(conn: &Connection) -> Result<Vec<(ItemInfo, ListingState)>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT {ITEM_COLUMNS}, {LISTING_COLUMNS} FROM listing l \
          JOIN collection_item ci ON ci.id = l.item_id JOIN printing p ON p.id = ci.printing_id \
-         WHERE l.status IN {REPRICED} AND l.pending_delete = 0 AND (?1 IS NULL OR l.market = ?1) \
-         ORDER BY p.name, p.expansion_code, l.market, l.id"
+         WHERE l.status IN {REPRICED} AND l.pending_delete = 0 \
+         ORDER BY p.name, p.expansion_code, l.id"
     ))?;
     let rows = stmt
-        .query_map([market.map(|m| m.code())], |r| {
-            Ok((item_info(r, 0)?, listing_state(r, 10)?))
-        })?
+        .query_map([], |r| Ok((item_info(r, 0)?, listing_state(r, 10)?)))?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     Ok(rows)
 }
@@ -326,7 +277,6 @@ fn repriced_listings(
 pub struct Proposal {
     pub listing_id: i64,
     pub item_id: i64,
-    pub market: Market,
     pub quantity: i64,
     pub status: String,
     /// The current price.
@@ -349,11 +299,7 @@ impl Proposal {
 
 /// The engine's outcome on every repriced listing (`rules`: engine rules, `None`: the stored ones). A listing
 /// without a price that no rule prices gets its market price.
-pub fn propose(
-    conn: &Connection,
-    rules: Option<&[Rule]>,
-    market: Option<Market>,
-) -> Result<Vec<Proposal>> {
+pub fn propose(conn: &Connection, rules: Option<&[Rule]>) -> Result<Vec<Proposal>> {
     let stored;
     let rules = match rules {
         Some(r) => r,
@@ -363,16 +309,15 @@ pub fn propose(
         }
     };
     let settings = settings_of(conn)?;
-    let loader = FactsLoader::load(conn)?;
-    Ok(repriced_listings(conn, market)?
+    let loader = FactsLoader::new();
+    Ok(repriced_listings(conn)?
         .into_iter()
         .map(|(item, listing)| {
-            let facts = loader.facts(&item, listing.market, Some(&listing));
+            let facts = loader.facts(&item, Some(&listing));
             let outcome = run_engine(&facts, rules, &settings, None, facts.refs.market);
             Proposal {
                 listing_id: listing.id,
                 item_id: item.id,
-                market: listing.market,
                 quantity: listing.quantity,
                 status: listing.status,
                 old: listing.price,
@@ -404,7 +349,6 @@ pub struct RunSummary {
 
 struct Change {
     listing_id: i64,
-    market: Market,
     old: Option<i64>,
     new: i64,
     outcome: Option<Outcome>,
@@ -489,7 +433,7 @@ fn record_run(
         stmt.execute(params![
             run_id,
             c.listing_id,
-            c.market.code(),
+            CHANGE_MARKET,
             c.old,
             c.new,
             rule.map(|r| r.id),
@@ -535,11 +479,11 @@ fn set_price(
     Ok(())
 }
 
-/// Applies the rules to the repriced listings of `market` (`None`: every market) and records the run. A sync
-/// that changed nothing is not kept (it would push the other runs out): `id` is `None`.
-pub fn run(conn: &Connection, trigger: RunTrigger, market: Option<Market>) -> Result<RunSummary> {
+/// Applies the rules to the repriced listings and records the run. A sync that changed nothing is not kept (it
+/// would push the other runs out): `id` is `None`.
+pub fn run(conn: &Connection, trigger: RunTrigger) -> Result<RunSummary> {
     atomic(conn, || {
-        let proposals = propose(conn, None, market)?;
+        let proposals = propose(conn, None)?;
         let blocked = proposals
             .iter()
             .filter(|p| p.outcome.blocked_by_floor)
@@ -555,7 +499,6 @@ pub fn run(conn: &Connection, trigger: RunTrigger, market: Option<Market>) -> Re
             set_price(conn, p.listing_id, new, p.outcome.stepped, false)?;
             changes.push(Change {
                 listing_id: p.listing_id,
-                market: p.market,
                 old: p.old,
                 new,
                 outcome: Some(p.outcome.clone()),
@@ -599,7 +542,7 @@ fn item_of(conn: &Connection, id: i64) -> Result<ItemInfo> {
 /// What a rule did lately.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuleStats {
-    /// The repriced listings it applies to now (markets and conditions).
+    /// The repriced listings it applies to now (its conditions).
     pub matched: i64,
     /// The changes the latest run (manual or sync, not ad-hoc) that changed a price owes to it (as its price
     /// rule or its floor); `None` before any run.
@@ -612,10 +555,10 @@ pub struct RuleStats {
 /// did).
 pub fn rule_stats(conn: &Connection) -> Result<HashMap<i64, RuleStats>> {
     let rules = engine_rules(conn)?;
-    let loader = FactsLoader::load(conn)?;
-    let facts: Vec<Facts> = repriced_listings(conn, None)?
+    let loader = FactsLoader::new();
+    let facts: Vec<Facts> = repriced_listings(conn)?
         .iter()
-        .map(|(item, l)| loader.facts(item, l.market, Some(l)))
+        .map(|(item, l)| loader.facts(item, Some(l)))
         .collect();
     let last: Option<i64> = {
         use rusqlite::OptionalExtension;
@@ -700,7 +643,7 @@ pub fn preview_rule(
         up: 0,
         down: 0,
     };
-    for p in propose(conn, Some(&rules), None)? {
+    for p in propose(conn, Some(&rules))? {
         if rule_matches(&rule, &p.facts) {
             out.matched += 1;
         }
@@ -721,10 +664,9 @@ pub fn preview_rule(
 
 // ---- quote ----
 
-/// What the rules quote for a new listing on a market.
+/// What the rules quote for a new listing.
 #[derive(Debug, PartialEq)]
 pub struct Quoted {
-    pub market: Market,
     /// Cents; `None`: no rule sets one, the sync prices the listing from the market.
     pub price: Option<i64>,
     pub rule: Option<String>,
@@ -735,7 +677,6 @@ pub struct Quoted {
 impl Quoted {
     pub fn to_json(&self) -> Value {
         json!({
-            "market": self.market.code(),
             "price": money::to_api(self.price),
             "rule": self.rule,
             "floor_rule": self.floor_rule,
@@ -755,9 +696,9 @@ fn note(outcome: &Outcome) -> String {
     notes.join(" ")
 }
 
-/// What the rules would set for a new listing of `printing_id` with these copies, per market. A listing to
-/// create has no market price yet: without a matching price rule there is no price (the listing is priced at
-/// the next sync from the market). A sealed product is never foil.
+/// What the rules would set for a new listing of `printing_id` with these copies. A listing to create has no
+/// market price yet: without a matching price rule there is no price (the listing is priced at the next sync
+/// from the market). A sealed product is never foil.
 pub fn quote(
     conn: &Connection,
     printing_id: &str,
@@ -765,8 +706,7 @@ pub fn quote(
     language: &str,
     foil: bool,
     cost_cents: Option<i64>,
-    markets: &[Market],
-) -> Result<Vec<Quoted>> {
+) -> Result<Quoted> {
     quote_with(
         conn,
         &engine_rules(conn)?,
@@ -776,7 +716,6 @@ pub fn quote(
         language,
         foil,
         cost_cents,
-        markets,
     )
 }
 
@@ -791,56 +730,43 @@ pub fn quote_with(
     language: &str,
     foil: bool,
     cost_cents: Option<i64>,
-    markets: &[Market],
-) -> Result<Vec<Quoted>> {
+) -> Result<Quoted> {
     let (rarity, is_product, set_code): (String, bool, String) = conn.query_row(
         "SELECT rarity, kind = 'sealed', expansion_code FROM printing WHERE id = ?1",
         [printing_id],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
-    let foil = foil && !is_product;
-    Ok(markets
-        .iter()
-        .map(|&market| {
-            let facts = Facts {
-                market,
-                rarity: rarity.clone(),
-                condition: condition.to_owned(),
-                language: language.to_owned(),
-                foil,
-                is_product,
-                set_code: set_code.clone(),
-                refs: Refs {
-                    market: None,
-                    cost: cost_cents,
-                    other_market: None,
-                    current: None,
-                },
-                listed_days: None,
-                last_step_days: None,
-                both_markets: false,
-            };
-            let outcome = run_engine(&facts, rules, settings, None, None);
-            match outcome.price {
-                None => Quoted {
-                    market,
-                    price: None,
-                    rule: None,
-                    floor_rule: None,
-                    note:
-                        "No rule sets a price: it will be priced at the next sync from the market."
-                            .into(),
-                },
-                Some(price) => Quoted {
-                    market,
-                    price: Some(price),
-                    rule: outcome.rule.as_ref().map(|r| r.name.clone()),
-                    floor_rule: outcome.floor_rule.as_ref().map(|r| r.name.clone()),
-                    note: note(&outcome),
-                },
-            }
-        })
-        .collect())
+    let facts = Facts {
+        rarity,
+        condition: condition.to_owned(),
+        language: language.to_owned(),
+        foil: foil && !is_product,
+        is_product,
+        set_code,
+        refs: Refs {
+            market: None,
+            cost: cost_cents,
+            current: None,
+        },
+        listed_days: None,
+        last_step_days: None,
+    };
+    let outcome = run_engine(&facts, rules, settings, None, None);
+    Ok(match outcome.price {
+        None => Quoted {
+            price: None,
+            rule: None,
+            floor_rule: None,
+            note: "No rule sets a price: it will be priced at the next sync from the market."
+                .into(),
+        },
+        Some(price) => Quoted {
+            price: Some(price),
+            rule: outcome.rule.as_ref().map(|r| r.name.clone()),
+            floor_rule: outcome.floor_rule.as_ref().map(|r| r.name.clone()),
+            note: note(&outcome),
+        },
+    })
 }
 
 // ---- ad-hoc ----
@@ -907,16 +833,16 @@ pub struct AdhocLine {
     pub item_id: i64,
     pub name: String,
     pub quantity: i64,
-    /// The active listing price per market (`Market::ALL` order).
-    pub now: Vec<(Market, Option<i64>)>,
-    /// `now` with the new prices of the chosen markets.
-    pub new: Vec<(Market, Option<i64>)>,
+    /// The active listing price.
+    pub now: Option<i64>,
+    /// The price it would get (`now` when none).
+    pub new: Option<i64>,
     pub note: String,
-    /// The engine's outcome per chosen market that got a price.
-    pub outcomes: Vec<(Market, Outcome)>,
+    /// The engine's outcome, when it got a price.
+    pub outcome: Option<Outcome>,
 }
 
-/// The candidate price (exact, unrounded: the engine rounds once, at the step) of one market's listing, or the
+/// The candidate price (exact, unrounded: the engine rounds once, at the step) of the item's listing, or the
 /// note why there is none.
 fn adhoc_base(
     mode: AdhocMode,
@@ -936,7 +862,7 @@ fn adhoc_base(
     let Some(base) = base else {
         return Err(match basis {
             AdhocBasis::Market => "No market price.".to_owned(),
-            AdhocBasis::Current => format!("No current price on {}.", facts.market.label()),
+            AdhocBasis::Current => "No current price.".to_owned(),
             AdhocBasis::Cost => "No cost.".to_owned(),
         });
     };
@@ -951,7 +877,7 @@ fn adhoc_base(
     ))
 }
 
-/// The prices an ad-hoc reprice gives `item_ids` on `markets`, floors, the cost and the market minimum applied.
+/// The prices an ad-hoc reprice gives `item_ids`, floors, the cost and the market minimum applied.
 /// Nothing is saved. Items that do not exist are left out; lines are by printing name then id.
 pub fn adhoc(
     conn: &Connection,
@@ -960,9 +886,8 @@ pub fn adhoc(
     value: i64,
     unit: AdhocUnit,
     basis: AdhocBasis,
-    markets: &[Market],
 ) -> Result<Vec<AdhocLine>> {
-    let loader = FactsLoader::load(conn)?;
+    let loader = FactsLoader::new();
     let rules = engine_rules(conn)?;
     let settings = settings_of(conn)?;
     let mut items = Vec::new();
@@ -981,48 +906,31 @@ pub fn adhoc(
             "SELECT {LISTING_COLUMNS} FROM listing l WHERE l.item_id = ?1 AND l.status != 'sold' \
              AND l.pending_delete = 0"
         ))?;
-        let active = stmt
+        let listing = stmt
             .query_map([item.id], |r| listing_state(r, 0))?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        let now: Vec<(Market, Option<i64>)> = Market::ALL
-            .iter()
-            .map(|&m| {
-                (
-                    m,
-                    active.iter().find(|l| l.market == m).and_then(|l| l.price),
-                )
-            })
-            .collect();
-        let mut new = now.clone();
-        let (mut notes, mut outcomes) = (Vec::<String>::new(), Vec::new());
-        for &market in markets {
-            let listing = active.iter().find(|l| l.market == market);
-            if listing.is_none() && item.quantity < 1 {
-                notes.push(format!("No copies to list on {}.", market.label()));
-                continue;
-            }
-            let facts = loader.facts(&item, market, listing);
-            let candidate = match adhoc_base(mode, value, unit, basis, &facts) {
-                Ok(c) => c,
-                Err(n) => {
-                    notes.push(n);
-                    continue;
+            .next()
+            .transpose()?;
+        let now = listing.as_ref().and_then(|l| l.price);
+        let mut new = now;
+        let mut notes = Vec::<String>::new();
+        let mut outcome = None;
+        if listing.is_none() && item.quantity < 1 {
+            notes.push("No copies to list.".to_owned());
+        } else {
+            let facts = loader.facts(&item, listing.as_ref());
+            match adhoc_base(mode, value, unit, basis, &facts) {
+                Ok(candidate) => {
+                    let o = run_engine(&facts, &rules, &settings, Some(candidate), None);
+                    new = o.price;
+                    if let Some(f) = &o.floor_rule {
+                        notes.push(format!("Raised to the floor of {}.", f.name));
+                    } else if o.held_at_cost {
+                        notes.push("Held at cost.".to_owned());
+                    }
+                    outcome = Some(o);
                 }
-            };
-            let outcome = run_engine(&facts, &rules, &settings, Some(candidate), None);
-            if let Some(slot) = new.iter_mut().find(|(m, _)| *m == market) {
-                slot.1 = outcome.price;
+                Err(n) => notes.push(n),
             }
-            if let Some(f) = &outcome.floor_rule {
-                notes.push(format!(
-                    "{}: raised to the floor of {}.",
-                    market.label(),
-                    f.name
-                ));
-            } else if outcome.held_at_cost {
-                notes.push(format!("{}: held at cost.", market.label()));
-            }
-            outcomes.push((market, outcome));
         }
         let mut seen = Vec::new();
         notes.retain(|n| {
@@ -1037,7 +945,7 @@ pub fn adhoc(
             now,
             new,
             note: notes.join(" "),
-            outcomes,
+            outcome,
         });
     }
     Ok(lines)
@@ -1051,44 +959,42 @@ pub fn apply_adhoc(conn: &Connection, lines: &[AdhocLine]) -> Result<i64> {
         let (mut changes, mut delta, mut count) = (Vec::new(), 0i128, 0);
         for line in lines {
             let item = item_of(conn, line.item_id)?;
-            let mut changed = false;
-            for (market, outcome) in &line.outcomes {
-                let Some(price) = outcome.price else { continue };
-                let existing: Option<(i64, Option<i64>, i64)> = {
-                    use rusqlite::OptionalExtension;
-                    conn.query_row(
-                        "SELECT id, price_cents, quantity FROM listing WHERE item_id = ?1 \
-                         AND status != 'sold' AND pending_delete = 0",
-                        params![item.id],
-                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-                    )
-                    .optional()?
-                };
-                let (listing_id, old) = match existing {
-                    Some((id, old, quantity)) => {
-                        if old == Some(price) {
-                            continue;
-                        }
-                        set_price(conn, id, price, false, true)?;
-                        if let Some(old) = old {
-                            // a first price is no change of value
-                            delta += (price as i128 - old as i128) * quantity as i128;
-                        }
-                        (id, old)
+            let Some(outcome) = &line.outcome else {
+                continue;
+            };
+            let Some(price) = outcome.price else { continue };
+            let existing: Option<(i64, Option<i64>, i64)> = {
+                use rusqlite::OptionalExtension;
+                conn.query_row(
+                    "SELECT id, price_cents, quantity FROM listing WHERE item_id = ?1 \
+                     AND status != 'sold' AND pending_delete = 0",
+                    params![item.id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?
+            };
+            let (listing_id, old) = match existing {
+                Some((id, old, quantity)) => {
+                    if old == Some(price) {
+                        continue;
                     }
-                    None => put_on_sale(conn, item.id, item.quantity, Some(price), item.quantity)?,
-                };
-                changes.push(Change {
-                    listing_id,
-                    market: *market,
-                    old,
-                    new: price,
-                    outcome: Some(outcome.clone()),
-                    item: (&item).into(),
-                });
-                changed = true;
-            }
-            count += i64::from(changed);
+                    set_price(conn, id, price, false, true)?;
+                    if let Some(old) = old {
+                        // a first price is no change of value
+                        delta += (price as i128 - old as i128) * quantity as i128;
+                    }
+                    (id, old)
+                }
+                None => put_on_sale(conn, item.id, item.quantity, Some(price), item.quantity)?,
+            };
+            changes.push(Change {
+                listing_id,
+                old,
+                new: price,
+                outcome: Some(outcome.clone()),
+                item: (&item).into(),
+            });
+            count += 1;
         }
         let blocked = changes
             .iter()

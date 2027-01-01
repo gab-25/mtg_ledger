@@ -75,10 +75,10 @@ describe("table schemas", () => {
   it("new route schemas exist", () => {
     expect(locationsSearch.parse({ ordering: "-free", used_min: "3" })).toMatchObject({ ordering: "-free", used_min: "3" });
     expect(syncSearch.parse({ service: "ct,x", ordering: "name" })).toMatchObject({ service: "ct", ordering: "name" });
-    expect(repricingPreviewSearch.parse({ blocked: "1", old_min: "1.5", market: "ct" })).toMatchObject({
-      blocked: "1", old_min: "1.5", market: "ct",
-    });
-    expect(repricingPreviewSearch.parse({ market: "cm" }).market).toBeUndefined();
+    expect(repricingPreviewSearch.parse({ blocked: "1", old_min: "1.5" })).toMatchObject({ blocked: "1", old_min: "1.5" });
+    // a `market` left in an old URL is dropped
+    expect(repricingPreviewSearch.parse({ market: "ct" })).not.toHaveProperty("market");
+    expect(repricingRunSearch.parse({ market: "ct" })).not.toHaveProperty("market");
     expect(repricingRunSearch.parse({ rule: "Floor", page: "2" })).toMatchObject({ rule: "Floor", page: 2 });
   });
 });

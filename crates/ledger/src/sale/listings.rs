@@ -22,7 +22,7 @@ use crate::collection::query::{
     text, Where,
 };
 use crate::collection::timestamp;
-use crate::domain::{Condition, Language, ListingStatus, Market};
+use crate::domain::{Condition, Language, ListingStatus};
 use crate::money;
 use crate::Result;
 
@@ -142,18 +142,7 @@ pub fn list_new_copies(conn: &Connection, item_id: i64, copies: i64) -> Result<O
         [item_id],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
     )?;
-    let price = quote(
-        conn,
-        &printing,
-        &condition,
-        &language,
-        foil,
-        cost,
-        &[Market::CardTrader],
-    )?
-    .into_iter()
-    .next()
-    .and_then(|q| q.price);
+    let price = quote(conn, &printing, &condition, &language, foil, cost)?.price;
     put_on_sale(conn, item_id, item_quantity, price, copies)?;
     Ok(price)
 }
@@ -190,19 +179,9 @@ pub fn list_items(conn: &Connection, item_ids: &[i64]) -> Result<(i64, i64)> {
             continue;
         }
         let price = crate::repricing::repricer::quote_with(
-            conn,
-            &rules,
-            &settings,
-            &printing,
-            &condition,
-            &language,
-            foil,
-            cost,
-            &[Market::CardTrader],
+            conn, &rules, &settings, &printing, &condition, &language, foil, cost,
         )?
-        .into_iter()
-        .next()
-        .and_then(|q| q.price);
+        .price;
         put_on_sale(conn, item_id, quantity, price, quantity)?;
         listed += 1;
         waiting += i64::from(price.is_none());

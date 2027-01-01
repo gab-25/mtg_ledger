@@ -357,7 +357,7 @@ describe("SalePage", () => {
     expect(api.bulkListings).toHaveBeenCalledWith({ ids: [7, 8], action: "delete" });
   });
 
-  it("Reprice… reprices the selected listings' items on their markets, previewed by the server", async () => {
+  it("Reprice… reprices the selected listings' items, previewed by the server", async () => {
     vi.mocked(api.getListings).mockResolvedValue(listings({
       results: [
         sale({ price: "11.00", quantity: 3, status: "published" }),
@@ -366,7 +366,7 @@ describe("SalePage", () => {
       ],
     }));
     vi.mocked(repricing.adhocReprice).mockImplementation((async (data: repricing.AdhocFields) => data.dry_run
-      ? { results: [{ item_id: 7, name: "Counterspell", now: { cm: null, ct: "11.00" }, new: { cm: null, ct: "11.75" }, note: "" }] }
+      ? { results: [{ item_id: 7, name: "Counterspell", now: "11.00", new: "11.75", note: "" }] }
       : { messages: [{ level: "success", text: "Repriced 1 listing." }] }) as typeof repricing.adhocReprice);
     renderPage("/sale");
     await screen.findByRole("table");
@@ -377,15 +377,13 @@ describe("SalePage", () => {
     await userEvent.click(within(bar).getByRole("button", { name: "Reprice…" }));
     const dialog = await screen.findByRole("dialog", { name: "Reprice 2 listings" });
     expect(dialog).toHaveTextContent("2 selected · 5 copies · €33.00 at your price");
-    // Apply to: CardTrader, the only market of the selection.
-    expect(within(dialog).getByLabelText("Apply to")).toHaveTextContent("CardTrader");
     const prices = within(dialog).getByRole("table", { name: "New prices" });
     expect(await within(prices).findByText("Counterspell")).toBeInTheDocument();
     const apply = within(dialog).getByRole("button", { name: "Apply new prices" });
     await waitFor(() => expect(apply).toBeEnabled());
     await userEvent.click(apply);
     expect(repricing.adhocReprice).toHaveBeenCalledWith({
-      ids: [7, 8], mode: "market_pct", value: "-2", basis: "market", markets: ["ct"], dry_run: false,
+      ids: [7, 8], mode: "market_pct", value: "-2", basis: "market", dry_run: false,
     });
     expect(await screen.findByText("Repriced 1 listing.")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());

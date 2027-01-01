@@ -669,9 +669,7 @@ async fn quote_without_rules() {
     let note = "No rule sets a price: it will be priced at the next sync from the market.";
     assert_eq!(
         body,
-        json!({"markets": [
-            {"market": "ct", "price": null, "rule": null, "floor_rule": null, "note": note},
-        ]})
+        json!({"quote": {"price": null, "rule": null, "floor_rule": null, "note": note}})
     );
     for (query, field, message) in [
         ("printing=nope", "printing", "Unknown catalog printing."),

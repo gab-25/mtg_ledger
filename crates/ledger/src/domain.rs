@@ -132,19 +132,10 @@ code_enum!(
 );
 
 code_enum!(
-    /// Markets a repricing rule applies to.
-    RuleMarkets {
-        All => ("all", "All markets"),
-        CardTrader => ("ct", "CardTrader"),
-    }
-);
-
-code_enum!(
     /// The price a repricing rule starts from.
     RuleReference {
         Market => ("market", "Market (lowest offer)"),
         Cost => ("cost", "Cost"),
-        OtherMarket => ("other_market", "Price on the other market"),
         Current => ("current", "Current price"),
     }
 );
@@ -216,12 +207,7 @@ mod tests {
     fn repricing_enums_codes_and_labels() {
         assert_eq!(RuleKind::from_code("over_time"), Some(RuleKind::OverTime));
         assert_eq!(RuleKind::OverTime.label(), "Over time");
-        assert_eq!(RuleMarkets::from_code("all"), Some(RuleMarkets::All));
-        assert_eq!(RuleMarkets::from_code("cm"), None);
-        assert_eq!(
-            RuleReference::OtherMarket.label(),
-            "Price on the other market"
-        );
+        assert_eq!(RuleReference::from_code("other_market"), None);
         assert_eq!(RunTrigger::from_code("sync"), Some(RunTrigger::Sync));
         assert_eq!(RunTrigger::Adhoc.label(), "Ad-hoc reprice");
         assert_eq!(RuleReference::from_code("nope"), None);

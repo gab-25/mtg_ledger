@@ -161,7 +161,7 @@ async fn create_list_and_stats() {
         &h,
         "/api/repricing/rules/",
         json!({
-            "name": "Mythics", "kind": "price", "markets": "all", "reference": "market", "adjust_pct": "-5",
+            "name": "Mythics", "kind": "price", "reference": "market", "adjust_pct": "-5",
             "adjust_abs": "0.10", "round_to": "0.10",
             "conditions": [{"field": "rarity", "op": "in", "value": ["Mythic"]},
                            {"field": "market", "op": "between", "value": ["1", "50"]}],
@@ -181,7 +181,6 @@ async fn create_list_and_stats() {
         ("name", json!("Mythics")),
         ("position", json!(1)),
         ("kind", json!("price")),
-        ("markets", json!("all")),
         ("reference", json!("market")),
         ("adjust_pct", json!("-5.00")),
         ("adjust_abs", json!("0.10")),
@@ -547,11 +546,7 @@ async fn stats_skip_quiet_runs() {
     listing(&h, a, "ct", Some("12.00"), "published", 1);
     post(&h, "/api/repricing/run/", json!({})).await;
     h.db.with(|c| {
-        repricer::run(
-            c,
-            RunTrigger::Sync,
-            Some(ledger::domain::Market::CardTrader),
-        )?;
+        repricer::run(c, RunTrigger::Sync)?;
         Ok(())
     })
     .unwrap();
@@ -675,13 +670,12 @@ async fn preview() {
     let data = get(&h, "/api/repricing/preview/").await;
     assert_eq!(
         data["totals"],
-        json!({"changes": 3, "raised": 1, "lowered": 2, "value_delta": "-7.00", "blocked": 0,
-               "by_market": {"ct": 3}})
+        json!({"changes": 3, "raised": 1, "lowered": 2, "value_delta": "-7.00", "blocked": 0})
     );
     assert_eq!(
         data["biggest"][0],
         json!({"listing_id": w.published, "name": "Sheoldred, the Apocalypse", "set_code": "DMU", "condition": "NM",
-               "foil": false, "market": "ct", "from": "12.00", "to": "9.00"})
+               "foil": false, "from": "12.00", "to": "9.00"})
     );
     assert_eq!(data["biggest"].as_array().unwrap().len(), 3);
     assert_eq!(
@@ -697,20 +691,13 @@ async fn preview() {
     assert_eq!(
         *row,
         json!({"listing_id": w.paused, "item_id": w.counterspell, "name": "Counterspell", "set_code": "DMR",
-               "condition": "NM", "language": "EN", "foil": false, "market": "ct", "from": "1.00", "to": "3.00",
+               "condition": "NM", "language": "EN", "foil": false, "from": "1.00", "to": "3.00",
                "rule": "Market -10", "floor_rule": null, "blocked_by_floor": false})
     );
-    let ct_only = get(&h, "/api/repricing/preview/?market=ct").await;
-    assert_eq!(ct_only["results"].as_array().unwrap().len(), 3);
-    for market in ["xx", "cm"] {
-        let (status, body) = h
-            .get_raw(&format!("/api/repricing/preview/?market={market}"), true)
-            .await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert_eq!(
-            body,
-            json!({"market": [format!("Unknown market '{market}'.")]})
-        );
+    // a leftover `market` filter is ignored, not rejected
+    for market in ["ct", "cm", "xx"] {
+        let all = get(&h, &format!("/api/repricing/preview/?market={market}")).await;
+        assert_eq!(all["results"].as_array().unwrap().len(), 3, "{market}");
     }
     assert_eq!(price_of(&h, w.published), Some(1200)); // nothing saved
     let runs: i64 =
@@ -939,7 +926,7 @@ async fn runs_and_detail() {
     assert_eq!(
         detail["results"][0],
         json!({"listing_id": w.paused, "item_id": w.counterspell, "name": "Counterspell", "set_code": "DMR",
-               "condition": "NM", "language": "EN", "foil": false, "market": "ct", "from": "1.00", "to": "3.00",
+               "condition": "NM", "language": "EN", "foil": false, "from": "1.00", "to": "3.00",
                "rule": "Market -10", "floor_rule": null, "blocked_by_floor": false})
     );
     // the change stays readable after its rule and listing are gone
@@ -982,7 +969,7 @@ async fn runs_and_detail_columns() {
         names(&get(&h, &format!("{base}?ordering=-new")).await)[0],
         "Sheoldred, the Apocalypse"
     );
-    assert_eq!(names(&get(&h, &format!("{base}?market=ct")).await).len(), 3);
+    assert_eq!(names(&get(&h, &format!("{base}?market=cm")).await).len(), 3); // ignored
     assert_eq!(
         names(&get(&h, &format!("{base}?q=dmr")).await),
         ["Counterspell"]
@@ -1128,14 +1115,10 @@ async fn sealed_conditions_and_set_code() {
 
 // ---- quote ----
 
-async fn quote(h: &Harness, query: &str) -> std::collections::HashMap<String, Value> {
+async fn quote(h: &Harness, query: &str) -> Value {
     let body = get(h, &format!("/api/repricing/quote/?{query}")).await;
-    body["markets"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|m| (m["market"].as_str().unwrap().to_owned(), m.clone()))
-        .collect()
+    assert!(body.get("markets").is_none(), "{body}");
+    body["quote"].clone()
 }
 
 #[tokio::test]
@@ -1144,10 +1127,9 @@ async fn quote_without_a_matching_rule_has_no_price() {
     rule(&h, "market", "");
     for printing in [SHEOLDRED, RAGAVAN, BOX] {
         let q = quote(&h, &format!("printing={printing}")).await;
-        assert_eq!(q.len(), 1);
         assert_eq!(
-            q["ct"],
-            json!({"market": "ct", "price": null, "rule": null, "floor_rule": null,
+            q,
+            json!({"price": null, "rule": null, "floor_rule": null,
                    "note": "No rule sets a price: it will be priced at the next sync from the market."})
         );
     }
@@ -1158,12 +1140,12 @@ async fn quote_with_rules() {
     let h = harness().await;
     let up = rule(
         &h,
-        "ct only",
-        "markets = 'ct', reference = 'cost', adjust_pct_hundredths = 1000",
+        "first",
+        "reference = 'cost', adjust_pct_hundredths = 1000",
     );
     rule(
         &h,
-        "all",
+        "second",
         "reference = 'cost', adjust_pct_hundredths = -1000",
     );
     rule(
@@ -1173,13 +1155,8 @@ async fn quote_with_rules() {
     );
     let q = quote(&h, &format!("printing={SHEOLDRED}&cost=9.50")).await;
     assert_eq!(
-        (
-            &q["ct"]["price"],
-            &q["ct"]["rule"],
-            &q["ct"]["floor_rule"],
-            &q["ct"]["note"]
-        ),
-        (&json!("10.45"), &json!("ct only"), &Value::Null, &json!(""))
+        (&q["price"], &q["rule"], &q["floor_rule"], &q["note"]),
+        (&json!("10.45"), &json!("first"), &Value::Null, &json!(""))
     );
     sql(
         &h,
@@ -1188,15 +1165,10 @@ async fn quote_with_rules() {
     );
     let q = quote(&h, &format!("printing={SHEOLDRED}&cost=9.50")).await;
     assert_eq!(
-        (
-            &q["ct"]["price"],
-            &q["ct"]["rule"],
-            &q["ct"]["floor_rule"],
-            &q["ct"]["note"]
-        ),
+        (&q["price"], &q["rule"], &q["floor_rule"], &q["note"]),
         (
             &json!("10.00"),
-            &json!("all"),
+            &json!("second"),
             &json!("floor"),
             &json!("Raised to the floor of floor.")
         )
@@ -1239,7 +1211,7 @@ async fn quote_of_a_sealed_product_is_not_foil() {
     );
     let q = quote(&h, &format!("printing={BOX}&foil=1&cost=100")).await;
     assert_eq!(
-        (&q["ct"]["price"], &q["ct"]["rule"]),
+        (&q["price"], &q["rule"]),
         (&json!("100.00"), &json!("non-foil"))
     );
 }
@@ -1268,7 +1240,7 @@ fn adhoc_world(h: &Harness) -> Adhoc {
 
 async fn adhoc(h: &Harness, w: &Adhoc, over: Value) -> (StatusCode, Value) {
     let mut body = json!({"ids": [w.sheoldred, w.counterspell, w.ragavan], "mode": "market_pct", "value": "-10",
-                          "basis": "market", "markets": ["ct"], "dry_run": true});
+                          "basis": "market", "dry_run": true});
     for (k, v) in over.as_object().unwrap() {
         body[k] = v.clone();
     }
@@ -1293,10 +1265,10 @@ async fn adhoc_market_pct() {
     assert_eq!(status, StatusCode::OK, "{data}");
     assert_eq!(
         line(&data, w.sheoldred),
-        json!({"item_id": w.sheoldred, "name": "Sheoldred, the Apocalypse", "now": {"ct": "12.00"},
-               "new": {"ct": "9.00"}, "note": ""})
+        json!({"item_id": w.sheoldred, "name": "Sheoldred, the Apocalypse", "now": "12.00",
+               "new": "9.00", "note": ""})
     );
-    assert_eq!(line(&data, w.counterspell)["new"], json!({"ct": null}));
+    assert_eq!(line(&data, w.counterspell)["new"], Value::Null);
     assert_eq!(line(&data, w.ragavan)["note"], "No market price.");
     assert_eq!(price_of(&h, w.listed), Some(1200));
     let runs: i64 =
@@ -1332,19 +1304,19 @@ async fn adhoc_modes() {
     };
     assert_eq!(
         new(json!({"mode": "set", "value": "7.77"})).await,
-        json!({"ct": "7.75"})
+        json!("7.75")
     );
     assert_eq!(
         new(json!({"mode": "change", "value": "-1", "unit": "eur", "basis": "current"})).await,
-        json!({"ct": "11.00"})
+        json!("11.00")
     );
     assert_eq!(
         new(json!({"mode": "change", "value": "10", "unit": "pct", "basis": "cost"})).await,
-        json!({"ct": "8.80"})
+        json!("8.80")
     );
     assert_eq!(
         new(json!({"mode": "market_pct", "value": "0", "basis": "market"})).await,
-        json!({"ct": "10.00"})
+        json!("10.00")
     );
     let (_, data) = adhoc(
         &h,
@@ -1352,10 +1324,7 @@ async fn adhoc_modes() {
         json!({"mode": "change", "value": "1", "basis": "current"}),
     )
     .await;
-    assert_eq!(
-        line(&data, w.counterspell)["note"],
-        "No current price on CardTrader."
-    );
+    assert_eq!(line(&data, w.counterspell)["note"], "No current price.");
     let (_, data) = adhoc(
         &h,
         &w,
@@ -1382,14 +1351,14 @@ async fn adhoc_floors_and_cost() {
     rule(&h, "floor", "kind = 'floor', adjust_pct_hundredths = -2000");
     let (_, data) = adhoc(&h, &w, json!({"mode": "set", "value": "1.00"})).await;
     let s = line(&data, w.sheoldred);
-    assert_eq!(s["new"], json!({"ct": "8.00"}));
+    assert_eq!(s["new"], json!("8.00"));
     assert!(s["note"]
         .as_str()
         .unwrap()
-        .contains("raised to the floor of floor"));
+        .contains("Raised to the floor of floor"));
     let c = line(&data, w.counterspell);
-    assert_eq!(c["new"], json!({"ct": "4.00"}));
-    assert!(c["note"].as_str().unwrap().contains("held at cost"));
+    assert_eq!(c["new"], json!("4.00"));
+    assert!(c["note"].as_str().unwrap().contains("Held at cost"));
 }
 
 #[tokio::test]
@@ -1410,7 +1379,7 @@ async fn adhoc_apply_creates_listings() {
     let (status, data) = adhoc(
         &h,
         &w,
-        json!({"mode": "change", "unit": "pct", "basis": "cost", "markets": ["ct"], "dry_run": false}),
+        json!({"mode": "change", "unit": "pct", "basis": "cost", "dry_run": false}),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{data}");
@@ -1447,12 +1416,7 @@ async fn adhoc_apply_creates_listings() {
 async fn adhoc_apply_updates_a_published_listing() {
     let h = harness().await;
     let w = adhoc_world(&h);
-    adhoc(
-        &h,
-        &w,
-        json!({"markets": ["ct"], "dry_run": false, "ids": [w.sheoldred]}),
-    )
-    .await;
+    adhoc(&h, &w, json!({"dry_run": false, "ids": [w.sheoldred]})).await;
     assert_eq!(
         (price_of(&h, w.listed), status_of(&h, w.listed)),
         (Some(900), "to_publish".into())
@@ -1483,15 +1447,9 @@ async fn adhoc_validation() {
         .1
         .get("mode")
         .is_some());
-    assert_eq!(
-        adhoc(&h, &w, json!({"markets": []})).await.1["markets"],
-        json!(["This field is required."])
-    );
-    assert!(adhoc(&h, &w, json!({"markets": ["xx"]}))
-        .await
-        .1
-        .get("markets")
-        .is_some());
+    // a leftover `markets` is ignored, not rejected
+    let (status, body) = adhoc(&h, &w, json!({"markets": ["xx"]})).await;
+    assert_eq!((status, body.get("markets")), (StatusCode::OK, None));
     assert_eq!(
         adhoc(&h, &w, json!({"mode": "set", "value": "0"})).await.1["value"],
         json!(["The price must be over 0."])
@@ -1521,4 +1479,94 @@ async fn adhoc_validation() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["count"], 0);
     assert_eq!(body["messages"][0]["level"], "warning");
+}
+
+// ---- no markets ----
+
+#[tokio::test]
+async fn rule_form_rejects_other_market() {
+    let h = harness().await;
+    let (status, body) = post(
+        &h,
+        "/api/repricing/rules/",
+        json!({"name": "x", "kind": "price", "reference": "other_market", "adjust_pct": "-5"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body.get("reference").is_some(), "{body}");
+    let (status, body) = post(
+        &h,
+        "/api/repricing/rules/",
+        json!({"name": "x", "kind": "price", "reference": "market",
+               "conditions": [{"field": "both_markets", "op": "eq", "value": true}]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body.get("conditions").is_some(), "{body}");
+    assert!(rules(&h).await.is_empty());
+}
+
+#[tokio::test]
+async fn rule_json_has_no_markets() {
+    let h = harness().await;
+    // a leftover `markets` in the body is ignored, not rejected
+    let (status, body) = post(
+        &h,
+        "/api/repricing/rules/",
+        json!({"name": "x", "kind": "price", "reference": "market", "adjust_pct": "-5", "markets": "cm"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let all = rules(&h).await;
+    assert_eq!(all.len(), 1);
+    assert!(all[0].get("markets").is_none(), "{}", all[0]);
+}
+
+#[tokio::test]
+async fn quote_is_single() {
+    let h = harness().await;
+    let body = get(
+        &h,
+        &format!("/api/repricing/quote/?printing={SHEOLDRED}&market=cm"),
+    )
+    .await;
+    assert!(body.get("markets").is_none(), "{body}");
+    let quote = body["quote"].as_object().unwrap();
+    assert!(quote.get("market").is_none(), "{body}");
+    assert_eq!(quote["price"], Value::Null);
+}
+
+#[tokio::test]
+async fn adhoc_reprices_without_markets() {
+    let h = harness().await;
+    let w = adhoc_world(&h);
+    // `markets` is ignored, even when it names nothing known
+    let (status, data) = adhoc(
+        &h,
+        &w,
+        json!({"markets": ["cm"], "dry_run": false, "ids": [w.sheoldred]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{data}");
+    assert_eq!(price_of(&h, w.listed), Some(900));
+}
+
+#[tokio::test]
+async fn history_rows_have_no_market() {
+    let h = harness().await;
+    let _w = world(&h);
+    let run_id = post(&h, "/api/repricing/run/", json!({})).await.1["run_id"]
+        .as_i64()
+        .unwrap();
+    let detail = get(&h, &format!("/api/repricing/runs/{run_id}/?market=cm")).await;
+    let rows = detail["results"].as_array().unwrap();
+    assert_eq!(rows.len(), 3); // the leftover filter is ignored
+    assert!(rows.iter().all(|r| r.get("market").is_none()));
+    let preview = get(&h, "/api/repricing/preview/").await;
+    assert!(preview["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|r| r.get("market").is_none()));
+    assert!(preview["totals"].get("by_market").is_none());
 }

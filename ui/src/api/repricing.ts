@@ -1,13 +1,11 @@
 // /api/repricing/: rules that set listing prices in CardLedger (the next Sync pushes them to the markets).
-import type { Market } from "../components/MarketBadge";
 import type { Done } from "./account";
 import { request } from "./client";
 
 export type RuleKind = "price" | "floor" | "over_time";
-export type RuleMarkets = "all" | Market;
-export type Reference = "market" | "cost" | "other_market" | "current";
+export type Reference = "market" | "cost" | "current";
 export type ConditionField =
-  | "rarity" | "condition" | "language" | "foil" | "is_product" | "set" | "market" | "listed_days" | "both_markets"
+  | "rarity" | "condition" | "language" | "foil" | "is_product" | "set" | "market" | "listed_days"
   | "cost_known";
 export type ConditionOp = "in" | "eq" | "gte" | "lte" | "between";
 /** `value`: a list for "in", a boolean for "eq", a number (string) for gte/lte, [min, max] for "between". */
@@ -16,7 +14,6 @@ export type RuleCondition = { field: ConditionField; op: ConditionOp; value: str
 export type RuleFields = {
   name: string;
   kind: RuleKind;
-  markets: RuleMarkets;
   conditions: RuleCondition[];
   reference: Reference;
   adjust_pct: string;
@@ -40,16 +37,15 @@ export type Rule = RuleFields & {
 
 export type PriceChange = {
   listing_id: number; item_id: number; name: string; set_code: string; condition: string; language: string;
-  foil: boolean; market: Market; from: string; to: string; rule: string | null; floor_rule: string | null;
+  foil: boolean; from: string; to: string; rule: string | null; floor_rule: string | null;
   blocked_by_floor: boolean;
 };
 
 export type RepricingPreview = {
   totals: {
     changes: number; raised: number; lowered: number; value_delta: string; blocked: number;
-    by_market: Record<Market, number>;
   };
-  biggest: Pick<PriceChange, "listing_id" | "name" | "set_code" | "condition" | "foil" | "market" | "from" | "to">[];
+  biggest: Pick<PriceChange, "listing_id" | "name" | "set_code" | "condition" | "foil" | "from" | "to">[];
   results: PriceChange[];
   count: number;
   page: number;
@@ -62,7 +58,7 @@ export type Run = {
 };
 export type RunDetail = Run & { results: PriceChange[]; count: number; page: number; num_pages: number };
 
-export type Quote = { markets: { market: Market; price: string | null; rule: string | null; floor_rule: string | null; note: string }[] };
+export type Quote = { quote: { price: string | null; rule: string | null; floor_rule: string | null; note: string } };
 
 export type AdhocMode = "market_pct" | "change" | "set";
 export type AdhocFields = {
@@ -72,11 +68,10 @@ export type AdhocFields = {
   /** For mode "change". */
   unit?: "pct" | "eur";
   basis: "market" | "current" | "cost";
-  markets: Market[];
   dry_run: boolean;
 };
 export type AdhocPreview = {
-  results: { item_id: number; name: string; now: Record<Market, string | null>; new: Record<Market, string | null>; note: string }[];
+  results: { item_id: number; name: string; now: string | null; new: string | null; note: string }[];
 };
 
 export const getRules = () => request<{ results: Rule[] }>("GET", "repricing/rules/");
@@ -86,7 +81,7 @@ export const deleteRule = (id: number) => request<Done>("DELETE", `repricing/rul
 export const reorderRules = (ids: number[]) => request<Done>("POST", "repricing/rules/reorder/", { ids });
 export const previewRule = (data: RuleFields & { id?: number }) =>
   request<{ matched: number; moves: number; up: number; down: number }>("POST", "repricing/rules/preview/", data);
-/** The preview of a run now: the changes filtered, ordered and paged by `params` (`market`, column params, `page`). */
+/** The preview of a run now: the changes filtered, ordered and paged by `params` (column params, `page`). */
 export function getPreview(params = new URLSearchParams()) {
   const query = params.toString();
   return request<RepricingPreview>("GET", `repricing/preview/${query ? `?${query}` : ""}`);

@@ -233,15 +233,14 @@ function AddForm({ printing, onAdded, onDone }: FormProps) {
  * "Price €1.20 · Bulk": the quoted price and the rule that sets it (floor and note after). Without a price (no rule
  * sets one) the listing is priced at the next sync from the market; the server's note says the same, so it is left out.
  */
-function quoteText(q: Quote["markets"][number] | undefined, failed: boolean) {
+function quoteText(q: Quote["quote"] | undefined, failed: boolean) {
   if (!q) return failed ? "Price not available" : "Price …";
   if (q.price === null) return "No rule sets a price: priced at the next sync";
   return [`Price ${euro(q.price, 2)}`, q.rule, q.floor_rule && `floor: ${q.floor_rule}`, q.note]
     .filter(Boolean).join(" · ");
 }
 
-/** "List for sale": a checkbox with the price the rules would set. The quote still lists its price per market:
- * the CardTrader one is the price. */
+/** "List for sale": a checkbox with the price the rules would set. */
 function ListOn({ value, onChange, quote, failed, errors }: {
   value: boolean; onChange: (list: boolean) => void; quote: Quote | undefined; failed: boolean; errors?: string[];
 }) {
@@ -255,7 +254,7 @@ function ListOn({ value, onChange, quote, failed, errors }: {
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="text-sm font-medium">List these copies</span>
           <span className="text-[12.5px] text-muted-foreground">
-            {quoteText(quote?.markets.find((q) => q.market === "ct"), failed)}
+            {quoteText(quote?.quote, failed)}
           </span>
         </span>
       </label>

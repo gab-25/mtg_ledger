@@ -10,14 +10,14 @@ import RepriceDialog, { type RepriceRow } from "./RepriceDialog";
 vi.mock("../api/repricing");
 
 const ROWS: RepriceRow[] = [
-  { id: 7, quantity: 3, listing_price: "11.00", listings: [{ market: "ct", status: "published", price: "11.00" }] },
-  { id: 8, quantity: 2, listing_price: "15.90", listings: [{ market: "cm", status: "published", price: "15.90" }] },
+  { id: 7, quantity: 3, listing_price: "11.00" },
+  { id: 8, quantity: 2, listing_price: "15.90" },
 ];
 
 const PREVIEW: AdhocPreview = {
   results: [
-    { item_id: 7, name: "Thoughtseize", now: { cm: null, ct: "11.00" }, new: { cm: "11.75", ct: "11.75" }, note: "" },
-    { item_id: 8, name: "Urza’s Saga", now: { cm: "15.90", ct: null }, new: { cm: "15.90", ct: "15.90" }, note: "held at floor (cost +15%)" },
+    { item_id: 7, name: "Thoughtseize", now: "11.00", new: "11.75", note: "" },
+    { item_id: 8, name: "Urza’s Saga", now: "15.90", new: "16.20", note: "held at floor (cost +15%)" },
   ],
 };
 
@@ -34,39 +34,36 @@ beforeEach(() => {
 });
 
 describe("RepriceDialog", () => {
-  it("previews the new prices with a server dry run: % of market −2% on both markets", async () => {
+  it("previews the new prices with a server dry run: % of market −2%", async () => {
     const dialog = await open();
     expect(dialog).toHaveTextContent("2 selected · 5 copies · €64.80 at your price");
     expect(within(dialog).getByRole("radio", { name: /% of basis/ })).toBeChecked();
     expect(within(dialog).getByLabelText("Based on")).toHaveTextContent("Market price");
-    expect(within(dialog).getByLabelText("Apply to")).toHaveTextContent("Both markets");
+    expect(within(dialog).queryByLabelText("Apply to")).toBeNull();
     const prices = within(dialog).getByRole("table", { name: "New prices" });
     expect(await within(prices).findByText("Thoughtseize")).toBeInTheDocument();
     expect(api.adhocReprice).toHaveBeenCalledWith({
-      ids: [7, 8], mode: "market_pct", value: "-2", basis: "market", markets: ["cm", "ct"], dry_run: true,
+      ids: [7, 8], mode: "market_pct", value: "-2", basis: "market", dry_run: true,
     });
     const line = (name: string) => within(prices).getByText(name).closest("tr")!;
-    expect(line("Thoughtseize")).toHaveTextContent("€11.00€11.75€11.75");
-    expect(line("Urza’s Saga")).toHaveTextContent("€15.90€15.90€15.90held at floor (cost +15%)");
-    expect(within(prices).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Card", "Now", "CMCardmarket", "CTCardTrader", "Note"]);
-    expect(dialog).toHaveTextContent("Prices go live at the next sync of each market.");
+    expect(line("Thoughtseize")).toHaveTextContent("€11.00€11.75");
+    expect(line("Urza’s Saga")).toHaveTextContent("€15.90€16.20held at floor (cost +15%)");
+    expect(within(prices).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Card", "Now", "New", "Note"]);
+    expect(dialog).toHaveTextContent("Prices go live at the next sync.");
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Apply new prices" })).toBeEnabled());
   });
 
-  it("a fixed change in €, on one market and from another basis, refreshes the preview", async () => {
+  it("a fixed change in €, from another basis, refreshes the preview", async () => {
     const dialog = await open();
     await within(dialog).findByText("Thoughtseize");
     await userEvent.click(within(dialog).getByRole("radio", { name: /Fixed change/ }));
     await chooseOption(within(dialog).getByRole("combobox", { name: "Unit" }), "€");
     await chooseOption(within(dialog).getByLabelText("Based on"), "Current price");
-    await chooseOption(within(dialog).getByLabelText("Apply to"), "CardTrader");
     await userEvent.clear(within(dialog).getByLabelText("Change"));
     await userEvent.type(within(dialog).getByLabelText("Change"), "-1");
     await waitFor(() => expect(lastPreview()).toEqual({
-      ids: [7, 8], mode: "change", value: "-1", unit: "eur", basis: "current", markets: ["ct"], dry_run: true,
+      ids: [7, 8], mode: "change", value: "-1", unit: "eur", basis: "current", dry_run: true,
     }));
-    const prices = within(dialog).getByRole("table", { name: "New prices" });
-    await waitFor(() => expect(within(prices).queryByRole("columnheader", { name: /Cardmarket/ })).toBeNull());
   });
 
   it("Set price has no basis and asks the price first", async () => {
@@ -89,7 +86,7 @@ describe("RepriceDialog", () => {
     await waitFor(() => expect(apply).toBeEnabled());
     await userEvent.click(apply);
     expect(api.adhocReprice).toHaveBeenCalledWith({
-      ids: [7, 8], mode: "market_pct", value: "-2", basis: "market", markets: ["cm", "ct"], dry_run: false,
+      ids: [7, 8], mode: "market_pct", value: "-2", basis: "market", dry_run: false,
     });
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(close).toHaveBeenCalled();
@@ -97,10 +94,9 @@ describe("RepriceDialog", () => {
 
   it("nothing to change: Apply is disabled", async () => {
     vi.mocked(api.adhocReprice).mockResolvedValue({
-      results: [{ item_id: 7, name: "Thoughtseize", now: { cm: null, ct: "11.00" }, new: { cm: null, ct: "11.00" }, note: "" }],
+      results: [{ item_id: 7, name: "Thoughtseize", now: "11.00", new: "11.00", note: "" }],
     } satisfies AdhocPreview as never);
     const dialog = await open([ROWS[0]]);
-    expect(within(dialog).getByLabelText("Apply to")).toHaveTextContent("CardTrader"); // where it is listed
     expect(await within(dialog).findByText("Thoughtseize", { selector: "td" })).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Apply new prices" })).toBeDisabled();
   });

@@ -32,9 +32,7 @@ beforeEach(() => {
   vi.mocked(locations.getLocations).mockResolvedValue({ results: [] });
   vi.mocked(locations.suggestLocation).mockResolvedValue({ code: null });
   vi.mocked(repricing.getQuote).mockResolvedValue({
-    markets: [
-      { market: "ct", price: "1.20", rule: "Bulk", floor_rule: "Min 1", note: "Raised to the floor of Min 1." },
-    ],
+    quote: { price: "1.20", rule: "Bulk", floor_rule: "Min 1", note: "Raised to the floor of Min 1." },
   });
 });
 
@@ -140,10 +138,10 @@ describe("AddFromCatalog", () => {
   });
 
   it("a quote without a price says the listing is priced at the next sync", async () => {
-    vi.mocked(repricing.getQuote).mockResolvedValue({ markets: [
-      { market: "ct", price: null, rule: null, floor_rule: null,
-        note: "No rule sets a price: it will be priced at the next sync from the market." },
-    ] });
+    vi.mocked(repricing.getQuote).mockResolvedValue({ quote: {
+      price: null, rule: null, floor_rule: null,
+      note: "No rule sets a price: it will be priced at the next sync from the market.",
+    } });
     const dialog = await open();
     await waitFor(() => expect(listChoice(dialog)).toHaveTextContent("priced at the next sync"));
     expect(listChoice(dialog)).not.toHaveTextContent(/Price —|€/);

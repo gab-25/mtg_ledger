@@ -218,14 +218,13 @@ function bulkAction(rows: SaleRow[], action: BulkListingAction) {
   return bulkListings({ ids: rows.map((r) => r.item_id), action });
 }
 
-/** The selected listings as the items the Reprice dialog takes: one per item, with its selected listings. */
+/** The selected listings as the items the Reprice dialog takes: one per item. */
 export function repriceRows(rows: SaleRow[]): RepriceRow[] {
   const items = new Map<number, RepriceRow>();
   for (const r of rows) {
-    const item = items.get(r.item_id) ?? { id: r.item_id, quantity: 0, listing_price: null, listings: [] };
+    const item = items.get(r.item_id) ?? { id: r.item_id, quantity: 0, listing_price: null };
     item.quantity = Math.max(item.quantity, r.quantity);
     if (r.price !== null && (item.listing_price === null || Number(r.price) < Number(item.listing_price))) item.listing_price = r.price;
-    item.listings.push({ market: "ct", status: r.status, price: r.price });
     items.set(r.item_id, item);
   }
   return [...items.values()];

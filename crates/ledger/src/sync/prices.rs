@@ -273,7 +273,7 @@ pub fn record(
     if !issues.is_empty() {
         log_price_issues(&tx, market, &issues)?;
     }
-    let repriced = repricer::run(&tx, RunTrigger::Sync, Some(market))?.changes;
+    let repriced = repricer::run(&tx, RunTrigger::Sync)?.changes;
     tx.commit()?;
     Ok(PricesResult {
         saved,
