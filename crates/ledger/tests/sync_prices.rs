@@ -1,7 +1,6 @@
 mod common;
 
 use chrono::{Duration, Utc};
-use ledger::domain::Market;
 use ledger::sync::prices::{self, PRICES_CAP};
 use ledger::sync::types::{Candidate, PriceIssue, PriceRow};
 use ledger::Db;
@@ -163,8 +162,7 @@ fn needed_lists_never_read_then_stale() {
             ..make()
         }
         .on(c, it[7]);
-        let needed = prices::needed(c, Market::CardTrader)?;
-        assert_eq!(needed.market, ledger::sync::types::MarketCode::Ct);
+        let needed = prices::needed(c)?;
         assert_eq!(ids(&needed), [never, paused, stale]);
         let first = &needed.items[0];
         assert_eq!(
@@ -195,10 +193,7 @@ fn needed_is_capped() {
             make().on(&tx, i);
         }
         tx.commit()?;
-        assert_eq!(
-            prices::needed(c, Market::CardTrader)?.items.len() as i64,
-            PRICES_CAP
-        );
+        assert_eq!(prices::needed(c)?.items.len() as i64, PRICES_CAP);
         Ok(())
     })
     .unwrap();
@@ -223,8 +218,7 @@ fn needed_all_takes_every_active_listing_fresh_or_not() {
         let paused = on_ct(Some(30), "paused", false, it[2]);
         on_ct(None, "sold", false, it[3]);
         on_ct(None, "published", true, it[4]);
-        let all = prices::needed_all(c, Market::CardTrader)?;
-        assert_eq!(all.market, ledger::sync::types::MarketCode::Ct);
+        let all = prices::needed_all(c)?;
         let mut got = ids(&all);
         got.sort();
         assert_eq!(got, [never, fresh, paused]);
@@ -247,10 +241,7 @@ fn needed_all_is_not_capped() {
             .on(&tx, i);
         }
         tx.commit()?;
-        assert_eq!(
-            prices::needed_all(c, Market::CardTrader)?.items.len() as i64,
-            PRICES_CAP + 100
-        );
+        assert_eq!(prices::needed_all(c)?.items.len() as i64, PRICES_CAP + 100);
         Ok(())
     })
     .unwrap();
@@ -262,8 +253,8 @@ fn needed_serializes_as_the_extension_json() {
     db.with(|c| {
         let i = item(c, COUNTERSPELL);
         let id = make().on(c, i);
-        let v = serde_json::to_value(prices::needed(c, Market::CardTrader)?).unwrap();
-        assert_eq!(v["market"], "ct");
+        let v = serde_json::to_value(prices::needed(c)?).unwrap();
+        assert!(v.get("market").is_none());
         assert_eq!(v["items"][0]["listing_id"], id);
         assert!(v["items"][0]["item"].get("cm_expansion_name").is_none());
         assert!(v["items"][0]["item"].get("cm_product_id").is_none());
@@ -292,7 +283,7 @@ fn link(c: &Connection, printing: &str, ct: Option<i64>) {
 }
 
 fn item_id(c: &Connection) -> Option<i64> {
-    let n = prices::needed(c, Market::CardTrader).unwrap();
+    let n = prices::needed(c).unwrap();
     n.items[0].item.ct_blueprint_id
 }
 
@@ -341,12 +332,12 @@ fn record_stores_and_prices_a_waiting_listing() {
             ..make()
         }
         .on(c, i);
-        let r = prices::record(c, Market::CardTrader, &[row(l, Some("3.10"), 4)], &[])?;
+        let r = prices::record(c, &[row(l, Some("3.10"), 4)], &[])?;
         assert_eq!((r.saved, r.skipped, r.repriced, r.unresolved), (1, 0, 1, 0));
         let (mp, offers, at, price) = prices_of(c, l);
         assert_eq!((mp, offers, price), (Some(310), Some(4), Some(310))); // no rule: the market price
         assert!(at.is_some());
-        assert!(!ids(&prices::needed(c, Market::CardTrader)?).contains(&l));
+        assert!(!ids(&prices::needed(c)?).contains(&l));
         Ok(())
     })
     .unwrap();
@@ -362,7 +353,7 @@ fn a_row_without_offers_stores_null_offers() {
             offers: None,
             ..row(l, Some("2.40"), 0)
         };
-        let r = prices::record(c, Market::CardTrader, &[no_count], &[])?;
+        let r = prices::record(c, &[no_count], &[])?;
         assert_eq!(r.saved, 1);
         let (mp, offers, at, _) = prices_of(c, l);
         assert_eq!((mp, offers), (Some(240), None));
@@ -378,7 +369,7 @@ fn a_quiet_post_reprices_nothing() {
     db.with(|c| {
         let it = items(c);
         let priced = make().on(c, it[0]); // priced, no rule: kept
-        let r = prices::record(c, Market::CardTrader, &[row(priced, Some("4.00"), 2)], &[])?;
+        let r = prices::record(c, &[row(priced, Some("4.00"), 2)], &[])?;
         assert_eq!((r.saved, r.skipped, r.repriced, r.unresolved), (1, 0, 0, 0));
         assert_eq!(prices_of(c, priced).3, Some(500));
         let waiting = Make {
@@ -387,7 +378,7 @@ fn a_quiet_post_reprices_nothing() {
             ..make()
         }
         .on(c, it[1]); // gets the market price
-        let r = prices::record(c, Market::CardTrader, &[row(waiting, Some("4.00"), 2)], &[])?;
+        let r = prices::record(c, &[row(waiting, Some("4.00"), 2)], &[])?;
         assert_eq!(r.repriced, 1);
         Ok(())
     })
@@ -405,16 +396,16 @@ fn a_null_price_keeps_waiting() {
             ..make()
         }
         .on(c, i);
-        let r = prices::record(c, Market::CardTrader, &[row(l, None, 0)], &[])?;
+        let r = prices::record(c, &[row(l, None, 0)], &[])?;
         assert_eq!((r.saved, r.skipped, r.repriced, r.unresolved), (1, 0, 0, 0));
         let (mp, _, at, price) = prices_of(c, l);
         assert_eq!((mp, price), (None, None));
         let at = at.expect("read just now");
-        assert!(!ids(&prices::needed(c, Market::CardTrader)?).contains(&l));
+        assert!(!ids(&prices::needed(c)?).contains(&l));
         let later = chrono::DateTime::parse_from_rfc3339(&at).unwrap().to_utc()
             + Duration::hours(24)
             + Duration::minutes(1);
-        assert!(ids(&prices::needed_at(c, Market::CardTrader, later)?).contains(&l));
+        assert!(ids(&prices::needed_at(c, later)?).contains(&l));
         Ok(())
     })
     .unwrap();
@@ -428,7 +419,6 @@ fn rows_of_a_gone_listing_are_skipped() {
         let mine = make().on(c, it[0]);
         let r = prices::record(
             c,
-            Market::CardTrader,
             &[row(mine, Some("2.00"), 1), row(9999, Some("2.00"), 1)],
             &[],
         )?;
@@ -446,7 +436,7 @@ fn record_learns_market_ids() {
         let ct = make().on(c, it[1]);
         let mut a = row(ct, Some("2.00"), 1);
         a.ct_blueprint_id = Some(777);
-        prices::record(c, Market::CardTrader, &[a], &[])?;
+        prices::record(c, &[a], &[])?;
         let got: (Option<i64>, Option<i64>) = c.query_row(
             "SELECT cm_product_id, ct_blueprint_id FROM market_link WHERE printing_id = ?1",
             [COUNTERSPELL],
@@ -467,13 +457,13 @@ fn nothing_is_learned_where_the_catalog_has_an_id_and_a_different_one_is_warned_
         set_catalog(c, COUNTERSPELL, Some(7));
         let mut a = row(ct, Some("2.00"), 1);
         a.ct_blueprint_id = Some(7);
-        prices::record(c, Market::CardTrader, &[a], &[])?;
+        prices::record(c, &[a], &[])?;
         let links: i64 = c.query_row("SELECT COUNT(*) FROM market_link", [], |r| r.get(0))?;
         assert_eq!(links, 0);
         assert!(log_messages(c).is_empty());
         let mut d = row(ct, Some("2.00"), 1);
         d.ct_blueprint_id = Some(8);
-        prices::record(c, Market::CardTrader, &[d], &[])?;
+        prices::record(c, &[d], &[])?;
         assert_eq!(
             log_messages(c),
             [(
@@ -497,10 +487,10 @@ fn a_learned_id_is_not_overwritten_nor_taken_from_another_printing() {
         link(c, SOLITUDE, Some(3003));
         let mut a = row(sol, Some("2.00"), 1);
         a.ct_blueprint_id = Some(3004);
-        prices::record(c, Market::CardTrader, &[a], &[])?;
+        prices::record(c, &[a], &[])?;
         let mut b = row(fable, Some("2.00"), 1);
         b.ct_blueprint_id = Some(3003);
-        prices::record(c, Market::CardTrader, &[b], &[])?;
+        prices::record(c, &[b], &[])?;
         let msgs: Vec<String> = log_messages(c).into_iter().map(|m| m.1).collect();
         assert_eq!(
             msgs,
@@ -524,7 +514,7 @@ fn a_blueprint_the_catalog_gives_another_printing_is_learned() {
         set_catalog(c, SOLITUDE, Some(3003));
         let mut a = row(fable, Some("2.00"), 1);
         a.ct_blueprint_id = Some(3003);
-        prices::record(c, Market::CardTrader, &[a], &[])?;
+        prices::record(c, &[a], &[])?;
         let got: Option<i64> = c.query_row(
             "SELECT ct_blueprint_id FROM market_link WHERE printing_id = ?1",
             [FABLE],
@@ -549,10 +539,7 @@ fn invalid_rows_store_nothing() {
             row(l, Some("abc"), 1),
             row(l, Some("1.00"), -1),
         ] {
-            assert!(
-                prices::record(c, Market::CardTrader, &[row(l, Some("2.00"), 1), bad], &[])
-                    .is_err()
-            );
+            assert!(prices::record(c, &[row(l, Some("2.00"), 1), bad], &[]).is_err());
         }
         assert_eq!(prices_of(c, l).0, None);
         Ok(())
@@ -592,7 +579,7 @@ fn a_number_price_is_stored_as_exact_cents() {
             {"listing_id": b, "price": "0.29", "offers": 1},
         ]))
         .unwrap();
-        prices::record(c, Market::CardTrader, &rows, &[])?;
+        prices::record(c, &rows, &[])?;
         assert_eq!(prices_of(c, a).0, Some(435));
         assert_eq!(prices_of(c, b).0, Some(29));
         Ok(())
@@ -614,7 +601,7 @@ fn the_market_price_is_rounded_to_the_sellers_step_and_the_market_minimum() {
                 ..make()
             }
             .on(c, i);
-            prices::record(c, Market::CardTrader, &[row(l, Some(mp), 1)], &[]).unwrap();
+            prices::record(c, &[row(l, Some(mp), 1)], &[]).unwrap();
             prices_of(c, l).3
         };
         assert_eq!(step(c, "3.12"), Some(310)); // default step 0.05, half up
@@ -637,7 +624,7 @@ fn a_published_listing_is_pushed_again_when_the_minimum_lifts_it() {
             ..make()
         }
         .on(c, i);
-        let r = prices::record(c, Market::CardTrader, &[], &[])?;
+        let r = prices::record(c, &[], &[])?;
         assert_eq!(r.repriced, 1);
         let (_, _, _, price) = prices_of(c, l);
         assert_eq!(price, Some(5));
@@ -660,9 +647,9 @@ fn hold_below_cost_lifts_a_price_to_the_cost() {
             [i],
         )?;
         let l = make().on(c, i); // price 5.00 under the cost
-        assert_eq!(prices::record(c, Market::CardTrader, &[], &[])?.repriced, 0);
+        assert_eq!(prices::record(c, &[], &[])?.repriced, 0);
         c.execute("UPDATE settings SET hold_below_cost = 1", [])?;
-        assert_eq!(prices::record(c, Market::CardTrader, &[], &[])?.repriced, 1);
+        assert_eq!(prices::record(c, &[], &[])?.repriced, 1);
         assert_eq!(prices_of(c, l).3, Some(800));
         Ok(())
     })
@@ -703,7 +690,7 @@ fn unresolved_is_kept_on_the_listing_and_logged() {
         let i = item(c, COUNTERSPELL);
         let l = Make { status: "to_publish", price: None, ..make() }.on(c, i);
         let reason = "no certain CardTrader blueprint (none found)";
-        let r = prices::record(c, Market::CardTrader, &[], &[issue(l, reason, Some(kirk_candidates()))])?;
+        let r = prices::record(c, &[], &[issue(l, reason, Some(kirk_candidates()))])?;
         assert_eq!((r.saved, r.skipped, r.repriced, r.unresolved), (0, 0, 0, 1));
         let (text, cands, at, read): (String, String, Option<String>, Option<String>) = c.query_row(
             "SELECT market_issue, market_issue_candidates, market_issue_at, market_price_at FROM listing WHERE id = ?1",
@@ -721,7 +708,7 @@ fn unresolved_is_kept_on_the_listing_and_logged() {
         );
         assert!(at.is_some());
         assert!(read.is_none()); // still waiting: asked again by the next sync
-        assert!(ids(&prices::needed(c, Market::CardTrader)?).contains(&l));
+        assert!(ids(&prices::needed(c)?).contains(&l));
         assert_eq!(
             log_messages(c),
             [(
@@ -741,8 +728,8 @@ fn a_reading_clears_the_issue() {
     db.with(|c| {
         let i = item(c, COUNTERSPELL);
         let l = Make { status: "to_publish", price: None, ..make() }.on(c, i);
-        prices::record(c, Market::CardTrader, &[], &[issue(l, "x", Some(kirk_candidates()))])?;
-        prices::record(c, Market::CardTrader, &[row(l, Some("2.00"), 3)], &[])?;
+        prices::record(c, &[], &[issue(l, "x", Some(kirk_candidates()))])?;
+        prices::record(c, &[row(l, Some("2.00"), 3)], &[])?;
         let got: (String, String, Option<String>) = c.query_row(
             "SELECT market_issue, market_issue_candidates, market_issue_at FROM listing WHERE id = ?1",
             [l],
@@ -775,7 +762,6 @@ fn candidates_are_capped_and_gone_listings_skipped() {
             .collect();
         let r = prices::record(
             c,
-            Market::CardTrader,
             &[],
             &[
                 issue(ct, "several: A, B", Some(many)),
@@ -802,12 +788,7 @@ fn a_blank_reason_and_a_long_one_are_normalized_and_the_log_line_is_cut() {
         let a = make().on(c, it[0]);
         let b = make().on(c, it[1]);
         let long = "y".repeat(400);
-        prices::record(
-            c,
-            Market::CardTrader,
-            &[],
-            &[issue(a, "", None), issue(b, &long, None)],
-        )?;
+        prices::record(c, &[], &[issue(a, "", None), issue(b, &long, None)])?;
         let reasons: Vec<String> = [a, b]
             .iter()
             .map(|id| {
@@ -839,7 +820,7 @@ fn no_unresolved_logs_nothing() {
     db.with(|c| {
         let i = item(c, SHEOLDRED);
         let l = make().on(c, i);
-        prices::record(c, Market::CardTrader, &[row(l, Some("2.00"), 3)], &[])?;
+        prices::record(c, &[row(l, Some("2.00"), 3)], &[])?;
         assert!(log_messages(c).is_empty());
         Ok(())
     })

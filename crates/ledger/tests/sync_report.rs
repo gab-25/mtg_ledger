@@ -1,6 +1,5 @@
 mod common;
 
-use ledger::domain::Market;
 use ledger::sync::conflicts::{resolve, Resolved};
 use ledger::sync::plan::{plan, status};
 use ledger::sync::report::apply;
@@ -171,7 +170,7 @@ fn plan_lists_the_changes_to_push() {
             ..listing()
         }
         .on(c, item(c, SHEOLDRED)); // nothing to push
-        let ct = plan(c, Market::CardTrader)?;
+        let ct = plan(c)?;
         assert_eq!(ct.changes.len(), 1);
         let change = &ct.changes[0];
         assert_eq!(
@@ -196,7 +195,7 @@ fn plan_item_fields() {
         let counter = item_with(c, COUNTERSPELL, "NM", "IT", false);
         L::on(listing(), c, counter);
         set_catalog(c, COUNTERSPELL, Some(1201));
-        let v = serde_json::to_value(plan(c, Market::CardTrader)?).unwrap();
+        let v = serde_json::to_value(plan(c)?).unwrap();
         let item = &v["changes"][0]["item"];
         let mut keys: Vec<_> = item.as_object().unwrap().keys().cloned().collect();
         keys.sort();
@@ -215,7 +214,7 @@ fn plan_item_fields() {
                 "ct_blueprint_id": 1201, "condition": "NM", "language": "IT", "foil": false
             })
         );
-        assert_eq!(v["market"], "ct");
+        assert!(v.get("market").is_none());
         assert_eq!(v["changes"][0]["action"], "create");
         assert!(v.get("fees_wanted").is_none());
         Ok(())
@@ -228,11 +227,7 @@ fn plan_item_learned_ids() {
     let db = setup();
     db.with(|c| {
         L::on(listing(), c, item(c, COUNTERSPELL));
-        let id = |c: &Connection| {
-            plan(c, Market::CardTrader).unwrap().changes[0]
-                .item
-                .ct_blueprint_id
-        };
+        let id = |c: &Connection| plan(c).unwrap().changes[0].item.ct_blueprint_id;
         assert_eq!(id(c), None);
         set_link(c, COUNTERSPELL, Some(1201));
         assert_eq!(id(c), Some(1201));
@@ -248,7 +243,7 @@ fn unlinked_printing_has_null_ids() {
     let db = setup();
     db.with(|c| {
         L { ..listing() }.on(c, item(c, RING));
-        let p = plan(c, Market::CardTrader)?;
+        let p = plan(c)?;
         assert_eq!(p.changes.len(), 1);
         let i = &p.changes[0].item;
         assert_eq!((i.printing_id.as_str(), i.ct_blueprint_id), (RING, None));
@@ -298,7 +293,7 @@ fn actions() {
             ..ct()
         }
         .on(c, item(c, FABLE));
-        let actions: Vec<_> = plan(c, Market::CardTrader)?
+        let actions: Vec<_> = plan(c)?
             .changes
             .iter()
             .map(|ch| (ch.listing_id, ch.action))
@@ -322,7 +317,7 @@ fn actions() {
 fn plan_says_whether_the_market_has_listings() {
     let db = setup();
     db.with(|c| {
-        assert!(!plan(c, Market::CardTrader)?.has_listings);
+        assert!(!plan(c)?.has_listings);
         // a listing with nothing to push still makes the agent read the market's stock
         L {
             status: "sold",
@@ -330,7 +325,7 @@ fn plan_says_whether_the_market_has_listings() {
             ..listing()
         }
         .on(c, item(c, RAGAVAN));
-        let p = plan(c, Market::CardTrader)?;
+        let p = plan(c)?;
         assert!(p.changes.is_empty());
         assert!(p.has_listings);
         Ok(())
@@ -348,7 +343,7 @@ fn plan_leaves_out_unpriced() {
         }
         .on(c, item(c, SHEOLDRED));
         let priced = L::on(listing(), c, item(c, COUNTERSPELL));
-        let p = plan(c, Market::CardTrader)?;
+        let p = plan(c)?;
         assert_eq!(p.unpriced, Some(vec![unpriced]));
         let planned: Vec<_> = p.changes.iter().map(|ch| ch.listing_id).collect();
         assert_eq!(planned, [priced]);

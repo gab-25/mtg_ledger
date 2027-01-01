@@ -255,7 +255,7 @@ fn queue_key(today: NaiveDate) -> impl Fn(&QueueRow) -> (bool, DateTime<Utc>, i6
     }
 }
 
-/// The ids of the orders to pack or being picked , in to-pack order.
+/// The ids of the orders to pack or being picked, in to-pack order.
 pub fn to_pack_queue(conn: &Connection, today: NaiveDate) -> Result<Vec<i64>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT t.id, t.state, t.paid_at, t.max_shipping_days FROM ({}) t WHERE {}",

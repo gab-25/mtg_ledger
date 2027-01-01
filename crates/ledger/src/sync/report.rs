@@ -18,7 +18,6 @@ use super::types::{
 };
 use super::{log, mark_synced, Level};
 use crate::collection::timestamp;
-use crate::domain::Market;
 use crate::money;
 use crate::orders::{self, OrderFields, OrderLine};
 use crate::Result;
@@ -33,12 +32,12 @@ struct Listing {
     pending_delete: bool,
 }
 
-fn load_listing(conn: &Connection, market: Market, id: i64) -> Result<Option<Listing>> {
+fn load_listing(conn: &Connection, id: i64) -> Result<Option<Listing>> {
     Ok(conn
         .query_row(
             "SELECT l.id, ci.printing_id, l.status, l.quantity, l.market_listing_id, l.pending_delete \
-             FROM listing l JOIN collection_item ci ON ci.id = l.item_id WHERE l.id = ?1 AND l.market = ?2",
-            params![id, market.code()],
+             FROM listing l JOIN collection_item ci ON ci.id = l.item_id WHERE l.id = ?1 AND l.market = 'ct'",
+            [id],
             |r| {
                 Ok(Listing {
                     id: r.get(0)?,
@@ -172,7 +171,6 @@ fn suggest_item(conn: &Connection, row: &StockRow) -> Result<Option<i64>> {
 /// known listing's row teaches its printing the market's id.
 fn reconcile(
     conn: &Connection,
-    market: Market,
     stock: &[StockRow],
     prices: &[Option<i64>],
     unreadable: &[String],
@@ -180,9 +178,9 @@ fn reconcile(
     let mut known: HashMap<String, String> = HashMap::new(); // market listing id -> printing id
     let mut stmt = conn.prepare(
         "SELECT l.market_listing_id, ci.printing_id FROM listing l JOIN collection_item ci ON ci.id = l.item_id \
-         WHERE l.market = ?1 AND l.market_listing_id != '' ORDER BY l.id",
+         WHERE l.market = 'ct' AND l.market_listing_id != '' ORDER BY l.id",
     )?;
-    for row in stmt.query_map([market.code()], |r| Ok((r.get(0)?, r.get(1)?)))? {
+    for row in stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))? {
         let (id, printing) = row?;
         known.insert(id, printing);
     }
@@ -194,7 +192,6 @@ fn reconcile(
             learn(
                 conn,
                 printing,
-                market,
                 Reported {
                     ct_blueprint_id: row.ct_blueprint_id,
                 },
@@ -210,7 +207,7 @@ fn reconcile(
     for id in unreadable {
         remote.entry(id.clone()).or_insert((None, None));
     }
-    let conflicts = diff_listings(conn, market, &remote)?;
+    let conflicts = diff_listings(conn, &remote)?;
     Ok((conflicts, unmatched))
 }
 
@@ -362,8 +359,7 @@ fn valid_stock(stock: &[StockRow]) -> ValidStock {
 /// Returns `{applied, conflicts, orders_new, unmatched}`. The results are always applied: a malformed stock row or
 /// fee is skipped with a warning in the log; the rest happens in one transaction.
 pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
-    let market = Market::CardTrader;
-    let label = market.label();
+    let label = "CardTrader";
     let (stock, stock_prices, mut skipped, unreadable) = match report.stock.as_deref() {
         Some(stock) => {
             let (rows, prices, skipped, unreadable) = valid_stock(stock);
@@ -386,8 +382,8 @@ pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
     let mut failed: Vec<(String, String)> = Vec::new();
     let mut warned: Vec<(i64, String, String)> = Vec::new();
     for result in &report.results {
-        // another market's listing, or a gone one: ignored
-        let Some(listing) = load_listing(&tx, market, result.listing_id)? else {
+        // a listing not on CardTrader, or a gone one: ignored
+        let Some(listing) = load_listing(&tx, result.listing_id)? else {
             continue;
         };
         let name = || -> rusqlite::Result<String> {
@@ -412,7 +408,6 @@ pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
         learn(
             &tx,
             &listing.printing_id,
-            market,
             Reported {
                 ct_blueprint_id: result.ct_blueprint_id,
             },
@@ -429,7 +424,7 @@ pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
     }
 
     let (conflicts, unmatched) = match &stock {
-        Some(stock) => reconcile(&tx, market, stock, &stock_prices, &unreadable)?,
+        Some(stock) => reconcile(&tx, stock, &stock_prices, &unreadable)?,
         None => (0, Vec::new()),
     };
 
@@ -446,8 +441,8 @@ pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
     )?;
     if report.orders.is_some() {
         tx.execute(
-            "UPDATE market_connection SET orders_synced_at = ?2 WHERE market = ?1",
-            params![market.code(), timestamp()],
+            "UPDATE market_connection SET orders_synced_at = ?1 WHERE market = 'ct'",
+            [timestamp()],
         )?;
     }
 

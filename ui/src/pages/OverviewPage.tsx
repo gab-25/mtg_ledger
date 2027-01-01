@@ -322,7 +322,7 @@ function clientAlerts(
 }
 
 /**
- * The dashboard: sales of the period (all markets), value on sale by set, and what is
+ * The dashboard: sales of the period, value on sale by set, and what is
  * waiting. The period is in the URL (`?period=`).
  */
 export default function OverviewPage() {

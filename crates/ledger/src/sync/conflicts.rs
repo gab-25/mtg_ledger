@@ -9,7 +9,6 @@ use serde_json::{json, Value};
 use super::{connection_state, log, Level};
 use crate::collection::query::{like_contains, param, text};
 use crate::collection::timestamp;
-use crate::domain::Market;
 use crate::Result;
 
 /// Entries of the activity log on the page.
@@ -126,24 +125,24 @@ pub enum Resolved {
 /// Resolves an open conflict keeping `ledger` or `remote`; "remote" applies the market's value to the listing.
 pub fn resolve(conn: &mut Connection, id: i64, keep: &str) -> Result<Resolved> {
     let tx = conn.transaction()?;
-    type Row = (i64, String, String, Option<i64>, String);
+    type Row = (i64, String, Option<i64>, String);
     let row: Option<Row> = tx
         .query_row(
-            "SELECT c.item_id, c.market, c.field, c.remote_amount, p.name
+            "SELECT c.item_id, c.field, c.remote_amount, p.name
              FROM sync_conflict c JOIN collection_item ci ON ci.id = c.item_id
              JOIN printing p ON p.id = ci.printing_id WHERE c.id = ?1 AND c.resolution = 'open'",
             [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .optional()?;
-    let Some((item_id, market, field, amount, name)) = row else {
+    let Some((item_id, field, amount, name)) = row else {
         return Ok(Resolved::Missing);
     };
     let now = timestamp();
     let listing: Option<i64> = tx
         .query_row(
-            "SELECT id FROM listing WHERE item_id = ?1 AND market = ?2",
-            params![item_id, market],
+            "SELECT id FROM listing WHERE item_id = ?1 AND market = 'ct'",
+            [item_id],
             |r| r.get(0),
         )
         .optional()?;
@@ -194,7 +193,6 @@ pub fn resolve(conn: &mut Connection, id: i64, keep: &str) -> Result<Resolved> {
         "UPDATE sync_conflict SET resolution = ?2 WHERE id = ?1",
         params![id, keep],
     )?;
-    let label = Market::from_code(&market).map_or("", |m| m.label());
     let kept = if keep == "remote" {
         "kept remote"
     } else {
@@ -203,27 +201,25 @@ pub fn resolve(conn: &mut Connection, id: i64, keep: &str) -> Result<Resolved> {
     log(
         &tx,
         Level::Ok,
-        &format!("{label}: conflict on {name} resolved ({kept})"),
+        &format!("CardTrader: conflict on {name} resolved ({kept})"),
     )?;
     tx.commit()?;
     Ok(Resolved::Done(name))
 }
 
-/// Opens or refreshes the conflicts between the published listings on `market` and `remote` (the market's stock:
+/// Opens or refreshes the conflicts between the published listings on CardTrader and `remote` (the market's stock:
 /// `market listing id -> (price in cents, quantity)`), and closes the open ones no longer found. Returns the
 /// number of open conflicts (`services.diff_listings`). `remote_amount` is cents for a price, units for a quantity.
 pub fn diff_listings(
     conn: &Connection,
-    market: Market,
     remote: &HashMap<String, (Option<i64>, Option<i64>)>,
 ) -> Result<i64> {
-    let label = market.label();
     let mut stmt = conn.prepare(
         "SELECT item_id, market_listing_id, price_cents, quantity FROM listing \
-         WHERE market = ?1 AND status = 'published' AND pending_delete = 0 AND market_listing_id != '' ORDER BY id",
+         WHERE market = 'ct' AND status = 'published' AND pending_delete = 0 AND market_listing_id != '' ORDER BY id",
     )?;
     let listings = stmt
-        .query_map([market.code()], |r| {
+        .query_map([], |r| {
             Ok((
                 r.get::<_, i64>(0)?,
                 r.get::<_, String>(1)?,
@@ -240,7 +236,7 @@ pub fn diff_listings(
             None => diffs.push((
                 "status",
                 "Published".into(),
-                format!("Not on {label}"),
+                "Not on CardTrader".to_string(),
                 None,
             )),
             Some((remote_price, remote_qty)) => {
@@ -266,9 +262,9 @@ pub fn diff_listings(
         for (field, local, remote_value, amount) in diffs {
             let open: Option<i64> = conn
                 .query_row(
-                    "SELECT id FROM sync_conflict WHERE market = ?1 AND item_id = ?2 AND field = ?3 \
+                    "SELECT id FROM sync_conflict WHERE market = 'ct' AND item_id = ?1 AND field = ?2 \
                      AND resolution = 'open' ORDER BY id LIMIT 1",
-                    params![market.code(), item_id, field],
+                    params![item_id, field],
                     |r| r.get(0),
                 )
                 .optional()?;
@@ -283,8 +279,8 @@ pub fn diff_listings(
                 None => {
                     conn.execute(
                         "INSERT INTO sync_conflict(market, item_id, field, local_value, remote_value, remote_amount, created_at) \
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                        params![market.code(), item_id, field, local, remote_value, amount, timestamp()],
+                         VALUES ('ct', ?1, ?2, ?3, ?4, ?5, ?6)",
+                        params![item_id, field, local, remote_value, amount, timestamp()],
                     )?;
                     conn.last_insert_rowid()
                 }
@@ -293,8 +289,8 @@ pub fn diff_listings(
         }
     }
     let open: Vec<i64> = conn
-        .prepare("SELECT id FROM sync_conflict WHERE market = ?1 AND resolution = 'open'")?
-        .query_map([market.code()], |r| r.get(0))?
+        .prepare("SELECT id FROM sync_conflict WHERE market = 'ct' AND resolution = 'open'")?
+        .query_map([], |r| r.get(0))?
         .collect::<std::result::Result<_, _>>()?;
     for id in open.into_iter().filter(|id| !seen.contains(id)) {
         conn.execute("DELETE FROM sync_conflict WHERE id = ?1", [id])?;

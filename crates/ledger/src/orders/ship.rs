@@ -15,7 +15,7 @@ use tokio::sync::watch;
 use super::atomically;
 use crate::cardtrader::{agent_of, CtConfig};
 use crate::collection::timestamp;
-use crate::domain::{Market, OrderState};
+use crate::domain::OrderState;
 use crate::sync::lock::{Busy, SyncGuard, SyncLock};
 use crate::sync::session::needs_user;
 use crate::sync::{cardtrader, log, Level};
@@ -24,21 +24,20 @@ use crate::{Db, Error, Result};
 /// Longest tracking code stored on an order.
 const TRACKING_MAX: usize = 120;
 
-/// Records that the order `market_order_id` of `market` was marked shipped on its market: its tracking code (when
+/// Records that the CardTrader order `market_order_id` was marked shipped on its market: its tracking code (when
 /// given) and, if it was still to ship (`paid`, `hub_pending`), the state `sent` with `sent_at`; then the shipment.
 /// A shipped order only takes a tracking code that changed (the shipment follows it). The order's id, None when
 /// there is no such order.
 pub fn mark_shipped(
     conn: &Connection,
-    market: Market,
     market_order_id: &str,
     tracking_code: &str,
 ) -> Result<Option<i64>> {
     atomically(conn, || {
         let row: Option<(i64, String, String, String)> = conn
             .query_row(
-                "SELECT id, code, state, tracking_code FROM \"order\" WHERE market = ?1 AND market_order_id = ?2",
-                params![market.code(), market_order_id],
+                "SELECT id, code, state, tracking_code FROM \"order\" WHERE market = 'ct' AND market_order_id = ?1",
+                params![market_order_id],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?;
@@ -73,7 +72,7 @@ pub fn mark_shipped(
             log(
                 conn,
                 Level::Ok,
-                &format!("{}: order #{code} shipped", market.label()),
+                &format!("CardTrader: order #{code} shipped"),
             )?;
         }
         super::shipments::record_shipment(conn, id)?;
@@ -247,10 +246,7 @@ impl Inner {
     /// The order is shipped here: its row, shipment and log line.
     async fn record(&self, t: &Target) -> std::result::Result<(), String> {
         let (moid, tracking) = (t.market_order_id.clone(), t.tracking_code.clone());
-        match self
-            .on_db(move |c| mark_shipped(c, Market::CardTrader, &moid, &tracking))
-            .await
-        {
+        match self.on_db(move |c| mark_shipped(c, &moid, &tracking)).await {
             Ok(Some(_)) => Ok(()),
             Ok(None) => Err("Order not found.".into()),
             Err(e) => Err(e.to_string()),

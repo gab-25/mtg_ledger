@@ -423,7 +423,7 @@ pub fn list(conn: &Connection, params: &HashMap<String, String>) -> Result<Value
     }))
 }
 
-// ---- one item's listings ----
+// ---- the listing of one item ----
 
 /// The CardTrader blueprint of a printing: its id (the catalog's, else the one the sync learned), where it comes
 /// from and the link that opens it.
@@ -674,7 +674,7 @@ impl BulkForm {
     }
 }
 
-/// Pauses, resumes or removes the listings of the items among `ids` ; how many.
+/// Pauses, resumes or removes the listings of the items among `ids`; how many.
 pub fn bulk(conn: &mut Connection, form: &BulkForm) -> Result<i64> {
     let tx = conn.transaction()?;
     tx.execute_batch(

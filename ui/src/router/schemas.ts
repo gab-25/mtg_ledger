@@ -23,7 +23,7 @@ export const ORDER_ORDERING = ["code", "buyer", "items", "value", "paid"] as con
 export const SHIPMENT_ORDERING = ["code", "buyer", "shipped", "value", "expected"] as const;
 export const LOT_ORDERING = ["code", "seller", "bought", "cards", "paid"] as const;
 export const LOCATION_ORDERING = ["code", "capacity", "used", "free"] as const;
-export const SYNC_ORDERING = ["name", "service"] as const;
+export const SYNC_ORDERING = ["name"] as const;
 export const RUN_ORDERING = ["started", "changes", "raised", "lowered", "delta", "blocked"] as const;
 export const CHANGE_ORDERING = ["name", "old", "new", "rule"] as const;
 export const REPORT_SET_ORDERING = ["set", "units", "sales", "profit", "margin", "days"] as const;
@@ -120,15 +120,6 @@ export const collectionSearch = z.object({
 
 export type CollectionSearch = z.infer<typeof collectionSearch>;
 
-/** The markets of the `?market=` filter. */
-export const MARKET_CODES = ["ct"] as const;
-
-/** `?market=`: composed into the schemas of the pages with the market filter (an unknown market is none). */
-export const marketSearch = { market: z.enum(MARKET_CODES).optional().catch(undefined) };
-
-/** `?market=cm,ct`: the markets of a table's Market column (a list; none: every market). */
-export const marketListSearch = { market: enumList(MARKET_CODES) };
-
 /** The Catalog's query: the search, its filters, the ordering, the page and the printing selected for the aside (`p`, its id). */
 export const catalogSearch = z.object({
   q: text,
@@ -156,7 +147,6 @@ export const saleSearch = z.object({
   status: enumList(LISTING_STATUSES),
   /** The Underpriced tab: the active listings priced under their market price. */
   below_market: z.enum(["1"]).optional().catch(undefined),
-  ...marketListSearch,
   q: text,
   set: openList,
   cond: enumList(CONDITIONS),
@@ -275,7 +265,7 @@ export const repricingHistorySearch = z.object({
 
 export type RepricingHistorySearch = z.infer<typeof repricingHistorySearch>;
 
-/** The filters of a change table (the preview, a run), around its Market column: before it, and after it. */
+/** The filters of a change table (the preview, a run), split in two groups: before the price columns, and after them. */
 const changeFiltersBefore = {
   q: text,
   name: text,
@@ -354,7 +344,6 @@ export type LocationsSearch = z.infer<typeof locationsSearch>;
 export const syncSearch = z.object({
   q: text,
   name: text,
-  service: enumList(MARKET_CODES),
   ledger: text,
   remote: text,
   ordering: ordering(SYNC_ORDERING),

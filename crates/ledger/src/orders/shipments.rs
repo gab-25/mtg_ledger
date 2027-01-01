@@ -130,7 +130,7 @@ type ShipmentRow = (
     Option<String>,
 );
 
-/// Creates or updates the shipment of an order once it is shipped (sent, arrived or done on its market); nothing
+/// Creates or updates the shipment of an order once it is shipped (sent, arrived or done on CardTrader); nothing
 /// before. Created with `shipped_at` (the order's `sent_at`, else now), the order's tracking code, the carrier its
 /// shipping method names and `expected_by`; later calls fill only what is still blank (the seller's edits stay) and
 /// set `delivered_at` the first time the order is seen arrived/done. Returns the shipment id, None when not shipped.

@@ -1,4 +1,4 @@
-//! Matching helpers shared by both markets' lookups, the offers a price is read from and the lookup counts.
+//! Matching helpers shared by the lookups, the offers a price is read from and the lookup counts.
 //!
 //! The folding is the market agents' (NFKD without marks, apostrophes unified, lower case), not `text::fold`'s: names
 //! must compare as the agents compare them.

@@ -14,12 +14,9 @@ use super::prices::{needed_all, record};
 use super::prices_phase::{read_prices, seller_name};
 use super::report::apply;
 use super::session::{needs_user, AgentCall};
-use super::types::{
-    ChangeResult, LookupCount, MarketCode, MarketRunOutput, Report, ReportResponse,
-};
+use super::types::{ChangeResult, LookupCount, MarketRunOutput, Report, ReportResponse};
 use crate::cardtrader::agent_of;
 pub use crate::cardtrader::CtConfig;
-use crate::domain::Market;
 use crate::orders::ship::ShipJobs;
 use crate::{Db, Error, Result};
 
@@ -312,25 +309,23 @@ struct PricesPhase {
 /// any) and the stop error is returned, so the run stops with it.
 async fn prices_phase(inner: &Inner, agent: &mut dyn AgentCall) -> Result<PricesPhase> {
     let db = &inner.db;
-    let market = MarketCode::Ct;
-    let m = Market::CardTrader;
-    let asked = on_db(db, move |c| needed_all(c, m)).await?;
+    let asked = on_db(db, |c| needed_all(c)).await?;
     if asked.items.is_empty() {
         return Ok(PricesPhase::default());
     }
-    let seller = seller_name(market, agent).await?;
-    let read = read_prices(market, agent, &asked, Some(&seller)).await?;
+    let seller = seller_name(agent).await?;
+    let read = read_prices(agent, &asked, Some(&seller)).await?;
     let (rows, unresolved) = (read.rows, read.unresolved);
     if let Some(stop) = read.stop {
         // the stop error is the one the user acts on (log in, confirm you're human): a failed record never replaces it
         if !rows.is_empty() || !unresolved.is_empty() {
-            let _ = on_db(db, move |c| record(c, m, &rows, &unresolved)).await;
+            let _ = on_db(db, move |c| record(c, &rows, &unresolved)).await;
         }
         return Err(stop);
     }
     let n_rows = rows.len() as i64;
     let n_unresolved = unresolved.len() as i64;
-    let result = on_db(db, move |c| record(c, m, &rows, &unresolved)).await?;
+    let result = on_db(db, move |c| record(c, &rows, &unresolved)).await?;
     Ok(PricesPhase {
         prices: Some(PricesSummary {
             read: n_rows,
@@ -351,10 +346,9 @@ async fn work(
     output: &mut MarketRunOutput,
     phase: &mut PricesPhase,
 ) -> Result<()> {
-    let m = Market::CardTrader;
     *phase = prices_phase(inner, agent).await?;
     job.set_phase(SyncPhase::Plan);
-    let the_plan = on_db(&inner.db, move |c| plan(c, m)).await?;
+    let the_plan = on_db(&inner.db, |c| plan(c)).await?;
     job.set_phase(SyncPhase::Apply);
     cardtrader::run(agent, &the_plan, output).await
 }

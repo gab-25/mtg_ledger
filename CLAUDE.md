@@ -16,17 +16,17 @@ same toolchains. From the host, wrap such commands:
 distrobox enter mtg-ledger -- bash -lc 'cd /var/home/gab25/Projects/mtg_ledger && cargo test --workspace'
 ```
 
-`cargo test -p ledger`, `cargo clippy -p ledger`, and everything under `ui/` and `market-agents/` work directly on the
-host. Run the built app on the host: `./target/release/mtg-ledger`. Stop only processes you started, by PID.
+`cargo test -p ledger`, `cargo clippy -p ledger`, and everything under `ui/` work directly on the host. Run the built app on the host:
+`./target/release/mtg-ledger`. Stop only processes you started, by PID.
 
 ## Checks (what CI runs, `.github/workflows/ci.yml`)
 
 - `cargo fmt --all --check`
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`
 - `cargo test --workspace --locked`
-- In `ui/` and in `market-agents/`: `npm run typecheck && npm test && npm run build`
+- In `ui/`: `npm run typecheck && npm test && npm run build`
 
-Single tests: `cargo test -p ledger --test sync_cardmarket <name_filter>` (integration tests are one file per area in
+Single tests: `cargo test -p ledger --test sync_cardtrader <name_filter>` (integration tests are one file per area in
 `crates/ledger/tests/`, shared harness in `tests/common/`); `cd ui && npx vitest run src/pages/OrdersPage.test.tsx`.
 
 The test profile builds `ledger` at `opt-level = 2` because `vision` runs tight pixel loops; the first test build is
@@ -37,7 +37,7 @@ root `Cargo.toml` (`[workspace.package]`).
 
 ## Architecture
 
-Three build units plus a TypeScript agent bundle:
+Three build units:
 
 - **`crates/ledger`**: all the domain logic and storage, no Tauri dependency. `Db` is one SQLite connection behind
   `Arc<Mutex<_>>`; schema changes are new files in `src/db/migrations/` appended to the list in `src/db/mod.rs` (never
@@ -50,25 +50,18 @@ Three build units plus a TypeScript agent bundle:
   `ui/proxy.ts` forwards `/api`, `/launch` and `/media` to :8765. In release the axum server serves `ui/dist` itself.
 - **`ui/`**: React + TanStack Router (file routes in `src/routes/`, `routeTree.gen.ts` is generated) + TanStack
   Query; API clients per area in `src/api/`, all going through `src/api/client.ts`.
-- **`market-agents/`**: the page agent injected into the Cardmarket site. It only parses and fetches inside
-  the page; all sync orchestration is Rust.
 
-### Market sync
+### CardTrader sync
 
-The sync and the order-shipping jobs (`ledger::sync`, `ledger::orders::ship`) reach each market differently.
-CardTrader goes through its official API (`ledger::cardtrader`, `CtApiAgent`): the personal token lives in
-`<data dir>/cardtrader-token` and is set in Settings; there is no CardTrader window or page agent. Cardmarket has no API
-and is driven through the `MarketDriver` trait (`sync/driver.rs`). `app/src-tauri/src/market.rs` implements it with
-hidden webview windows: it `eval`s the agent from `market-agents/dist/` (embedded with `include_str!`) and receives
-answers through the single IPC command `agent_result`; `create(MarketCode::Ct, …)` is an error. Tests use `FakeDriver`
-(`sync/fake.rs`, enabled for integration tests by the `fake-driver` feature that the crate's dev-dependency on itself
-turns on). Each market has one lock shared by sync and shipping. `cookies.rs` saves and restores Cardmarket's session
-cookies in plain text in the data dir, because WebKitGTK drops them on close; this is a deliberate user decision, not a
-bug to fix with a keyring.
+The sync and the order-shipping jobs (`ledger::sync`, `ledger::orders::ship`) talk to CardTrader, the only marketplace,
+through its official API (`ledger::cardtrader`, `CtApiAgent`): the personal token lives in
+`<data dir>/cardtrader-token` and is set in Settings; there is no marketplace window or page agent. The jobs drive
+the API through the `AgentCall` trait (`sync/session.rs`); tests use `FakeAgent` (`sync/fake.rs`, enabled for
+integration tests by the `fake-driver` feature that the crate's dev-dependency on itself turns on). One lock
+(`sync/lock.rs`) is shared by sync and shipping. Schema columns named `market` stay (they always hold `'ct'`), and
+migration `0009_without_cardmarket.sql` deleted what the removed Cardmarket integration had stored.
 
-`ui/dist` and `market-agents/dist` are git-ignored; `app/src-tauri/build.rs` writes placeholders so cargo builds without
-npm. `cargo tauri dev` does not build the agent: run `cd market-agents && npm run build` first, or every Cardmarket sync
-fails with "agent is not loaded".
+`ui/dist` is git-ignored; `app/src-tauri/build.rs` writes a placeholder so cargo builds without npm.
 
 ### Card scan
 

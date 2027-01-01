@@ -17,12 +17,12 @@ use super::cardtrader::NOT_LOGGED_IN as CT_NOT_LOGGED_IN;
 use super::matching::{lookup_count, lowest_offer, with_candidates, Offer, OfferWant};
 use super::session::{is_challenged_error, AgentCall};
 use super::types::{
-    Candidate, LookupCount, MarketCode, PlanItem, PriceIssue, PriceItem, PriceRow, PricesNeeded,
+    Candidate, LookupCount, PlanItem, PriceIssue, PriceItem, PriceRow, PricesNeeded,
 };
 use crate::{Error, Result};
 
 /// The user's seller name on the market (the CardTrader user id): offers of it are not compared.
-pub async fn seller_name(_market: MarketCode, agent: &mut dyn AgentCall) -> Result<String> {
+pub async fn seller_name(agent: &mut dyn AgentCall) -> Result<String> {
     // The agent answers whoami with {username}: the user id, what Offer.seller holds.
     let who: Value = agent.call(json!({"cmd": "whoami"})).await?;
     match who["username"].as_str() {
@@ -190,14 +190,13 @@ fn in_asked_order(
 /// The price rows of the CardTrader listings the backend asked about (`needed`), read on the market with `agent`.
 /// `seller` is the user's seller name; `None` reads it from the market first (`seller_name`).
 pub async fn read_prices(
-    market: MarketCode,
     agent: &mut dyn AgentCall,
     needed: &PricesNeeded,
     seller: Option<&str>,
 ) -> Result<PricesRead> {
     let own_seller = match seller {
         Some(s) => s.to_owned(),
-        None => seller_name(market, agent).await?,
+        None => seller_name(agent).await?,
     };
     let Location { located, issues } = locate_ct(agent, &needed.items).await?;
     let known = needed

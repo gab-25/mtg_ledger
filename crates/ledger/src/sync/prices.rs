@@ -14,7 +14,7 @@ use super::links::{learn, plan_item, Reported};
 use super::types::{Candidate, PriceIssue, PriceItem, PriceRow, PricesNeeded, PricesResult};
 use super::{log, Level};
 use crate::collection::timestamp;
-use crate::domain::{Market, RunTrigger};
+use crate::domain::RunTrigger;
 use crate::money;
 use crate::repricing::repricer;
 use crate::{Error, Result};
@@ -28,36 +28,32 @@ pub const ISSUE_CANDIDATES: usize = 5;
 /// Statuses of an active listing (not sold, not removed): priced by the sync.
 const PRICED: &str = "('to_publish','published','paused')";
 
-/// The active listings on `market` whose market price was never read or is older than 24 hours at `now`: never
+/// The active listings on CardTrader whose market price was never read or is older than 24 hours at `now`: never
 /// read first, then the oldest; at most [`PRICES_CAP`].
-pub fn needed_at(conn: &Connection, market: Market, now: DateTime<Utc>) -> Result<PricesNeeded> {
+pub fn needed_at(conn: &Connection, now: DateTime<Utc>) -> Result<PricesNeeded> {
     let cutoff = (now - Duration::hours(MARKET_PRICE_TTL_HOURS))
         .to_rfc3339_opts(SecondsFormat::Micros, false);
-    select_needed(conn, market, Some((&cutoff, PRICES_CAP)))
+    select_needed(conn, Some((&cutoff, PRICES_CAP)))
 }
 
-/// Every active listing on `market`, read or not, never read first then the oldest.
-pub fn needed_all(conn: &Connection, market: Market) -> Result<PricesNeeded> {
-    select_needed(conn, market, None)
+/// Every active listing on CardTrader, read or not, never read first then the oldest.
+pub fn needed_all(conn: &Connection) -> Result<PricesNeeded> {
+    select_needed(conn, None)
 }
 
-/// The active listings on `market`; with `stale`, only those never read or read before its cutoff, at most its cap.
-fn select_needed(
-    conn: &Connection,
-    market: Market,
-    stale: Option<(&str, i64)>,
-) -> Result<PricesNeeded> {
+/// The active listings on CardTrader; with `stale`, only those never read or read before its cutoff, at most its cap.
+fn select_needed(conn: &Connection, stale: Option<(&str, i64)>) -> Result<PricesNeeded> {
     let (filter, limit) = match stale {
         Some(_) => (
-            "AND (l.market_price_at IS NULL OR datetime(l.market_price_at) < datetime(?2)) ",
-            "LIMIT ?3",
+            "AND (l.market_price_at IS NULL OR datetime(l.market_price_at) < datetime(?1)) ",
+            "LIMIT ?2",
         ),
         None => ("", ""),
     };
     let sql = format!(
         "SELECT l.id, l.item_id, ci.condition, ci.language, ci.foil FROM listing l \
          JOIN collection_item ci ON ci.id = l.item_id \
-         WHERE l.market = ?1 AND l.status IN {PRICED} AND l.pending_delete = 0 \
+         WHERE l.market = 'ct' AND l.status IN {PRICED} AND l.pending_delete = 0 \
            {filter}ORDER BY l.market_price_at ASC, l.id {limit}"
     );
     let mut stmt = conn.prepare(&sql)?;
@@ -72,10 +68,10 @@ fn select_needed(
     };
     let rows = match stale {
         Some((cutoff, cap)) => stmt
-            .query_map(params![market.code(), cutoff, cap], map)?
+            .query_map(params![cutoff, cap], map)?
             .collect::<std::result::Result<Vec<_>, _>>()?,
         None => stmt
-            .query_map(params![market.code()], map)?
+            .query_map([], map)?
             .collect::<std::result::Result<Vec<_>, _>>()?,
     };
     let mut items = Vec::with_capacity(rows.len());
@@ -91,15 +87,12 @@ fn select_needed(
             item,
         });
     }
-    Ok(PricesNeeded {
-        market: market.into(),
-        items,
-    })
+    Ok(PricesNeeded { items })
 }
 
 /// [`needed_at`] now.
-pub fn needed(conn: &Connection, market: Market) -> Result<PricesNeeded> {
-    needed_at(conn, market, Utc::now())
+pub fn needed(conn: &Connection) -> Result<PricesNeeded> {
+    needed_at(conn, Utc::now())
 }
 
 fn invalid(message: String) -> Error {
@@ -121,19 +114,19 @@ fn price_cents(row: &PriceRow) -> Result<Option<i64>> {
         .transpose()
 }
 
-/// The ids of the rows' listings that are on `market`.
-fn listing_exists(conn: &Connection, market: Market, id: i64) -> Result<bool> {
+/// The ids of the rows' listings that are on CardTrader.
+fn listing_exists(conn: &Connection, id: i64) -> Result<bool> {
     Ok(conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM listing WHERE id = ?1 AND market = ?2)",
-        params![id, market.code()],
+        "SELECT EXISTS(SELECT 1 FROM listing WHERE id = ?1 AND market = 'ct')",
+        [id],
         |r| r.get(0),
     )?)
 }
 
-/// Stores (inside the caller's transaction) the market prices the agent read on `market`: price (None when the market has no offer), offers, and
-/// the product id it matched (learned for the printing as in a report). Rows of another market's listing (or a
+/// Stores (inside the caller's transaction) the market prices the agent read on CardTrader: price (None when the market has no offer), offers, and
+/// the product id it matched (learned for the printing as in a report). Rows of a listing not on CardTrader (or a
 /// gone one) are skipped. An invalid row fails the whole call before anything is stored.
-fn record_rows(conn: &Connection, market: Market, rows: &[PriceRow]) -> Result<(i64, i64)> {
+fn record_rows(conn: &Connection, rows: &[PriceRow]) -> Result<(i64, i64)> {
     let prices = rows.iter().map(price_cents).collect::<Result<Vec<_>>>()?;
     for row in rows {
         if let Some(offers) = row.offers.filter(|o| *o < 0) {
@@ -146,7 +139,7 @@ fn record_rows(conn: &Connection, market: Market, rows: &[PriceRow]) -> Result<(
     let tx = conn;
     let (mut saved, mut skipped) = (0, 0);
     for (row, price) in rows.iter().zip(prices) {
-        if !listing_exists(tx, market, row.listing_id)? {
+        if !listing_exists(tx, row.listing_id)? {
             skipped += 1;
             continue;
         }
@@ -163,7 +156,6 @@ fn record_rows(conn: &Connection, market: Market, rows: &[PriceRow]) -> Result<(
         learn(
             tx,
             &printing,
-            market,
             Reported {
                 ct_blueprint_id: row.ct_blueprint_id,
             },
@@ -199,14 +191,10 @@ pub(crate) fn set_issue(
     Ok(reason)
 }
 
-/// Stores why the agent found no price for some listings on `market` (reason and closest products); the listing
-/// keeps waiting (`market_price_at` untouched, so the next sync asks again). Rows of another market's listing are
+/// Stores why the agent found no price for some listings on CardTrader (reason and closest products); the listing
+/// keeps waiting (`market_price_at` untouched, so the next sync asks again). Rows of a listing not on CardTrader are
 /// skipped. Returns the listings updated, in the rows' order: `(listing id, printing name, reason kept)`.
-fn record_issues(
-    conn: &Connection,
-    market: Market,
-    rows: &[PriceIssue],
-) -> Result<Vec<(i64, String, String)>> {
+fn record_issues(conn: &Connection, rows: &[PriceIssue]) -> Result<Vec<(i64, String, String)>> {
     let mut updated: Vec<(i64, String, String)> = Vec::new();
     for row in rows {
         if updated.iter().any(|u| u.0 == row.listing_id) {
@@ -215,8 +203,8 @@ fn record_issues(
         let name: Option<String> = conn
             .query_row(
                 "SELECT p.name FROM listing l JOIN collection_item ci ON ci.id = l.item_id \
-                 JOIN printing p ON p.id = ci.printing_id WHERE l.id = ?1 AND l.market = ?2",
-                params![row.listing_id, market.code()],
+                 JOIN printing p ON p.id = ci.printing_id WHERE l.id = ?1 AND l.market = 'ct'",
+                [row.listing_id],
                 |r| r.get(0),
             )
             .optional()?;
@@ -234,19 +222,14 @@ fn record_issues(
 
 /// One warning in the sync log for the listings the agent found no market price for: how many, then as many
 /// "name (reason)" as fit.
-fn log_price_issues(
-    conn: &Connection,
-    market: Market,
-    issues: &[(i64, String, String)],
-) -> Result<()> {
+fn log_price_issues(conn: &Connection, issues: &[(i64, String, String)]) -> Result<()> {
     let n = issues.len();
     let parts: Vec<String> = issues
         .iter()
         .map(|(_, name, reason)| format!("{name} ({reason})"))
         .collect();
     let message = format!(
-        "{}: {n} listing{} without a market price: {}",
-        market.label(),
+        "CardTrader: {n} listing{} without a market price: {}",
         if n == 1 { "" } else { "s" },
         parts.join("; ")
     );
@@ -258,20 +241,19 @@ fn log_price_issues(
     log(conn, Level::Warn, &message)
 }
 
-/// Stores what the agent read in the prices phase of a sync on `market`: the prices (`rows`), then the issues
+/// Stores what the agent read in the prices phase of a sync on CardTrader: the prices (`rows`), then the issues
 /// (`unresolved`: the listings asked about that got no price row, kept and logged as one warning), then prices
 /// the listings still waiting for one (`repriced`).
 pub fn record(
     conn: &Connection,
-    market: Market,
     rows: &[PriceRow],
     unresolved: &[PriceIssue],
 ) -> Result<PricesResult> {
     let tx = conn.unchecked_transaction()?;
-    let (saved, skipped) = record_rows(&tx, market, rows)?;
-    let issues = record_issues(&tx, market, unresolved)?;
+    let (saved, skipped) = record_rows(&tx, rows)?;
+    let issues = record_issues(&tx, unresolved)?;
     if !issues.is_empty() {
-        log_price_issues(&tx, market, &issues)?;
+        log_price_issues(&tx, &issues)?;
     }
     let repriced = repricer::run(&tx, RunTrigger::Sync)?.changes;
     tx.commit()?;

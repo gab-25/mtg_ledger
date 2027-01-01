@@ -57,13 +57,6 @@ code_enum!(Language {
     Ru => ("RU", "Russian"),
 });
 
-code_enum!(
-    /// A marketplace sold on.
-    Market {
-        CardTrader => ("ct", "CardTrader"),
-    }
-);
-
 code_enum!(ListingStatus {
     Published => ("published", "Published"),
     ToPublish => ("to_publish", "To publish"),
@@ -172,9 +165,6 @@ mod tests {
         for l in Language::ALL {
             assert_eq!(Language::from_code(l.code()), Some(*l));
         }
-        for m in Market::ALL {
-            assert_eq!(Market::from_code(m.code()), Some(*m));
-        }
         for s in ListingStatus::ALL {
             assert_eq!(ListingStatus::from_code(s.code()), Some(*s));
         }
@@ -184,7 +174,6 @@ mod tests {
         assert_eq!(ScanStatus::Saved.label(), "Saved");
         assert_eq!(Language::ALL.len(), 10);
         assert_eq!(Language::Zhs.label(), "Chinese (S)");
-        assert_eq!(Market::ALL.len(), 1);
         assert_eq!(ListingStatus::ToPublish.label(), "To publish");
     }
 

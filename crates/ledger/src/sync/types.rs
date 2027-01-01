@@ -7,31 +7,6 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use crate::domain::Market;
-
-/// `"ct"`, the only market left.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum MarketCode {
-    #[serde(rename = "ct")]
-    Ct,
-}
-
-impl From<Market> for MarketCode {
-    fn from(m: Market) -> Self {
-        match m {
-            Market::CardTrader => MarketCode::Ct,
-        }
-    }
-}
-
-impl From<MarketCode> for Market {
-    fn from(m: MarketCode) -> Self {
-        match m {
-            MarketCode::Ct => Market::CardTrader,
-        }
-    }
-}
-
 /// A decimal amount an agent sends: a string ("3.10") or a JSON number (3.1), kept as its decimal text so that
 /// nothing is lost to binary floats before it becomes cents.
 fn amount<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
@@ -88,7 +63,6 @@ pub struct PlanChange {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Plan {
-    pub market: MarketCode,
     /// Whether the user has listings on the market (any status): then the stock and the orders are read on every
     /// sync, also with nothing to push.
     #[serde(default)]
@@ -111,7 +85,6 @@ pub struct PriceItem {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PricesNeeded {
-    pub market: MarketCode,
     pub items: Vec<PriceItem>,
 }
 

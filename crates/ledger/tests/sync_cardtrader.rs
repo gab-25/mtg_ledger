@@ -489,7 +489,6 @@ fn reads_the_new_products_a_single_create_could_be_when_several_fit_it() {
 
 fn plan(changes: Vec<PlanChange>) -> Plan {
     Plan {
-        market: MarketCode::Ct,
         has_listings: false,
         changes,
         unpriced: None,
@@ -1771,10 +1770,7 @@ fn price_item(listing_id: i64, f: impl FnOnce(&mut PriceItem)) -> PriceItem {
 }
 
 fn needed(items: Vec<PriceItem>) -> PricesNeeded {
-    PricesNeeded {
-        market: MarketCode::Ct,
-        items,
-    }
+    PricesNeeded { items }
 }
 
 fn offer_json(seller: &str, price: &str, foil: bool) -> Value {
@@ -1808,14 +1804,9 @@ async fn reads_a_blueprint_once_for_every_condition_language_and_foil_of_it() {
             offer_json("other", "2.50", true)
         ]))],
     );
-    let out = read_prices(
-        MarketCode::Ct,
-        &mut agent,
-        &needed(vec![nm, foil]),
-        Some("CtShop"),
-    )
-    .await
-    .unwrap();
+    let out = read_prices(&mut agent, &needed(vec![nm, foil]), Some("CtShop"))
+        .await
+        .unwrap();
     assert_eq!(
         agent.seen,
         [json!({
@@ -1853,7 +1844,6 @@ async fn finds_a_missing_blueprint_and_leaves_out_failed_reads_and_unfound_items
             }
         });
     let out = read_prices(
-        MarketCode::Ct,
         &mut agent,
         &needed(vec![learned, failing, unfound]),
         Some("CtShop"),
@@ -1896,7 +1886,6 @@ async fn finds_a_missing_blueprint_and_leaves_out_failed_reads_and_unfound_items
 async fn prices_stop_on_cloudflares_check() {
     let mut agent = FakeAgent::new().queue("readOffers", [fail(CHALLENGE)]);
     let out = read_prices(
-        MarketCode::Ct,
         &mut agent,
         &needed(vec![price_item(1, |p| p.item.ct_blueprint_id = Some(1))]),
         Some("x"),
@@ -1923,7 +1912,7 @@ async fn prices_stop_when_the_market_says_not_logged_in_handing_back_the_rows_al
             ok(json!([offer_json("other", "1.00", false)]))
         }
     });
-    let out = read_prices(MarketCode::Ct, &mut agent, &needed(items), Some("Shop"))
+    let out = read_prices(&mut agent, &needed(items), Some("Shop"))
         .await
         .unwrap();
     assert_eq!(agent.seen.len(), 2);
@@ -1954,7 +1943,7 @@ async fn prices_stop_when_the_api_rejects_the_token_or_stays_busy() {
                 ok(json!([offer_json("other", "1.00", false)]))
             }
         });
-        let out = read_prices(MarketCode::Ct, &mut agent, &needed(items), Some("Shop"))
+        let out = read_prices(&mut agent, &needed(items), Some("Shop"))
             .await
             .unwrap();
         // the first read succeeded (no breaker), yet the third one is never asked
@@ -1971,7 +1960,7 @@ async fn prices_stop_after_the_first_3_group_reads_all_fail_with_the_last_error(
     let mut agent = FakeAgent::new().func("readOffers", |req| {
         fail(&format!("broke {}", req["blueprintId"]))
     });
-    let out = read_prices(MarketCode::Ct, &mut agent, &needed(items), Some("Shop"))
+    let out = read_prices(&mut agent, &needed(items), Some("Shop"))
         .await
         .unwrap();
     assert_eq!(agent.seen.len(), 3);
@@ -1991,7 +1980,7 @@ async fn prices_have_no_breaker_once_a_read_succeeded() {
             ok(json!([offer_json("other", "1.00", false)]))
         }
     });
-    let out = read_prices(MarketCode::Ct, &mut agent, &needed(items), Some("Shop"))
+    let out = read_prices(&mut agent, &needed(items), Some("Shop"))
         .await
         .unwrap();
     assert_eq!(out.rows.len(), 1);
@@ -2009,7 +1998,6 @@ async fn prices_read_the_sellers_name_when_it_is_not_given() {
         ]))],
     );
     let out = read_prices(
-        MarketCode::Ct,
         &mut agent,
         &needed(vec![price_item(1, |p| p.item.ct_blueprint_id = Some(7))]),
         None,
@@ -2024,12 +2012,9 @@ async fn prices_read_the_sellers_name_when_it_is_not_given() {
 #[tokio::test]
 async fn seller_name_is_whoamis_username_and_not_logged_in_is_the_markets_error() {
     let mut shop = FakeAgent::new().queue("whoami", [whoami("Shop")]);
-    assert_eq!(
-        seller_name(MarketCode::Ct, &mut shop).await.unwrap(),
-        "Shop"
-    );
+    assert_eq!(seller_name(&mut shop).await.unwrap(), "Shop");
     let mut none = FakeAgent::new().queue("whoami", [ok(json!({"username": null}))]);
-    let err = seller_name(MarketCode::Ct, &mut none).await.unwrap_err();
+    let err = seller_name(&mut none).await.unwrap_err();
     assert!(
         err.to_string().starts_with("Not logged in to CardTrader"),
         "{err}"

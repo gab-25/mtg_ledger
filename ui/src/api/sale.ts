@@ -3,9 +3,6 @@ import type { BadgeData } from "./types";
 import type { Done } from "./account";
 import { queryString, request } from "./client";
 
-/** A marketplace code. Still read by the repricing, overview and report modules, which drop it in their own tasks. */
-export type Market = "cm" | "ct";
-
 /** to_publish: changed here, not on the market yet; error: the market rejected it (see error_message). */
 export type ListingStatus = "to_publish" | "published" | "paused" | "error" | "sold";
 

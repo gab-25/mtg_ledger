@@ -4,7 +4,7 @@ mod common;
 
 use chrono::{Duration, SecondsFormat, Utc};
 use common::http::harness;
-use ledger::domain::{Market, RuleKind, RunTrigger};
+use ledger::domain::{RuleKind, RunTrigger};
 use ledger::repricing::engine::Rule;
 use ledger::repricing::repricer::{self, AdhocBasis, AdhocMode, AdhocUnit, KEEP_RUNS};
 use ledger::sale::listings;
@@ -20,8 +20,6 @@ const SOLITUDE: &str = "mtg:mh2:32";
 const RAGAVAN: &str = "mtg:mh2:138";
 const ONE_RING: &str = "mtg:ltr:246";
 const BOX: &str = "mtg:sealed:dmu-draft-booster-box";
-
-const CT: Market = Market::CardTrader;
 
 fn setup() -> Db {
     let db = Db::open_in_memory().unwrap();
@@ -1303,7 +1301,7 @@ fn sync_reprice_uses_the_rules_and_records_a_sync_run() {
         let it = item(c, SHEOLDRED, 1, None);
         let published = listing(c, it, l("ct", Some("12.00"), "published"));
         add_rule(c, r("Market -10"));
-        let r = prices::record(c, CT, &[rows(published, Some("10.00"))], &[])?;
+        let r = prices::record(c, &[rows(published, Some("10.00"))], &[])?;
         assert_eq!(r.repriced, 1);
         assert_eq!(
             (price(c, published), status(c, published)),
@@ -1321,7 +1319,7 @@ fn sync_reprice_uses_the_rules_and_records_a_sync_run() {
         )?;
         assert_eq!(m, "ct");
         // a second post moves nothing: no run kept
-        let r = prices::record(c, CT, &[rows(published, Some("10.00"))], &[])?;
+        let r = prices::record(c, &[rows(published, Some("10.00"))], &[])?;
         assert_eq!(r.repriced, 0);
         assert_eq!(runs(c), 1);
         Ok(())
@@ -1342,7 +1340,7 @@ fn sync_without_rules_behaves_as_before() {
                 ..l("ct", None, "to_publish")
             },
         );
-        let r = prices::record(c, CT, &[rows(unpriced, Some("10.03"))], &[])?;
+        let r = prices::record(c, &[rows(unpriced, Some("10.03"))], &[])?;
         assert_eq!(r.repriced, 1);
         assert_eq!(price(c, unpriced), Some(1005)); // market price rounded to the 0.05 step
                                                     // a priced listing keeps its price
@@ -1351,7 +1349,7 @@ fn sync_without_rules_behaves_as_before() {
             item(c, SOLITUDE, 1, None),
             l("ct", Some("7.77"), "published"),
         );
-        prices::record(c, CT, &[rows(kept, Some("20.00"))], &[])?;
+        prices::record(c, &[rows(kept, Some("20.00"))], &[])?;
         assert_eq!(
             (price(c, kept), status(c, kept)),
             (Some(777), "published".into())
@@ -1395,9 +1393,9 @@ fn over_time_steps_once_per_interval_across_runs() {
             },
         );
         // the sync's runs: one step now, none on the following runs of the same interval
-        prices::record(c, CT, &[rows(id, Some("10.00"))], &[])?;
+        prices::record(c, &[rows(id, Some("10.00"))], &[])?;
         assert_eq!(price(c, id), Some(900));
-        prices::record(c, CT, &[rows(id, Some("10.00"))], &[])?;
+        prices::record(c, &[rows(id, Some("10.00"))], &[])?;
         repricer::run(c, RunTrigger::Manual)?;
         assert_eq!(price(c, id), Some(900));
         // next interval: another step, down to the floor and no further

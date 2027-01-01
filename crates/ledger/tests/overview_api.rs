@@ -469,7 +469,7 @@ async fn overview_with_deleted_items_and_no_costs() {
     let gone = fx.order("ct", at(2), 500, "paid");
     fx.orphan(gone, Some(500), 1); // its article was deleted
     fx.orphan(gone, None, 3);
-    let free = fx.order("cm", at(2), 800, "paid");
+    let free = fx.order("ct", at(2), 800, "paid");
     let cheap = fx.item(COUNTERSPELL, 1, None);
     fx.line(free, cheap, 800, 1); // no cost: 0
     let d = fx.overview("").await;

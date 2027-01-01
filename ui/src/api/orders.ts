@@ -11,7 +11,7 @@ export type OrderRow = {
   packing_number: number | null;
   can_ship: boolean;
   buyer_username: string;
-  /** The buyer's real name, "" when the market doesn't give it. */
+  /** The buyer's real name, "" when CardTrader doesn't give it. */
   buyer_name: string;
   via_cardtrader_zero: boolean;
   ship_city: string;

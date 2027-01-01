@@ -193,15 +193,15 @@ fn order_decrements_stock_once() {
 fn sold_order_takes_stock_once() {
     let db = setup();
     db.with(|c| {
-        let (item, listing) = listed(c, SHEOLDRED, "ct", "55", "published", 3, 3);
+        let (item, listing) = listed(c, SHEOLDRED, "ct", "55", "published", 3, 5);
         let lines = [("55", "Sheoldred", 2)];
         ct_order(c, 7, "paid", &lines, false);
-        assert_eq!(item_quantity(c, item), 1);
-        // the listing follows its own sold copies and is not capped to the item
+        assert_eq!(item_quantity(c, item), 3);
+        // the listing follows its own sold copies (3 - 2): neither untouched nor capped to the item's 3
         assert_eq!(listing_state(c, listing).0, 1);
         assert_eq!(listing_state(c, listing).1, "published");
         ct_order(c, 7, "paid", &lines, false); // the second sync of the same order
-        assert_eq!(item_quantity(c, item), 1);
+        assert_eq!(item_quantity(c, item), 3);
         assert_eq!(listing_state(c, listing).0, 1);
         Ok(())
     })

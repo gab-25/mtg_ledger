@@ -9,7 +9,6 @@ use rusqlite::{params, Connection, OptionalExtension};
 use super::types::PlanItem;
 use super::{log, Level};
 use crate::collection::timestamp;
-use crate::domain::Market;
 use crate::Result;
 
 /// Where a printing's product id on a market comes from.
@@ -85,7 +84,7 @@ fn set_once(conn: &Connection, printing_id: &str, value: i64, learned_at: &str) 
     )? > 0)
 }
 
-/// Stores the market id a run on `market` reported for a printing: a CardTrader run teaches `ct_blueprint_id`. An id
+/// Stores the market id a CardTrader run reported for a printing: a CardTrader run teaches `ct_blueprint_id`. An id
 /// is learned only where the catalog has none for the printing (the catalog's wins: a different one is only warned
 /// about) and none is learned yet: a different one is never overwritten (a warning in the log), nor is a
 /// blueprint another printing holds (as learned; the catalog's ids may be shared) moved. Returns the names of the
@@ -93,7 +92,6 @@ fn set_once(conn: &Connection, printing_id: &str, value: i64, learned_at: &str) 
 pub fn learn(
     conn: &Connection,
     printing_id: &str,
-    market: Market,
     reported: Reported,
 ) -> Result<Vec<&'static str>> {
     type Printing = (String, String, String, Option<i64>);
@@ -138,45 +136,43 @@ pub fn learn(
         }
         Ok(true)
     };
-    match market {
-        Market::CardTrader => {
-            if let Some(id) = reported.ct_blueprint_id.filter(|id| *id > 0) {
-                if !catalog_differs(conn, "CardTrader", "blueprint", id, ct_catalog)? {
-                    let held: Option<i64> = conn
-                        .query_row(
-                            "SELECT ct_blueprint_id FROM market_link WHERE printing_id = ?1",
-                            [printing_id],
-                            |r| r.get(0),
-                        )
-                        .optional()?
-                        .flatten();
-                    if held.is_none() {
-                        let taken: bool = conn.query_row(
+    {
+        if let Some(id) = reported.ct_blueprint_id.filter(|id| *id > 0) {
+            if !catalog_differs(conn, "CardTrader", "blueprint", id, ct_catalog)? {
+                let held: Option<i64> = conn
+                    .query_row(
+                        "SELECT ct_blueprint_id FROM market_link WHERE printing_id = ?1",
+                        [printing_id],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                    .flatten();
+                if held.is_none() {
+                    let taken: bool = conn.query_row(
                             "SELECT EXISTS(SELECT 1 FROM market_link WHERE ct_blueprint_id = ?1 AND printing_id != ?2)",
                             params![id, printing_id],
                             |r| r.get(0),
                         )?;
-                        if taken {
-                            warn(
+                    if taken {
+                        warn(
                                 conn,
                                 format!(
                                     "CardTrader: blueprint {id} reported for {label} is already learned for another printing: not learned"
                                 ),
                             )?;
-                            return Ok(stored);
-                        }
-                        if set_once(conn, printing_id, id, &now)? {
-                            stored.push("ct_blueprint_id");
-                        }
-                    } else if let Some(held) = held.filter(|h| *h != id) {
-                        warn(
+                        return Ok(stored);
+                    }
+                    if set_once(conn, printing_id, id, &now)? {
+                        stored.push("ct_blueprint_id");
+                    }
+                } else if let Some(held) = held.filter(|h| *h != id) {
+                    warn(
                             conn,
                             format!(
                                 "CardTrader: blueprint {id} reported for {label} differs from the learned {}: kept the learned one",
                                 held
                             ),
                         )?;
-                    }
                 }
             }
         }

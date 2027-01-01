@@ -59,11 +59,15 @@ describe("table schemas", () => {
     expect(catalogSearch.parse({ ordering: "-trend" }).ordering).toBeUndefined();
   });
 
-  it("listings take status and market lists", () => {
-    // a "cm" left in an old URL is no market
-    expect(saleSearch.parse({ status: "to_publish,sold,zz", market: "cm,ct" })).toMatchObject({
-      status: "to_publish,sold", market: "ct",
-    });
+  it("listings take a status list", () => {
+    expect(saleSearch.parse({ status: "to_publish,sold,zz" })).toMatchObject({ status: "to_publish,sold" });
+  });
+
+  it("stale_market_search_param_is_dropped", () => {
+    // a `?market=` left in a saved URL or view is not part of the validated search
+    expect(saleSearch.parse({ status: "sold", market: "cm" })).not.toHaveProperty("market");
+    expect(syncSearch.parse({ market: "cm", service: "cm" })).not.toHaveProperty("market");
+    expect(syncSearch.parse({ market: "cm", service: "cm" })).not.toHaveProperty("service");
   });
 
   it("orders keep the tab and add the columns", () => {
@@ -74,7 +78,7 @@ describe("table schemas", () => {
 
   it("new route schemas exist", () => {
     expect(locationsSearch.parse({ ordering: "-free", used_min: "3" })).toMatchObject({ ordering: "-free", used_min: "3" });
-    expect(syncSearch.parse({ service: "ct,x", ordering: "name" })).toMatchObject({ service: "ct", ordering: "name" });
+    expect(syncSearch.parse({ q: "x", ordering: "name" })).toMatchObject({ q: "x", ordering: "name" });
     expect(repricingPreviewSearch.parse({ blocked: "1", old_min: "1.5" })).toMatchObject({ blocked: "1", old_min: "1.5" });
     // a `market` left in an old URL is dropped
     expect(repricingPreviewSearch.parse({ market: "ct" })).not.toHaveProperty("market");

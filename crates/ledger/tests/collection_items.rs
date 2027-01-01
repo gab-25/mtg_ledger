@@ -638,7 +638,7 @@ async fn delete_is_refused_while_the_item_is_on_sale() {
         json!({"detail": "Remove this card from sale and sync before deleting it.", "code": "on_sale"})
     );
     assert!(h.get_raw(&url, true).await.0.is_success());
-    // unpublished, sold and waiting-for-removal listings do not block the delete
+    // an unpublished listing does not block the delete
     h.db.with(|c| Ok(c.execute("DELETE FROM listing", [])?))
         .unwrap();
     add("ct", "to_publish", "", 0);

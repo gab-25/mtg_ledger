@@ -134,7 +134,7 @@ describe("SettingsPage", () => {
     expect(api.updateSettings).toHaveBeenLastCalledWith({ price_rounding: "0.05" });
   });
 
-  it("CardTrader connects like Cardmarket: synced status, no Sync button", async () => {
+  it("CardTrader shows its synced status, no Sync button", async () => {
     mockMe(ctSynced());
     renderPage("/settings/");
     const ct = await screen.findByRole("group", { name: "CardTrader connection" });

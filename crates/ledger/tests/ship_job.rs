@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use ledger::cardtrader::client::TOKEN_REJECTED;
 use ledger::cardtrader::token::CT_TOKEN_MISSING;
-use ledger::domain::Market;
 use ledger::orders::ship::{ShipRequest, ShipStartError, ShipState};
 use ledger::orders::{save_order, OrderFields};
 use ledger::sync::job::{Busy, CtConfig, SyncJobs, SyncState};
@@ -263,11 +262,11 @@ async fn mark_shipped_creates_the_shipment() {
     let db = Db::open_in_memory().unwrap();
     let id = order(&db, "222", "hub_pending", "");
     let before = db
-        .with(|c| ledger::orders::ship::mark_shipped(c, Market::CardTrader, "999", "T"))
+        .with(|c| ledger::orders::ship::mark_shipped(c, "999", "T"))
         .unwrap();
     assert_eq!(before, None, "no such order");
     let found = db
-        .with(|c| ledger::orders::ship::mark_shipped(c, Market::CardTrader, "222", "  TRACK1  "))
+        .with(|c| ledger::orders::ship::mark_shipped(c, "222", "  TRACK1  "))
         .unwrap();
     assert_eq!(found, Some(id));
     let (state, sent_at, tracking) = order_row(&db, id);
@@ -328,10 +327,8 @@ async fn order_shipped_after_the_request_is_not_shipped_again() {
         .and(path("/info"))
         .respond_with(move |_: &Request| {
             if seen.fetch_add(1, Ordering::SeqCst) == 0 {
-                db2.with(|c| {
-                    ledger::orders::ship::mark_shipped(c, Market::CardTrader, "222", "EARLY")
-                })
-                .unwrap();
+                db2.with(|c| ledger::orders::ship::mark_shipped(c, "222", "EARLY"))
+                    .unwrap();
             }
             info()
         })

@@ -26,7 +26,7 @@ export type Me = {
     copies: number;
     /** Published listings. */
     live_listings: number;
-    /** Orders to pack or being picked, every market. */
+    /** Orders to pack or being picked. */
     orders_to_pack: number;
     /** Late shipments and untracked ones past their expected date. */
     shipment_problems: number;

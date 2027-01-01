@@ -44,7 +44,7 @@ export type Overview = {
 };
 
 /**
- * The dashboard, the sales of `period` (default 30d) .
+ * The dashboard, the sales of `period` (default 30d).
  * Only the params given are sent.
  */
 export function getOverview(options: { period?: Period | "" } = {}) {

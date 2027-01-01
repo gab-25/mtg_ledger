@@ -58,8 +58,6 @@
   --color-danger-bg: #FEE2E2;
   --color-danger-line: #FCA5A5;
   --color-chart-2: #5B8DEF; /* second chart series next to primary: ≥3:1 on the card, lighter than primary */
-  --color-market-cm: #1D4ED8; /* Cardmarket tag */
-  --color-market-ct: #C2410C; /* CardTrader tag */
   --color-counter: #F59E0B; /* sidebar counter (orders to ship) */
   --color-counter-foreground: #111827;
 
