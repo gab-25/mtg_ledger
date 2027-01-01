@@ -25,10 +25,7 @@ export function me(counts: Partial<Me["counts"]> = {}, user: Partial<Me["user"]>
       date_joined: "2026-01-05T10:00:00Z", last_login: null, shop_name: "", ...user,
     },
     counts: { pending_changes: 0, orders_to_ship: 0, copies: 0, live_listings: 0, orders_to_pack: 0, shipment_problems: 0, rules_on: 0, rules_total: 0, lots_to_process: 0, ...counts },
-    markets: [
-      { code: "cm", name: "Cardmarket", connected: false, status: "off", last_sync: null, handle: "" },
-      { code: "ct", name: "CardTrader", connected: false, status: "off", last_sync: null, handle: "" },
-    ],
+    connection: { connected: false, status: "off", last_sync: null, handle: "" },
   };
 }
 

@@ -68,7 +68,7 @@ describe("ShipDialog", () => {
     const onShipped = vi.fn();
     vi.mocked(shipApi.startShip).mockResolvedValueOnce(status({
       done: 2, total: 2,
-      results: [{ id: 1, market: "cm", ok: true, error: null }, { id: 2, market: "ct", ok: false, error: "Not signed in" }],
+      results: [{ id: 1, ok: true, error: null }, { id: 2, ok: false, error: "Not signed in" }],
     }));
     const dialog = renderDialog(onShipped);
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Tracking number for #1960" }), " RR 4471 ");
@@ -82,7 +82,7 @@ describe("ShipDialog", () => {
     expect(within(first).getByRole("textbox")).toBeDisabled();
 
     // Try again sends only the failed one.
-    vi.mocked(shipApi.startShip).mockResolvedValueOnce(status({ done: 1, total: 1, results: [{ id: 2, market: "ct", ok: true, error: null }] }));
+    vi.mocked(shipApi.startShip).mockResolvedValueOnce(status({ done: 1, total: 1, results: [{ id: 2, ok: true, error: null }] }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
     expect(await within(dialog).findByText("2 orders marked as shipped.")).toBeInTheDocument();
     expect(shipApi.startShip).toHaveBeenLastCalledWith([{ id: 2, tracking_code: "" }]);
@@ -93,9 +93,9 @@ describe("ShipDialog", () => {
 
   it("follows the job every second while it runs", async () => {
     vi.mocked(shipApi.startShip).mockResolvedValueOnce(status({ state: "running", done: 0, total: 2 }));
-    vi.mocked(shipApi.getShip).mockResolvedValueOnce(status({ state: "running", done: 1, total: 2, results: [{ id: 1, market: "cm", ok: true, error: null }] }))
+    vi.mocked(shipApi.getShip).mockResolvedValueOnce(status({ state: "running", done: 1, total: 2, results: [{ id: 1, ok: true, error: null }] }))
       .mockResolvedValueOnce(status({
-        done: 2, total: 2, results: [{ id: 1, market: "cm", ok: true, error: null }, { id: 2, market: "ct", ok: true, error: null }],
+        done: 2, total: 2, results: [{ id: 1, ok: true, error: null }, { id: 2, ok: true, error: null }],
       }));
     const dialog = renderDialog();
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Tracking number for #1960" }), "RR1");
@@ -131,7 +131,7 @@ describe("ShipDialog", () => {
     const dialog = renderDialog();
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Tracking number for #1960" }), "RR1");
     await userEvent.click(within(dialog).getByRole("button", { name: "Confirm shipment" }));
-    expect(await within(dialog).findByText("A sync of Cardmarket and CardTrader is running: try again when it ends.")).toBeInTheDocument();
+    expect(await within(dialog).findByText("A sync is running: try again when it ends.")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Confirm shipment" })).toBeEnabled();
   });
 
@@ -143,15 +143,15 @@ describe("ShipDialog", () => {
     expect(await within(dialog).findByText("A shipment is already running.")).toBeInTheDocument();
   });
 
-  it("asks to log in when the market window needs the user", async () => {
+  it("asks to fix the token when the sync needs the user", async () => {
     vi.mocked(shipApi.startShip).mockResolvedValueOnce(status({
       done: 2, total: 2, needs_user: true,
-      results: [{ id: 1, market: "cm", ok: false, error: "Not logged in" }, { id: 2, market: "ct", ok: true, error: null }],
+      results: [{ id: 1, ok: false, error: "Not logged in" }, { id: 2, ok: true, error: null }],
     }));
     const dialog = renderDialog();
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Tracking number for #1960" }), "RR1");
     await userEvent.click(within(dialog).getByRole("button", { name: "Confirm shipment" }));
-    expect(await within(dialog).findByText("Log in or confirm you're human in the Cardmarket window, then try again.")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Fix the CardTrader token in Settings, then try again.")).toBeInTheDocument();
     expect(within(dialog).getByText("Failed: Not logged in")).toBeInTheDocument();
   });
 

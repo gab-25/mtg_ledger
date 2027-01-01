@@ -3,10 +3,9 @@ import { useEffect, useRef } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
-import { getSyncRuns, startSyncRun, type RunSummary, type SyncMarket, type SyncPhase, type SyncStatus } from "../api/syncRun";
+import { getSyncRun, startSyncRun, type RunSummary, type SyncPhase, type SyncStatus } from "../api/syncRun";
 import { dateTime, pluralize } from "../format";
 import { useNotify } from "../notifications";
-import { marketName } from "./MarketBadge";
 
 const PHASE: Record<SyncPhase, string> = {
   prices: "Reading market prices…",
@@ -17,9 +16,8 @@ const PHASE: Record<SyncPhase, string> = {
 
 const plural = (n: number, word: string) => `${n} ${word}${pluralize(n)}`;
 
-/** What the market's window waits for, shown while the sync is stopped on the user. */
-export const needsUserText = (market: SyncMarket) =>
-  `Log in or confirm you're human in the ${marketName(market)} window, then press Sync again.`;
+/** What the sync waits for, shown while it is stopped on the user. */
+export const NEEDS_USER_TEXT = "Fix the CardTrader token in Settings, then press Sync again.";
 
 /** What the run read, one fact each. */
 export function readLines(run: RunSummary): string[] {
@@ -73,15 +71,15 @@ function Body({ status }: { status: SyncStatus }) {
   if (status.state === "running") {
     return (
       <p className="m-0 text-[13px] text-muted-foreground" role="status">
-        {status.needs_user ? needsUserText(status.market) : status.phase ? PHASE[status.phase] : "Syncing…"}
+        {status.needs_user ? NEEDS_USER_TEXT : status.phase ? PHASE[status.phase] : "Syncing…"}
       </p>
     );
   }
   if (status.state === "failed") {
-    const text = status.error ?? status.summary?.error ?? `The ${marketName(status.market)} sync failed.`;
+    const text = status.error ?? status.summary?.error ?? "The sync failed.";
     return (
       <div className="flex flex-col gap-3">
-        <Alert variant="error">{status.needs_user ? `${text} ${needsUserText(status.market)}` : text}</Alert>
+        <Alert variant="error">{status.needs_user ? `${text} ${NEEDS_USER_TEXT}` : text}</Alert>
         {status.summary && <Summary run={status.summary} hideError />}
       </div>
     );
@@ -90,23 +88,22 @@ function Body({ status }: { status: SyncStatus }) {
   return <p className="m-0 text-[13px] text-muted-foreground">No sync yet since the app started.</p>;
 }
 
-/** The Sync button of a market and its job: phase while it runs, the run's summary when it ends. */
-export default function SyncPanel({ market }: { market: SyncMarket }) {
+/** The Sync button and its job: phase while it runs, the run's summary when it ends. */
+export default function SyncPanel() {
   const queryClient = useQueryClient();
   const notify = useNotify();
-  const runs = useQuery({
+  const run = useQuery({
     queryKey: ["sync-run"],
-    queryFn: getSyncRuns,
-    // Polls while either market runs (both panels share the query).
-    refetchInterval: (q) => (q.state.data && Object.values(q.state.data).some((s) => s.state === "running") ? 1000 : false),
+    queryFn: getSyncRun,
+    refetchInterval: (q) => (q.state.data?.state === "running" ? 1000 : false),
   });
   const start = useMutation({
-    mutationFn: () => startSyncRun(market),
+    mutationFn: startSyncRun,
     onSuccess: (data) => queryClient.setQueryData(["sync-run"], data),
     onError: (err) => notify([{ level: "error", text: err.message }]),
   });
 
-  const status = runs.data?.[market];
+  const status = run.data;
   const state = status?.state;
   // The end of a job this page saw running (not one already finished when the page opened).
   const wasRunning = useRef(false);
@@ -121,15 +118,14 @@ export default function SyncPanel({ market }: { market: SyncMarket }) {
   }, [state, queryClient]);
 
   const running = state === "running";
-  const name = marketName(market);
   return (
-    <div className="flex flex-col gap-3" data-slot="sync-panel" data-market={market}>
+    <div className="flex flex-col gap-3" data-slot="sync-panel">
       <div className="flex flex-wrap items-center gap-2.5">
         <Button type="button" variant="primary" disabled={running || start.isPending} onClick={() => start.mutate()}>
-          {running ? "Syncing…" : `Sync ${name}`}
+          {running ? "Syncing…" : "Sync"}
         </Button>
       </div>
-      {runs.error && !status && <Alert variant="error">{runs.error.message}</Alert>}
+      {run.error && !status && <Alert variant="error">{run.error.message}</Alert>}
       {status && <Body status={status} />}
       {status?.started_at && running && (
         <span className="text-xs text-muted-foreground">Started {dateTime(status.started_at)}</span>

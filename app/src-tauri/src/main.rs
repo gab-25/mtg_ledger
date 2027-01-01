@@ -11,7 +11,6 @@ use ledger::catalog::{http, Sources};
 use ledger::images::ImageCache;
 use ledger::orders::ship::ShipState;
 use ledger::sync::job::{CtConfig, SyncJobs, SyncState};
-use ledger::sync::types::MarketCode;
 use ledger::Db;
 mod fonts;
 
@@ -202,7 +201,7 @@ fn main() {
             main.on_window_event(move |event| match event {
                 WindowEvent::CloseRequested { api, .. } => {
                     let running = close_needs_confirmation(
-                        sync_jobs.status(MarketCode::Ct).state,
+                        sync_jobs.status().state,
                         sync_jobs.ship().status().state,
                     );
                     if !running {

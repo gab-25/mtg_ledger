@@ -12,7 +12,6 @@ use ledger::domain::Market;
 use ledger::orders::ship::{ShipRequest, ShipStartError, ShipState};
 use ledger::orders::{save_order, OrderFields};
 use ledger::sync::job::{Busy, CtConfig, SyncJobs, SyncState};
-use ledger::sync::types::MarketCode;
 use ledger::Db;
 use serde_json::json;
 use wiremock::matchers::{body_json, method, path};
@@ -204,18 +203,18 @@ async fn a_rejected_token_stops_the_remaining_orders() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn ship_while_sync_runs_is_busy() {
+async fn ship_busy_while_sync_runs() {
     let db = Db::open_in_memory().unwrap();
     let ct = order(&db, Market::CardTrader, "222", "paid", "");
     let jobs = jobs(&db);
-    jobs.start(MarketCode::Ct).unwrap();
+    jobs.start().unwrap();
     assert!(matches!(
         jobs.ship().start(vec![req(ct, "X")]),
         Err(ShipStartError::Busy)
     ));
     assert_eq!(jobs.ship().status().state, ShipState::Idle);
     // the sync ends (without a CardTrader config it fails at once): the market is free again
-    assert_ne!(jobs.wait(MarketCode::Ct).await.state, SyncState::Running);
+    assert_ne!(jobs.wait().await.state, SyncState::Running);
     assert_eq!(order_row(&db, ct).0, "paid");
     // free again once the sync is over
     jobs.ship().start(vec![req(ct, "X")]).unwrap();
@@ -229,15 +228,15 @@ async fn sync_while_ship_runs_is_busy() {
     let jobs = jobs(&db);
     jobs.ship().start(vec![req(ct, "X")]).unwrap();
     assert_eq!(jobs.ship().status().state, ShipState::Running);
-    assert_eq!(jobs.start(MarketCode::Ct), Err(Busy));
+    assert_eq!(jobs.start(), Err(Busy));
     // a second ship is busy too
     assert!(matches!(
         jobs.ship().start(vec![req(ct, "X")]),
         Err(ShipStartError::Running)
     ));
     assert_eq!(jobs.ship().wait().await.state, ShipState::Done);
-    jobs.start(MarketCode::Ct).unwrap();
-    jobs.wait(MarketCode::Ct).await;
+    jobs.start().unwrap();
+    jobs.wait().await;
 }
 
 #[tokio::test(start_paused = true)]
@@ -353,25 +352,6 @@ async fn order_shipped_after_the_request_is_not_shipped_again() {
         "the second order is not shipped again"
     );
     assert_eq!(order_row(&db, b).2, "B", "its tracking is kept");
-}
-
-#[tokio::test(start_paused = true)]
-async fn order_with_an_unknown_market_fails_with_a_result() {
-    let db = Db::open_in_memory().unwrap();
-    let id = order(&db, Market::CardTrader, "222", "sent", "");
-    db.with(|c| {
-        c.execute("PRAGMA ignore_check_constraints = 1", [])?;
-        c.execute("UPDATE \"order\" SET market = 'xx' WHERE id = ?1", [id])?;
-        Ok(())
-    })
-    .unwrap();
-    let jobs = jobs(&db);
-    jobs.ship().start(vec![req(id, "T")]).unwrap();
-    let status = jobs.ship().wait().await;
-    assert_eq!(status.state, ShipState::Done);
-    assert_eq!((status.done, status.total), (1, 1));
-    assert!(!status.results[0].ok);
-    assert_eq!(status.results[0].error.as_deref(), Some("Unknown market."));
 }
 
 #[tokio::test]

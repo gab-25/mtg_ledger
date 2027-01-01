@@ -1,17 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "../api/client";
-import type { Market } from "../api/sale";
 import { getShip, startShip, type ShipRequest, type ShipStatus } from "../api/ship";
-import { marketName } from "./MarketBadge";
 
 export const POLL_INTERVAL = 1000;
 
-const names = (markets: Market[]) => [...new Set(markets)].map(marketName).join(" and ");
-
-export const busyText = (markets: Market[]) => `A sync of ${names(markets)} is running: try again when it ends.`;
-export const needsUserText = (markets: Market[]) =>
-  `Log in or confirm you're human in the ${names(markets)} window, then try again.`;
+export const BUSY_TEXT = "A sync is running: try again when it ends.";
+export const NEEDS_USER_TEXT = "Fix the CardTrader token in Settings, then try again.";
 
 /**
  * How a run ended: the last status (null when it never started), why it did not go through, if so, and `aborted` when
@@ -21,8 +16,8 @@ export type ShipOutcome = { status: ShipStatus | null; problem: string | null; a
 
 /**
  * Marks orders shipped through the backend job: starts it, follows it every second while it runs, and reloads the
- * orders, shipments and account at the end. `problem` is why the run did not go through (a sync of the market is
- * running, the market's window needs the user, the job failed, the request failed), null otherwise.
+ * orders, shipments and account at the end. `problem` is why the run did not go through (a sync is running, the
+ * CardTrader token needs fixing, the job failed, the request failed), null otherwise.
  */
 export function useShipJob() {
   const queryClient = useQueryClient();
@@ -36,7 +31,7 @@ export function useShipJob() {
   }, []);
 
   const run = useCallback(
-    async (orders: ShipRequest[], markets: Market[]): Promise<ShipOutcome> => {
+    async (orders: ShipRequest[]): Promise<ShipOutcome> => {
       setRunning(true);
       setProblem(null);
       let current: ShipStatus | null = null;
@@ -55,13 +50,12 @@ export function useShipJob() {
         } else if (current.state === "failed" && current.error) {
           why = current.error;
         } else if (current.needs_user) {
-          const stuck = current.results.filter((r) => !r.ok && r.market).map((r) => r.market as Market);
-          why = needsUserText(stuck.length ? stuck : markets);
+          why = NEEDS_USER_TEXT;
         }
       } catch (err) {
         if (err instanceof ApiError && err.status === 409 && err.code === "busy") {
-          // Another shipment is running (its own text), or a sync of one of the markets.
-          why = /shipment is already running/i.test(err.message) ? err.message : busyText(markets);
+          // Another shipment is running (its own text), or a sync.
+          why = /shipment is already running/i.test(err.message) ? err.message : BUSY_TEXT;
         } else {
           why = err instanceof Error ? err.message : "The shipment could not be started.";
         }

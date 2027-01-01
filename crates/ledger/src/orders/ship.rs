@@ -1,9 +1,9 @@
-//! Marking orders shipped on their markets from the app: one agent per market (CardTrader's API), the market's API
-//! call for each order, then the order is marked shipped here (`runShip` of the
+//! Marking orders shipped on the market from the app: one agent (CardTrader's API), the market's API call for each
+//! order, then the order is marked shipped here (`runShip` of the
 //! extension, `extension.mark_shipped` of CardLedger).
 //!
-//! The job takes the markets' locks it needs together with the syncs (`sync::lock`): while a market's sync runs the
-//! ship is refused as busy, and the other way round.
+//! The job takes the sync lock (`sync::lock`) when an order is still to ship: while a sync runs the ship is refused as
+//! busy, and the other way round.
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
@@ -16,9 +16,8 @@ use super::atomically;
 use crate::cardtrader::{agent_of, CtConfig};
 use crate::collection::timestamp;
 use crate::domain::{Market, OrderState};
-use crate::sync::lock::{Busy, MarketGuard, MarketLocks};
+use crate::sync::lock::{Busy, SyncGuard, SyncLock};
 use crate::sync::session::needs_user;
-use crate::sync::types::MarketCode;
 use crate::sync::{cardtrader, log, Level};
 use crate::{Db, Error, Result};
 
@@ -103,7 +102,6 @@ pub enum ShipState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ShipResult {
     pub id: i64,
-    pub market: Option<MarketCode>,
     pub ok: bool,
     pub error: Option<String>,
 }
@@ -138,7 +136,7 @@ impl ShipStatus {
 
 #[derive(Debug)]
 pub enum ShipStartError {
-    /// A market of the orders has a sync running (nothing was started, nothing is held).
+    /// A sync is running (nothing was started, nothing is held).
     Busy,
     /// Another ship job is running (there is one at a time).
     Running,
@@ -152,7 +150,7 @@ impl From<Busy> for ShipStartError {
 }
 
 enum Action {
-    /// Still to ship: the market's page, then here.
+    /// Still to ship: on the market, then here.
     Ship,
     /// Shipped already: only a changed tracking code, here.
     TrackingOnly,
@@ -161,7 +159,6 @@ enum Action {
 
 struct Target {
     id: i64,
-    market: Option<Market>,
     market_order_id: String,
     tracking_code: String,
     action: Action,
@@ -175,27 +172,24 @@ fn targets(conn: &Connection, requests: &[ShipRequest]) -> Result<Vec<Target>> {
             continue;
         }
         seen.push(r.id);
-        let row: Option<(String, String, String)> = conn
+        let row: Option<(String, String)> = conn
             .query_row(
-                "SELECT market, market_order_id, state FROM \"order\" WHERE id = ?1",
+                "SELECT market_order_id, state FROM \"order\" WHERE id = ?1",
                 [r.id],
-                |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
+                |x| Ok((x.get(0)?, x.get(1)?)),
             )
             .optional()?;
         let tracking_code = r.tracking_code.trim().to_owned();
         out.push(match row {
             None => Target {
                 id: r.id,
-                market: None,
                 market_order_id: String::new(),
                 tracking_code,
                 action: Action::Fail("Order not found.".into()),
             },
-            Some((market, market_order_id, state)) => {
-                let market = Market::from_code(&market);
+            Some((market_order_id, state)) => {
                 let state = OrderState::from_code(&state);
                 let action = match state {
-                    _ if market.is_none() => Action::Fail("Unknown market.".into()),
                     Some(s) if s.is_open() => Action::Ship,
                     Some(s) if s.is_shipped() => Action::TrackingOnly,
                     Some(s) => Action::Fail(format!(
@@ -206,7 +200,6 @@ fn targets(conn: &Connection, requests: &[ShipRequest]) -> Result<Vec<Target>> {
                 };
                 Target {
                     id: r.id,
-                    market,
                     market_order_id,
                     tracking_code,
                     action,
@@ -219,7 +212,7 @@ fn targets(conn: &Connection, requests: &[ShipRequest]) -> Result<Vec<Target>> {
 
 struct Inner {
     db: Db,
-    locks: MarketLocks,
+    lock: SyncLock,
     /// CardTrader's API and token, shared with the syncs.
     ct_config: Arc<OnceLock<CtConfig>>,
     status: Mutex<ShipStatus>,
@@ -235,7 +228,6 @@ impl Inner {
         let mut s = self.lock();
         s.results.push(ShipResult {
             id: target.id,
-            market: target.market.map(MarketCode::from),
             ok: outcome.is_ok(),
             error: outcome.err(),
         });
@@ -254,13 +246,9 @@ impl Inner {
 
     /// The order is shipped here: its row, shipment and log line.
     async fn record(&self, t: &Target) -> std::result::Result<(), String> {
-        let (market, moid, tracking) = (
-            t.market.expect("a target with an action has a market"),
-            t.market_order_id.clone(),
-            t.tracking_code.clone(),
-        );
+        let (moid, tracking) = (t.market_order_id.clone(), t.tracking_code.clone());
         match self
-            .on_db(move |c| mark_shipped(c, market, &moid, &tracking))
+            .on_db(move |c| mark_shipped(c, Market::CardTrader, &moid, &tracking))
             .await
         {
             Ok(Some(_)) => Ok(()),
@@ -269,9 +257,9 @@ impl Inner {
         }
     }
 
-    /// The orders of one market through one agent (CardTrader's API); a failing order leaves the others going, except
-    /// an error that needs the user (the CardTrader token): the rest of the market's orders fail with its message.
-    async fn ship_market(&self, market: MarketCode, orders: &[&Target]) {
+    /// The orders through one agent (CardTrader's API); a failing order leaves the others going, except an error that
+    /// needs the user (the CardTrader token): the rest of the orders fail with its message.
+    async fn ship_orders(&self, orders: &[&Target]) {
         let fail_all = |message: &str| {
             for t in orders {
                 self.push(t, Err(message.to_owned()));
@@ -280,11 +268,9 @@ impl Inner {
                 self.lock().needs_user = true;
             }
         };
-        let mut agent = match market {
-            MarketCode::Ct => match agent_of(self.ct_config.get()) {
-                Ok(a) => a,
-                Err(e) => return fail_all(&e.to_string()),
-            },
+        let mut agent = match agent_of(self.ct_config.get()) {
+            Ok(a) => a,
+            Err(e) => return fail_all(&e.to_string()),
         };
         let mut stop: Option<String> = None;
         for t in orders {
@@ -366,33 +352,28 @@ impl Inner {
                 Action::Ship => {}
             }
         }
-        for market in [MarketCode::Ct] {
-            let orders: Vec<&Target> = targets
-                .iter()
-                .filter(|t| {
-                    matches!(t.action, Action::Ship)
-                        && t.market.map(MarketCode::from) == Some(market)
-                })
-                .collect();
-            if !orders.is_empty() {
-                self.ship_market(market, &orders).await;
-            }
+        let orders: Vec<&Target> = targets
+            .iter()
+            .filter(|t| matches!(t.action, Action::Ship))
+            .collect();
+        if !orders.is_empty() {
+            self.ship_orders(&orders).await;
         }
     }
 }
 
-/// The ship job: one at a time, over the markets' locks shared with the syncs.
+/// The ship job: one at a time, over the lock shared with the syncs.
 #[derive(Clone)]
 pub struct ShipJobs {
     inner: Arc<Inner>,
 }
 
 impl ShipJobs {
-    pub fn new(db: Db, locks: MarketLocks, ct_config: Arc<OnceLock<CtConfig>>) -> ShipJobs {
+    pub fn new(db: Db, lock: SyncLock, ct_config: Arc<OnceLock<CtConfig>>) -> ShipJobs {
         ShipJobs {
             inner: Arc::new(Inner {
                 db,
-                locks,
+                lock,
                 ct_config,
                 status: Mutex::new(ShipStatus::idle()),
                 running: watch::channel(false).0,
@@ -412,29 +393,25 @@ impl ShipJobs {
     }
 
     /// Starts shipping `requests` in a tokio task (inside a tokio runtime). Busy, holding nothing, when a ship is
-    /// running or a market of an order still to ship has a sync or ship running.
+    /// running or an order is still to ship and a sync is running.
     pub fn start(&self, requests: Vec<ShipRequest>) -> std::result::Result<(), ShipStartError> {
         let inner = self.inner.clone();
         let targets = inner
             .db
             .with(|c| targets(c, &requests))
             .map_err(ShipStartError::Db)?;
-        let mut markets: Vec<MarketCode> = Vec::new();
-        for t in &targets {
-            if let (Action::Ship, Some(m)) = (&t.action, t.market) {
-                let m = MarketCode::from(m);
-                if !markets.contains(&m) {
-                    markets.push(m);
-                }
-            }
-        }
-        let guard: MarketGuard;
+        let to_ship = targets.iter().any(|t| matches!(t.action, Action::Ship));
+        let guard: Option<SyncGuard>;
         {
             let mut status = inner.lock();
             if status.state == ShipState::Running {
                 return Err(ShipStartError::Running);
             }
-            guard = inner.locks.acquire(&markets)?;
+            guard = if to_ship {
+                Some(inner.lock.acquire()?)
+            } else {
+                None
+            };
             *status = ShipStatus {
                 state: ShipState::Running,
                 total: targets.len(),
@@ -461,7 +438,7 @@ impl ShipJobs {
                     }
                 }
             }
-            // free the markets before waking the waiters
+            // free the lock before waking the waiters
             drop(guard);
             inner.running.send_replace(false);
         });

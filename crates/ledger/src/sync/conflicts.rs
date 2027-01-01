@@ -6,8 +6,8 @@ use rusqlite::types::Value as Sql;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
-use super::{log, market_states, Level};
-use crate::collection::query::{enum_values, like_contains, param, text};
+use super::{connection_state, log, Level};
+use crate::collection::query::{like_contains, param, text};
 use crate::collection::timestamp;
 use crate::domain::Market;
 use crate::Result;
@@ -15,7 +15,7 @@ use crate::Result;
 /// Entries of the activity log on the page.
 const LOG_SIZE: i64 = 20;
 
-/// Order of the conflicts table: the validated `ordering` (`name`, `service`), oldest first when absent.
+/// Order of the conflicts table: the validated `ordering` (`name`), oldest first when absent.
 fn order_sql(params: &HashMap<String, String>) -> String {
     let ordering = param(params, "ordering");
     let (descending, name) = match ordering.strip_prefix('-') {
@@ -24,7 +24,6 @@ fn order_sql(params: &HashMap<String, String>) -> String {
     };
     let expr = match name {
         "name" => "p.name COLLATE NOCASE",
-        "service" => "c.market",
         _ => return "c.created_at, c.id".to_owned(),
     };
     format!("{expr} {}, c.id", if descending { "DESC" } else { "ASC" })
@@ -52,16 +51,8 @@ fn conflicts(conn: &Connection, params: &HashMap<String, String>) -> Result<Vec<
         args.push(like.clone());
         args.push(like);
     }
-    let services = enum_values(params, "service", |v| Market::from_code(v).is_some());
-    if !services.is_empty() {
-        clauses.push(format!(
-            "c.market IN ({})",
-            vec!["?"; services.len()].join(",")
-        ));
-        args.extend(services.iter().map(|s| text(s)));
-    }
     let sql = format!(
-        "SELECT c.id, p.name, p.expansion_code, ci.condition, ci.language, c.market, c.local_value, c.remote_value
+        "SELECT c.id, p.name, p.expansion_code, ci.condition, ci.language, c.local_value, c.remote_value
          FROM sync_conflict c JOIN collection_item ci ON ci.id = c.item_id JOIN printing p ON p.id = ci.printing_id
          WHERE {} ORDER BY {}",
         clauses.join(" AND "),
@@ -70,45 +61,39 @@ fn conflicts(conn: &Connection, params: &HashMap<String, String>) -> Result<Vec<
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt
         .query_map(rusqlite::params_from_iter(args.iter()), |r| {
-            let market: String = r.get(5)?;
             Ok(json!({
                 "id": r.get::<_, i64>(0)?,
                 "name": r.get::<_, String>(1)?,
                 "set_code": r.get::<_, String>(2)?.to_uppercase(),
                 "condition": r.get::<_, String>(3)?,
                 "language": r.get::<_, String>(4)?,
-                "service": Market::from_code(&market).map_or("", |m| m.label()),
-                "market": market,
-                "local_value": r.get::<_, String>(6)?,
-                "remote_value": r.get::<_, String>(7)?,
+                "local_value": r.get::<_, String>(5)?,
+                "remote_value": r.get::<_, String>(6)?,
             }))
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     Ok(rows)
 }
 
-/// `GET /api/sync/`: the pending and unpriced listings, the connections, the open conflicts and the last activity.
+/// `GET /api/sync/`: the pending and unpriced listings, the connection, the open conflicts and the last activity.
 pub fn page(conn: &Connection, params: &HashMap<String, String>) -> Result<Value> {
     let count = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0));
-    let mut connections = market_states(conn)?;
-    for c in &mut connections {
-        let code = c["code"].as_str().unwrap_or("").to_owned();
-        let orders: Option<String> = conn
-            .query_row(
-                "SELECT orders_synced_at FROM market_connection WHERE market = ?1",
-                [&code],
-                |r| r.get(0),
-            )
-            .optional()?
-            .flatten();
-        let open: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM sync_conflict WHERE market = ?1 AND resolution = 'open'",
-            [&code],
+    let mut connection = connection_state(conn)?;
+    let orders: Option<String> = conn
+        .query_row(
+            "SELECT orders_synced_at FROM market_connection WHERE market = 'ct'",
+            [],
             |r| r.get(0),
-        )?;
-        c["orders_synced_at"] = json!(orders);
-        c["open_conflicts"] = json!(open);
-    }
+        )
+        .optional()?
+        .flatten();
+    let open: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sync_conflict WHERE resolution = 'open'",
+        [],
+        |r| r.get(0),
+    )?;
+    connection["orders_synced_at"] = json!(orders);
+    connection["open_conflicts"] = json!(open);
     let mut stmt = conn.prepare(
         "SELECT created_at, level, message FROM sync_log ORDER BY created_at DESC, id DESC LIMIT ?1",
     )?;
@@ -124,7 +109,7 @@ pub fn page(conn: &Connection, params: &HashMap<String, String>) -> Result<Value
     Ok(json!({
         "pending_changes": count("SELECT COUNT(*) FROM listing WHERE status = 'to_publish' AND price_cents IS NOT NULL")?,
         "unpriced": count("SELECT COUNT(*) FROM listing WHERE status = 'to_publish' AND price_cents IS NULL")?,
-        "connections": connections,
+        "connection": connection,
         "conflicts": conflicts(conn, params)?,
         "log": entries,
     }))

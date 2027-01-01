@@ -367,8 +367,8 @@ fn status_counts_unpriced_apart() {
         }
         .on(c, item(c, SHEOLDRED));
         let s = status(c)?;
-        assert_eq!(s["pending"], json!({"ct": 0}));
-        assert_eq!(s["unpriced"], json!({"ct": 1}));
+        assert_eq!(s["pending"], json!(0));
+        assert_eq!(s["unpriced"], json!(1));
         L::on(listing(), c, item(c, COUNTERSPELL));
         L {
             status: "published",
@@ -376,10 +376,10 @@ fn status_counts_unpriced_apart() {
         }
         .on(c, item(c, WRENN));
         let s = status(c)?;
-        assert_eq!(s["pending"], json!({"ct": 1}));
-        assert_eq!(s["unpriced"], json!({"ct": 1}));
-        assert_eq!(s["markets"][0]["code"], "ct");
-        assert_eq!(s["markets"].as_array().unwrap().len(), 1);
+        assert_eq!(s["pending"], json!(1));
+        assert_eq!(s["unpriced"], json!(1));
+        assert_eq!(s["connection"]["status"], "never");
+        assert!(s.get("markets").is_none());
         Ok(())
     })
     .unwrap();
@@ -1029,14 +1029,12 @@ fn a_change_the_market_warned_about_is_published_and_its_warning_logged_naming_t
 }
 
 #[test]
-fn invalid_reports_do_not_deserialize() {
-    assert!(serde_json::from_value::<Report>(
-        json!({"market": "xx", "run_id": "r", "started_at": "", "finished_at": "", "results": []})
-    )
-    .is_err());
-    // Cardmarket is gone: its reports are unknown
-    assert!(serde_json::from_value::<Report>(
-        json!({"market": "cm", "run_id": "r", "started_at": "", "finished_at": "", "results": []})
-    )
-    .is_err());
+fn a_report_has_no_market_and_a_leftover_one_is_ignored() {
+    let v =
+        json!({"market": "cm", "run_id": "r", "started_at": "", "finished_at": "", "results": []});
+    let report: Report = serde_json::from_value(v).unwrap();
+    assert!(serde_json::to_value(&report)
+        .unwrap()
+        .get("market")
+        .is_none());
 }

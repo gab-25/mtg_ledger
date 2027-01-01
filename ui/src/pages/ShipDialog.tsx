@@ -64,10 +64,7 @@ function ShipForm({ orders, onShipped }: { orders: OrderRow[]; onShipped?: () =>
     e.preventDefault();
     if (running || missing.length || !pending.length) return;
     setInRun(new Set(pending.map((o) => o.id)));
-    const outcome = await job.run(
-      pending.map((o) => ({ id: o.id, tracking_code: (tracking[o.id] ?? "").trim() })),
-      pending.map((o) => o.market),
-    );
+    const outcome = await job.run(pending.map((o) => ({ id: o.id, tracking_code: (tracking[o.id] ?? "").trim() })));
     if (outcome.status && !outcome.aborted) onShipped?.();
   }
 

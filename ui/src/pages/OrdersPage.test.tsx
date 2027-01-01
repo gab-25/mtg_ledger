@@ -131,7 +131,7 @@ describe("OrdersPage", () => {
   it("shipping the selection clears it", async () => {
     vi.mocked(api.getOrders).mockResolvedValue(orders());
     vi.mocked(shipApi.startShip).mockResolvedValue({
-      state: "done", done: 1, total: 1, results: [{ id: 5, market: "ct", ok: true, error: null }], needs_user: false,
+      state: "done", done: 1, total: 1, results: [{ id: 5, ok: true, error: null }], needs_user: false,
       started_at: null, finished_at: null, error: null,
     });
     renderPage("/orders");

@@ -1,66 +1,41 @@
-//! The per-market lock sync jobs and ship jobs share: one job at a time on a market's window and session.
+//! The lock sync jobs and ship jobs share: one job at a time on the market (CardTrader's API and token).
 //!
-//! Taking the lock is one acquisition under a single mutex (no check-then-set), and a job that needs several
-//! markets takes them all or none, so a refused request never holds a market.
+//! Taking the lock is one atomic compare-and-set (no check-then-set), so two requests can never both get it.
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
-use super::types::MarketCode;
-
-/// A market's lock is held by a sync or a ship job already.
+/// The lock is held by a sync or a ship job already.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Busy;
 
 impl std::fmt::Display for Busy {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "a job of this market is already running")
+        write!(f, "a sync or a shipment is already running")
     }
 }
 
 impl std::error::Error for Busy {}
 
-fn slot(market: MarketCode) -> usize {
-    match market {
-        MarketCode::Ct => 0,
-    }
-}
-
-/// The markets' locks; cloning shares them.
+/// The sync lock; cloning shares it.
 #[derive(Clone, Default)]
-pub struct MarketLocks(Arc<Mutex<[bool; 1]>>);
+pub struct SyncLock(Arc<AtomicBool>);
 
-impl MarketLocks {
-    fn held(&self) -> MutexGuard<'_, [bool; 1]> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    /// Takes the locks of all `markets` at once, or none of them when one is held. Released when the guard drops.
-    pub fn acquire(&self, markets: &[MarketCode]) -> Result<MarketGuard, Busy> {
-        let mut held = self.held();
-        if markets.iter().any(|m| held[slot(*m)]) {
-            return Err(Busy);
-        }
-        for m in markets {
-            held[slot(*m)] = true;
-        }
-        Ok(MarketGuard {
-            locks: self.clone(),
-            markets: markets.to_vec(),
-        })
+impl SyncLock {
+    /// Takes the lock, or fails when it is held. Released when the guard drops.
+    pub fn acquire(&self) -> Result<SyncGuard, Busy> {
+        self.0
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| Busy)?;
+        Ok(SyncGuard(self.clone()))
     }
 }
 
-/// The locks taken by [`MarketLocks::acquire`]; dropping it (also when the job panics) frees them.
-pub struct MarketGuard {
-    locks: MarketLocks,
-    markets: Vec<MarketCode>,
-}
+/// The lock taken by [`SyncLock::acquire`]; dropping it (also when the job panics) frees it.
+pub struct SyncGuard(SyncLock);
 
-impl Drop for MarketGuard {
+impl Drop for SyncGuard {
     fn drop(&mut self) {
-        let mut held = self.locks.held();
-        for m in &self.markets {
-            held[slot(*m)] = false;
-        }
+        (self.0).0.store(false, Ordering::Release);
     }
 }

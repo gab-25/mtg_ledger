@@ -287,7 +287,6 @@ pub struct MarketRunOutput {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Report {
     pub run_id: String,
-    pub market: MarketCode,
     pub started_at: String,
     pub finished_at: String,
     pub results: Vec<ChangeResult>,

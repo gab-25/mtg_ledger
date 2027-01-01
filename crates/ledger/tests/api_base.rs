@@ -269,8 +269,8 @@ async fn me_has_the_ui_shape() {
     assert_eq!(me["user"]["username"], "local");
     assert!(me["user"]["date_joined"].is_string());
     assert_eq!(me["counts"]["copies"], 0);
-    assert_eq!(me["markets"].as_array().unwrap().len(), 1);
-    assert_eq!(me["markets"][0]["code"], "ct");
+    assert!(me.get("markets").is_none());
+    assert_eq!(me["connection"]["status"], "never");
     assert_eq!(me["extension"]["paired"], true);
 }
 

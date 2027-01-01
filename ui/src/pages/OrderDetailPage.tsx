@@ -271,7 +271,7 @@ function Order({ order }: { order: OrderDetail }) {
       notify([{ level: "error", text: "Tracked orders need a tracking code before shipping." }]);
       return;
     }
-    const outcome = await shipJob.run([{ id: order.id, tracking_code: tracking.trim() }], [order.market]);
+    const outcome = await shipJob.run([{ id: order.id, tracking_code: tracking.trim() }]);
     if (outcome.aborted) return;
     const result = outcome.status?.results.find((r) => r.id === order.id);
     if (outcome.problem && !result?.ok) {

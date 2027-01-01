@@ -3,39 +3,29 @@ import { useQuery } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { getRouteApi } from "@tanstack/react-router";
 import { PlainLink } from "@/router/PlainLink";
-import { MARKET_CODES } from "@/router/schemas";
 import { toParams } from "@/router/search";
 import { hasColumnFilters } from "@/table/useTableSearch";
 import { useAction } from "../actions";
-import type { MarketStatus } from "../api/account";
+import type { ConnectionStatus } from "../api/account";
 import { getSync, resolveConflict, type Conflict } from "../api/sync";
-import MarketBadge, { marketName } from "../components/MarketBadge";
-import DataTable, { type FilterSpec } from "../components/DataTable";
+import DataTable from "../components/DataTable";
 import { PageHead } from "../components/Header";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { DIM, FACTS, H2, HINT, SECTION, SECTION_HEAD, SUB } from "@/lib/styles";
+import { FACTS, H2, HINT, SECTION, SECTION_HEAD, SUB } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import PageState from "../components/PageState";
 import SyncPanel from "../components/SyncPanel";
 import { capfirst, naturalday, time } from "../format";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useMe } from "../hooks/useMe";
-import { MARKETS } from "./MarketFilter";
 
 /** "Today, 18:05" like `{{ d|naturalday|capfirst }}, {{ d|time:"H:i" }}`, or "Never". */
 const when = (iso: string | null) => (iso ? `${capfirst(naturalday(iso))}, ${time(iso)}` : "Never");
 
-/** The account section of each market (its anchor on the Account page). */
-const MARKET_ANCHOR: Record<MarketStatus["code"], string> = { cm: "cardmarket", ct: "cardtrader" };
-
 const route = getRouteApi("/_app/sync");
 
-const SERVICE_FILTER: FilterSpec = {
-  kind: "enum", param: "service", label: "Service", options: MARKET_CODES.map((value) => ({ value, label: marketName(value) })),
-};
-
-/** ledger/sync.html: the markets (synced from here, by the app), the conflicts the sync found and the log. */
+/** ledger/sync.html: the connection (synced from here, by the app), the conflicts the sync found and the log. */
 export default function SyncPage() {
   useDocumentTitle("Sync");
   const search = route.useSearch();
@@ -45,12 +35,11 @@ export default function SyncPage() {
   const resolve = useAction(({ id, keep }: { id: number; keep: "ledger" | "remote" }) => resolveConflict(id, keep));
   if (!query.data) return <PageState error={query.error} />;
   const { pending_changes: pending, unpriced = 0, conflicts, log } = query.data;
-  const markets = MARKETS.map((code): MarketStatus => me.data?.markets.find((m) => m.code === code)
-    ?? { code, name: marketName(code), connected: false, status: "off", last_sync: null, handle: "" });
+  const connection: ConnectionStatus = me.data?.connection ?? { connected: false, status: "off", last_sync: null, handle: "" };
 
   const filtered = hasColumnFilters(search);
   const extraChips = search.q ? [{ label: `Search: ${search.q}`, clear: { q: undefined } }] : undefined;
-  const NO_CONFLICTS = "No conflicts — Ledger and connected services agree.";
+  const NO_CONFLICTS = "No conflicts — Ledger and CardTrader agree.";
 
   /** "Keep Ledger" and "Keep remote": which side wins. */
   const choose = (d: Conflict) => (
@@ -75,16 +64,12 @@ export default function SyncPage() {
       ),
     },
     {
-      id: "service", header: "Service", accessorKey: "service",
-      meta: { sort: "service", filters: [SERVICE_FILTER], className: DIM },
-    },
-    {
       id: "ledger", header: "In Ledger", accessorKey: "local_value",
       meta: { filters: [{ kind: "text", param: "ledger", label: "In Ledger" }], className: "font-mono" },
     },
     {
-      id: "remote", header: "On service", accessorKey: "remote_value",
-      meta: { filters: [{ kind: "text", param: "remote", label: "On service" }], className: "font-mono text-warn" },
+      id: "remote", header: "On CardTrader", accessorKey: "remote_value",
+      meta: { filters: [{ kind: "text", param: "remote", label: "On CardTrader" }], className: "font-mono text-warn" },
     },
     {
       id: "action",
@@ -99,12 +84,12 @@ export default function SyncPage() {
   return (
     <>
       <PageHead
-        eyebrow="Connected markets"
+        eyebrow="CardTrader"
         title="Sync"
       />
 
       <p className={cn(HINT, "m-0")}>
-        Each market is synced from here, in a market window of the app with your session, when you press its Sync button. Nothing syncs by itself.
+        CardTrader is synced from here, through its API, when you press the Sync button. Nothing syncs by itself.
         {pending > 0 && ` ${pending} listing change${pending === 1 ? "" : "s"} wait${pending === 1 ? "s" : ""} for the next sync.`}
       </p>
       {unpriced > 0 && (
@@ -115,34 +100,26 @@ export default function SyncPage() {
         </p>
       )}
 
-      <section className="grid grid-cols-[repeat(auto-fit,minmax(320px,1fr))] gap-5" aria-label="Markets">
-        {markets.map((m) => {
-          // The API counts them unfiltered (the table below may be filtered).
-          const open = query.data.connections.find((c) => c.code === m.code)?.open_conflicts ?? 0;
-          return (
-            <Card asChild key={m.code} className="gap-[18px]">
-              <article aria-label={m.name} data-market={m.code}>
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <MarketBadge market={m.code} className="size-9 rounded-lg text-sm" />
-                  <div>
-                    <h2 className={cn(H2, "text-2xl")}>{m.name}</h2>
-                    {m.handle && <div className={cn(HINT, "mt-1 font-mono")}>{m.handle}</div>}
-                  </div>
-                </div>
-                <MarketState market={m} conflicts={open} />
+      <section className="grid grid-cols-[repeat(auto-fit,minmax(320px,1fr))] gap-5" aria-label="Connection">
+        {/* The API counts the open conflicts unfiltered (the table below may be filtered). */}
+        <Card asChild className="gap-[18px]">
+          <article aria-label="CardTrader">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className={cn(H2, "text-2xl")}>CardTrader</h2>
+                {connection.handle && <div className={cn(HINT, "mt-1 font-mono")}>{connection.handle}</div>}
               </div>
-              <dl className={FACTS}>
-                <div><dt>Last sync</dt><dd className="font-mono">{when(m.last_sync)}</dd></div>
-              </dl>
-              <SyncPanel market={m.code} />
-              <div className="flex flex-wrap items-center gap-2.5">
-                <Button asChild variant="ghost"><PlainLink to="/settings" hash={MARKET_ANCHOR[m.code]}>Settings</PlainLink></Button>
-              </div>
-              </article>
-            </Card>
-          );
-        })}
+              <ConnectionState connection={connection} conflicts={query.data.connection.open_conflicts} />
+            </div>
+            <dl className={FACTS}>
+              <div><dt>Last sync</dt><dd className="font-mono">{when(connection.last_sync)}</dd></div>
+            </dl>
+            <SyncPanel />
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Button asChild variant="ghost"><PlainLink to="/settings" hash="cardtrader">Settings</PlainLink></Button>
+            </div>
+          </article>
+        </Card>
       </section>
 
       <section className={SECTION} aria-labelledby="diff-title">
@@ -179,8 +156,8 @@ export default function SyncPage() {
   );
 }
 
-/** The state of a market: its open conflicts, else its sync state. */
-function MarketState({ market, conflicts }: { market: MarketStatus; conflicts: number }) {
+/** The state of the connection: its open conflicts, else its sync state. */
+function ConnectionState({ connection: market, conflicts }: { connection: ConnectionStatus; conflicts: number }) {
   const dot = <span className="size-2 rounded-full bg-current" aria-hidden="true" />;
   if (market.status === "error") return <Badge variant="danger">{dot}Sync error</Badge>;
   if (conflicts) return <Badge variant="pending">{dot}{conflicts} conflict{conflicts === 1 ? "" : "s"}</Badge>;

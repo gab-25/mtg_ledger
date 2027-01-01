@@ -276,43 +276,33 @@ async fn settings_validation() {
 }
 
 #[tokio::test]
-async fn me_markets_reflect_connections() {
+async fn me_returns_single_connection() {
     let h = harness().await;
     let body = me(&h).await;
-    assert_eq!(body["markets"][0]["status"], "never");
+    assert!(body.get("markets").is_none());
+    assert_eq!(body["connection"]["status"], "never");
     assert_eq!(
         body["extension"],
         json!({"paired": true, "last_seen_at": null})
     );
     h.db.with(|c| {
-        ledger::sync::mark_synced(c, ledger::domain::Market::CardTrader, None, Some("seller1"))?;
+        ledger::sync::mark_synced(c, None, Some("seller1"))?;
         Ok(())
     })
     .unwrap();
     let body = me(&h).await;
-    assert_eq!(body["markets"].as_array().unwrap().len(), 1);
-    let ct = &body["markets"][0];
+    let ct = &body["connection"];
     assert_eq!(
         (
-            ct["code"].as_str(),
             ct["status"].as_str(),
             ct["connected"].as_bool(),
             ct["handle"].as_str()
         ),
-        (Some("ct"), Some("ok"), Some(true), Some("seller1"))
+        (Some("ok"), Some(true), Some("seller1"))
     );
     assert!(ct["last_sync"].is_string());
     assert_eq!(body["extension"]["paired"], true);
-    assert_eq!(
-        body["extension"]["last_seen_at"],
-        body["markets"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|m| m["last_sync"].as_str())
-            .max()
-            .unwrap()
-    );
+    assert_eq!(body["extension"]["last_seen_at"], ct["last_sync"]);
 }
 
 fn order(h: &Harness, n: i64, state: &str, extra: &str) -> i64 {

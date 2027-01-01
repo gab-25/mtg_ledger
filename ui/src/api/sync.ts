@@ -1,13 +1,11 @@
 // /api/sync/: conflicts to resolve and the activity log. Starting a sync is /api/sync/run/ (api/syncRun.ts).
 import type { Done } from "./account";
 import { request } from "./client";
-import type { Market } from "./sale";
 
 export type Connection = {
-  code: Market;
-  name: string;
-  description: string;
-  direction: string;
+  connected: boolean;
+  status: "ok" | "error" | "never" | "off";
+  handle: string;
   last_sync: string | null;
   orders_synced_at: string | null;
   open_conflicts: number;
@@ -19,9 +17,6 @@ export type Conflict = {
   set_code: string;
   condition: string;
   language: string;
-  service: string;
-  /** The market the conflict is on. */
-  market?: Market;
   local_value: string;
   remote_value: string;
 };
@@ -32,7 +27,7 @@ export type LogEntry = { created_at: string; level: string; level_label: string;
 export type SyncData = {
   pending_changes: number;
   unpriced?: number;
-  connections: Connection[];
+  connection: Connection;
   conflicts: Conflict[];
   log: LogEntry[];
 };

@@ -308,7 +308,7 @@ function Progress({ label, value, total }: { label: string; value: number; total
 /** "List N cards": on which markets, then the server lists the unlisted items at the rules' prices. */
 function ListForm({ lot, onDone }: { lot: LotDetail; onDone: () => void }) {
   const { data: me } = useMe();
-  const connected = (me?.markets ?? []).filter((m) => m.connected).map((m) => m.code);
+  const connected: Market[] = me?.connection.connected ? ["ct"] : [];
   const [markets, setMarkets] = useState<Market[]>(connected.length ? connected : ["cm", "ct"]);
   const list = useAction((chosen: Market[]) => listLot(lot.id, chosen));
   const toggle = (m: Market, on: boolean) => setMarkets((all) => (on ? [...all.filter((x) => x !== m), m] : all.filter((x) => x !== m)));

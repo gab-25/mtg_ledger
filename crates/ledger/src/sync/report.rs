@@ -362,7 +362,7 @@ fn valid_stock(stock: &[StockRow]) -> ValidStock {
 /// Returns `{applied, conflicts, orders_new, unmatched}`. The results are always applied: a malformed stock row or
 /// fee is skipped with a warning in the log; the rest happens in one transaction.
 pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
-    let market: Market = report.market.into();
+    let market = Market::CardTrader;
     let label = market.label();
     let (stock, stock_prices, mut skipped, unreadable) = match report.stock.as_deref() {
         Some(stock) => {
@@ -441,7 +441,6 @@ pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
         .map(|h| h.chars().take(120).collect());
     mark_synced(
         &tx,
-        market,
         Some(error).filter(|e| !e.is_empty()),
         handle.as_deref(),
     )?;

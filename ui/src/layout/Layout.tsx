@@ -5,8 +5,7 @@ import { useCommittedLocation } from "@/router/location";
 import { Archive, BarChart3, BookOpen, Boxes, LayoutDashboard, RefreshCw, ShoppingBag, Settings, ShoppingCart, Tag, TrendingUp, Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import type { Me, MarketStatus } from "../api/account";
-import MarketBadge from "../components/MarketBadge";
+import type { ConnectionStatus, Me } from "../api/account";
 import PageState from "../components/PageState";
 import { Logo, Wordmark } from "../components/icons";
 import { intcomma } from "../format";
@@ -37,8 +36,8 @@ export function section(pathname: string): Section {
 /** Orders waiting to be packed (or picked); an older backend only sends orders to ship. */
 export const toPack = (counts: Me["counts"]) => counts.orders_to_pack ?? counts.orders_to_ship;
 
-/** What the sidebar says of a marketplace's sync, and the colour of its dot. */
-const MARKET_STATE: Record<MarketStatus["status"], { text: string; dot: string }> = {
+/** What the sidebar says of CardTrader's sync, and the colour of its dot. */
+const CONNECTION_STATE: Record<ConnectionStatus["status"], { text: string; dot: string }> = {
   ok: { text: "synced", dot: "bg-ok" },
   error: { text: "sync error", dot: "bg-danger" },
   never: { text: "never synced", dot: "bg-line-hover" },
@@ -46,7 +45,7 @@ const MARKET_STATE: Record<MarketStatus["status"], { text: string; dot: string }
 };
 
 /**
- * base.html: the dark sidebar (sections with counters, Settings, the marketplaces' sync), messages, then the page.
+ * base.html: the dark sidebar (sections with counters, Settings, CardTrader's sync), messages, then the page.
  */
 export default function Layout({ children }: { children?: ReactNode }) {
   const { data: me, error } = useMe();
@@ -74,7 +73,7 @@ const COMPACT = "max-[1099px]:sr-only";
 
 /** The sidebar: dark in both themes, so its contents take the dark tokens. Under 1100px, a column of icons. */
 function Sidebar({ me, nav }: NavProps) {
-  const { user, counts, markets } = me;
+  const { user, counts, connection } = me;
   return (
     <nav
       data-theme="dark"
@@ -124,7 +123,7 @@ function Sidebar({ me, nav }: NavProps) {
             <SideLink to="/settings" active={nav === "settings"} icon={<Settings size={18} aria-hidden="true" />}
               label="Settings" sub={user.shop_name || undefined} />
           </div>
-          {markets.map((m) => <MarketRow key={m.code} market={m} />)}
+          <ConnectionRow connection={connection} />
           {/* The app's version (the Cargo workspace's, shared by every part). */}
           <span className="pt-1.5 text-[11px] text-side-muted max-[1099px]:hidden">MTG Ledger · v{__UI_VERSION__}</span>
         </div>
@@ -133,15 +132,14 @@ function Sidebar({ me, nav }: NavProps) {
   );
 }
 
-/** A marketplace in the sidebar footer: its sync state (synced from the Sync page). */
-function MarketRow({ market: m }: { market: MarketStatus }) {
-  const text = `${m.name} ${MARKET_STATE[m.status].text}`;
+/** CardTrader in the sidebar footer: its sync state (synced from the Sync page). */
+function ConnectionRow({ connection: m }: { connection: ConnectionStatus }) {
+  const text = `CardTrader ${CONNECTION_STATE[m.status].text}`;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <div className="flex items-center gap-2 max-[1099px]:py-1" data-status={m.status}>
-          <span className={cn("size-2 flex-none rounded-full", MARKET_STATE[m.status].dot)} aria-hidden="true" />
-          <span className="flex max-[1099px]:hidden"><MarketBadge market={m.code} /></span>
+          <span className={cn("size-2 flex-none rounded-full", CONNECTION_STATE[m.status].dot)} aria-hidden="true" />
           <span className={cn("min-w-0 truncate text-white", COMPACT)}>{text}</span>
         </div>
       </TooltipTrigger>

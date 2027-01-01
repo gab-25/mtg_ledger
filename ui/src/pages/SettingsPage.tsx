@@ -2,10 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useCommittedLocation, useNavigationCount } from "@/router/location";
 import { fieldErrors, useAction } from "../actions";
-import { clearCardTraderToken, getCardTraderToken, getSettings, setCardTraderToken, updateProfile, updateSettings, type MarketStatus, type Me, type SellerSettings } from "../api/account";
+import { clearCardTraderToken, getCardTraderToken, getSettings, setCardTraderToken, updateProfile, updateSettings, type ConnectionStatus, type Me, type SellerSettings } from "../api/account";
 import { getChoices } from "../api/collection";
 import Field, { ChoiceSelect, Errors } from "../components/Field";
-import MarketBadge, { marketName, type Market } from "../components/MarketBadge";
 import StatusPill, { type Tone } from "../components/StatusPill";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -44,7 +43,7 @@ function SettingsShell({ children }: { children: ReactNode }) {
       <header className="flex flex-col gap-1">
         <h1 className="m-0 text-[22px] font-semibold tracking-[-.01em]">Settings</h1>
         <p className="m-0 text-[13px] text-muted-foreground">
-          How MTG Ledger works with your markets.
+          How MTG Ledger works with CardTrader.
         </p>
       </header>
       <div className="flex max-w-[920px] min-w-0 flex-col gap-4">{children}</div>
@@ -91,21 +90,15 @@ function Settings({ me }: { me: Me }) {
       <section id="markets" className={cn(BOX, "scroll-mt-6")} aria-labelledby="markets-title">
         <div className={BOX_HEAD}>
           <div className="flex flex-col gap-0.5">
-            <h2 id="markets-title" className={BOX_TITLE}>Connected markets</h2>
-            <span className={BOX_SUB}>One shared stock. Synced from the Sync page.</span>
+            <h2 id="markets-title" className={BOX_TITLE}>CardTrader</h2>
+            <span className={BOX_SUB}>Synced from the Sync page.</span>
           </div>
         </div>
         <div className={ROWS}>
-          {(["ct", "cm"] as const).map((code) => {
-            const market = marketOf(me, code);
-            return (
-              <div key={code} id={code === "ct" ? "cardtrader" : "cardmarket"} className="scroll-mt-6" role="group"
-                aria-label={`${market.name} connection`}>
-                <MarketRow market={market} />
-                {code === "ct" && <CardTraderToken />}
-              </div>
-            );
-          })}
+          <div id="cardtrader" className="scroll-mt-6" role="group" aria-label="CardTrader connection">
+            <ConnectionRow connection={me.connection} />
+            <CardTraderToken />
+          </div>
         </div>
         <SellingSettings />
       </section>
@@ -126,14 +119,13 @@ function Settings({ me }: { me: Me }) {
   );
 }
 
-/** A market of Connected markets (mockup "Account"): badge, name and seller handle, sync state. */
-function MarketRow({ market }: { market: MarketStatus }) {
+/** The CardTrader connection (mockup "Account"): name and seller handle, sync state. */
+function ConnectionRow({ connection: market }: { connection: ConnectionStatus }) {
   return (
-    <div className={ROW} data-market={market.code}>
-      <MarketBadge market={market.code} className="size-10 rounded-lg text-sm" />
+    <div className={ROW}>
       <div className={ROW_TEXT}>
         <span className="text-sm font-semibold">
-          {market.name}
+          CardTrader
           {market.handle && <span className="ml-1 font-mono text-[12.5px] font-normal text-muted-foreground">{market.handle}</span>}
         </span>
         <span className={ROW_SUB}>{marketSub(market)}</span>
@@ -187,20 +179,14 @@ function CardTraderToken() {
 
 /* ---------------------------------------------------------------- markets */
 
-/** A market of /api/me/, or a "not connected" one when the API does not list it. */
-function marketOf(me: Me, code: Market): MarketStatus {
-  return me.markets.find((m) => m.code === code)
-    ?? { code, name: marketName(code), connected: false, status: "off", last_sync: null, handle: "" };
-}
-
-const MARKET_STATE: Record<MarketStatus["status"], { tone: Tone; text: string; dot: string }> = {
+const MARKET_STATE: Record<ConnectionStatus["status"], { tone: Tone; text: string; dot: string }> = {
   ok: { tone: "ok", text: "Synced", dot: "bg-ok" },
   error: { tone: "bad", text: "Sync error", dot: "bg-danger" },
   never: { tone: "info", text: "Never synced", dot: "bg-line-hover" },
   off: { tone: "off", text: "Not connected", dot: "bg-line-hover" },
 };
 
-function MarketPill({ status }: { status: MarketStatus["status"] }) {
+function MarketPill({ status }: { status: ConnectionStatus["status"] }) {
   const state = MARKET_STATE[status];
   return (
     <StatusPill tone={state.tone} className="rounded-full px-2.5 text-xs">
@@ -210,12 +196,12 @@ function MarketPill({ status }: { status: MarketStatus["status"] }) {
   );
 }
 
-function marketSyncText(market: MarketStatus) {
+function marketSyncText(market: ConnectionStatus) {
   const last = market.last_sync ? `Last sync ${naturaltime(market.last_sync)}.` : "Never synced.";
   return market.status === "error" ? `The last sync failed. ${last}` : last;
 }
 
-const marketSub = (market: MarketStatus) =>
+const marketSub = (market: ConnectionStatus) =>
   market.status === "off" ? "Synced from the Sync page." : marketSyncText(market);
 
 /* ---------------------------------------------------------------- selling settings */

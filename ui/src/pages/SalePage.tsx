@@ -9,7 +9,7 @@ import { parseList } from "@/table/params";
 import { useSearchBox } from "@/table/useSearchBox";
 import { hasColumnFilters } from "@/table/useTableSearch";
 import { useAction } from "../actions";
-import type { MarketStatus } from "../api/account";
+import type { ConnectionStatus } from "../api/account";
 import {
   bulkListings, getListings, type BulkListingAction, type ListingStats, type Listings, type Market, type SaleRow,
 } from "../api/sale";
@@ -278,7 +278,7 @@ function BulkBar({ rows, onDone }: { rows: SaleRow[]; onDone: () => void }) {
 const NO_KEYS: ReadonlySet<string> = new Set();
 
 /** ListingsSyncError: CardTrader failing (or never synced) means these listings aren't kept in sync. */
-function SyncBanner({ market }: { market: MarketStatus | undefined }) {
+function SyncBanner({ market }: { market: ConnectionStatus | undefined }) {
   const failed = market?.connected && market.status === "error";
   if (market?.connected && !failed) return null;
   const since = failed && market.last_sync ? ` Last sync ${naturaltime(market.last_sync)}.` : "";
@@ -351,8 +351,8 @@ export default function SalePage() {
     ? (statuses.length ? null : "below_market")
     : statuses.length > 1 ? null : (statuses[0] ?? "");
   const extraChips = q ? [{ label: `Search: ${q}`, clear: { q: undefined } }] : undefined;
-  const cardtrader = me.data?.markets.find((m) => m.code === "ct");
-  const synced = (me.data?.markets ?? []).filter((m) => m.last_sync);
+  const cardtrader = me.data?.connection;
+  const lastSync = cardtrader?.last_sync;
   const { below_market: _below, ...listFilters } = Object.fromEntries(params);
   const filtered = hasColumnFilters(listFilters);
   const empty = search.below_market && !filtered ? "No listing is priced under its market price."
@@ -406,8 +406,8 @@ export default function SalePage() {
         <div className="px-0.5">
           <TableFoot>
             <span>Showing {intcomma(rows.length)} listing{pluralize(rows.length)}</span>
-            {synced.length > 0 && (
-              <span>{synced.map((m) => `Last ${m.name} sync ${naturaltime(m.last_sync)}`).join(" · ")}</span>
+            {lastSync && (
+              <span>Last CardTrader sync {naturaltime(lastSync)}</span>
             )}
           </TableFoot>
         </div>

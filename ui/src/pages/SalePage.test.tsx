@@ -433,7 +433,7 @@ describe("SalePage", () => {
 
   it("CardTrader sync failed: a red banner to reconnect", async () => {
     vi.useFakeTimers({ now: new Date("2026-11-23T12:00:00Z"), toFake: ["Date"] });
-    mockMe({ ...me(), markets: [{ code: "ct", name: "CardTrader", connected: true, status: "error", last_sync: "2026-11-23T10:00:00Z" }] });
+    mockMe({ ...me(), connection: { connected: true, status: "error", last_sync: "2026-11-23T10:00:00Z", handle: "" } });
     vi.mocked(api.getListings).mockResolvedValue(listings());
     renderPage("/sale/");
     const alert = await screen.findByRole("alert");
@@ -447,7 +447,7 @@ describe("SalePage", () => {
   });
 
   it("CardTrader in sync: no banner", async () => {
-    mockMe({ ...me(), markets: [{ code: "ct", name: "CardTrader", connected: true, status: "ok", last_sync: null }] });
+    mockMe({ ...me(), connection: { connected: true, status: "ok", last_sync: null, handle: "" } });
     vi.mocked(api.getListings).mockResolvedValue(listings());
     renderPage("/sale/");
     await screen.findByRole("table");

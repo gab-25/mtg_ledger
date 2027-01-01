@@ -1,11 +1,11 @@
-//! What the next sync of a market must push: the plan, and the counts the Sync page shows
+//! What the next sync must push: the plan, and the counts the Sync page shows
 //! (`extension.plan`, `plan_item`, `_unpriced`, `pending_counts`, `status`).
 
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
+use super::connection_state;
 use super::links::plan_item;
-use super::market_states;
 use super::types::{Plan, PlanAction, PlanChange};
 use crate::domain::Market;
 use crate::money;
@@ -110,32 +110,24 @@ pub fn plan(conn: &Connection, market: Market) -> Result<Plan> {
     })
 }
 
-/// `({market: changes the next sync would push}, {market: listings to create or update left out as they wait for
-/// a price})`.
-pub fn pending_counts(conn: &Connection) -> Result<(Value, Value)> {
-    let (mut pending, mut waiting) = (json!({}), json!({}));
-    for m in Market::ALL {
-        pending[m.code()] = json!(0);
-        waiting[m.code()] = json!(0);
-    }
-    for (_, market, _, status, pending_delete, quantity, market_id, price) in
-        candidates(conn, None)?
-    {
+/// `(changes the next sync would push, listings to create or update left out as they wait for a price)`.
+pub fn pending_counts(conn: &Connection) -> Result<(i64, i64)> {
+    let (mut pending, mut waiting) = (0, 0);
+    for (_, _, _, status, pending_delete, quantity, market_id, price) in candidates(conn, None)? {
         let Some(action) = action_of(&status, pending_delete, quantity, &market_id) else {
             continue;
         };
-        let counts = if unpriced(action, price) {
-            &mut waiting
+        if unpriced(action, price) {
+            waiting += 1;
         } else {
-            &mut pending
-        };
-        counts[market.as_str()] = json!(counts[market.as_str()].as_i64().unwrap_or(0) + 1);
+            pending += 1;
+        }
     }
     Ok((pending, waiting))
 }
 
-/// The old `/api/extension/status/`: the markets' state and the pending and unpriced counts of each.
+/// The old `/api/extension/status/`: the connection's state and the pending and unpriced counts.
 pub fn status(conn: &Connection) -> Result<Value> {
     let (pending, unpriced) = pending_counts(conn)?;
-    Ok(json!({"markets": market_states(conn)?, "pending": pending, "unpriced": unpriced}))
+    Ok(json!({"connection": connection_state(conn)?, "pending": pending, "unpriced": unpriced}))
 }

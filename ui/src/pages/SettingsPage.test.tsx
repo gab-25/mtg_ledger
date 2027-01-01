@@ -15,7 +15,7 @@ const FIVE_MINUTES_AGO = () => new Date(Date.now() - 5 * 60000).toISOString();
 /** The user with CardTrader synced five minutes ago. */
 const ctSynced = (base = me()) => ({
   ...base,
-  markets: base.markets.map((m) => (m.code === "ct" ? { ...m, connected: true, status: "ok" as const, last_sync: FIVE_MINUTES_AGO() } : m)),
+  connection: { ...base.connection, connected: true, status: "ok" as const, last_sync: FIVE_MINUTES_AGO() },
 });
 
 const SETTINGS: SellerSettings = {
@@ -41,7 +41,7 @@ describe("SettingsPage", () => {
   it("shows the shop, the markets and the preferences, no profile", async () => {
     renderPage("/settings/");
     expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
-    expect(screen.getByText("How MTG Ledger works with your markets.")).toBeInTheDocument();
+    expect(screen.getByText("How MTG Ledger works with CardTrader.")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Profile" })).not.toBeInTheDocument();
     for (const gone of ["First name", "Last name", "Email address", "Username"]) {
       expect(screen.queryByLabelText(gone)).not.toBeInTheDocument();
@@ -53,10 +53,9 @@ describe("SettingsPage", () => {
     const ct = screen.getByRole("group", { name: "CardTrader connection" });
     expect(within(ct).getByText("Not connected")).toHaveAttribute("data-tone", "off");
     expect(ct).toHaveTextContent("Synced from the Sync page.");
-    expect(screen.getByRole("group", { name: "Cardmarket connection" })).toHaveTextContent("Synced from the Sync page.");
-    expect(within(screen.getByRole("group", { name: "Cardmarket connection" })).queryByLabelText(/API token/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Cardmarket connection" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Connect|Settings/ })).not.toBeInTheDocument();
-    const markets = screen.getByRole("region", { name: "Connected markets" });
+    const markets = screen.getByRole("region", { name: "CardTrader" });
     expect(within(markets).getByRole("group", { name: "CardTrader connection" })).toBeInTheDocument();
     expect(within(markets).queryByText("Coming soon")).not.toBeInTheDocument();
     expect(within(markets).queryByRole("button", { name: /Connect market/ })).not.toBeInTheDocument();
@@ -141,7 +140,7 @@ describe("SettingsPage", () => {
     const ct = await screen.findByRole("group", { name: "CardTrader connection" });
     expect(within(ct).getByText("Synced")).toHaveAttribute("data-tone", "ok");
     expect(ct).toHaveTextContent("Last sync 5 minutes ago.");
-    // The markets are synced from the Sync page.
+    // It is synced from the Sync page.
     expect(within(ct).queryByRole("button", { name: /^Sync/ })).not.toBeInTheDocument();
   });
 
@@ -157,7 +156,7 @@ describe("SettingsPage", () => {
   describe("connected markets", () => {
     it("no extension pairing: no pair button, no paired browsers", async () => {
       renderPage("/settings/");
-      const markets = await screen.findByRole("region", { name: "Connected markets" });
+      const markets = await screen.findByRole("region", { name: "CardTrader" });
       expect(within(markets).queryByRole("group", { name: "CardLedger extension" })).not.toBeInTheDocument();
       expect(within(markets).queryByRole("button", { name: /pair|revoke/i })).not.toBeInTheDocument();
       expect(screen.queryByRole("list", { name: "Paired browsers" })).not.toBeInTheDocument();
@@ -165,24 +164,14 @@ describe("SettingsPage", () => {
       expect(within(markets).queryByRole("button", { name: /^Sync/ })).not.toBeInTheDocument();
     });
 
-    it("one row per market with its status and handle", async () => {
-      mockMe({
-        ...me(),
-        markets: [
-          { code: "cm", name: "Cardmarket", connected: true, status: "error", last_sync: FIVE_MINUTES_AGO(), handle: "northgate_cards" },
-          { code: "ct", name: "CardTrader", connected: true, status: "never", last_sync: null, handle: "NorthgateCards" },
-        ],
-      });
+    it("one row with its status and handle, no Cardmarket", async () => {
+      mockMe({ ...me(), connection: { connected: true, status: "never", last_sync: null, handle: "NorthgateCards" } });
       renderPage("/settings/");
-      const markets = await screen.findByRole("region", { name: "Connected markets" });
-      const rows = markets.querySelectorAll("div[data-market]");
-      expect([...rows].map((r) => r.getAttribute("data-market"))).toEqual(["ct", "cm"]);
-      const [ct, cm] = rows as unknown as HTMLElement[];
+      const markets = await screen.findByRole("region", { name: "CardTrader" });
+      const ct = within(markets).getByRole("group", { name: "CardTrader connection" });
       expect(ct).toHaveTextContent("CardTraderNorthgateCards");
       expect(within(ct).getByText("Never synced")).toHaveAttribute("data-tone", "info");
-      expect(cm).toHaveTextContent("Cardmarketnorthgate_cards");
-      expect(within(cm).getByText("Sync error")).toHaveAttribute("data-tone", "bad");
-      expect(cm).toHaveTextContent("The last sync failed. Last sync 5 minutes ago.");
+      expect(markets).not.toHaveTextContent(/Cardmarket/);
     });
   });
 

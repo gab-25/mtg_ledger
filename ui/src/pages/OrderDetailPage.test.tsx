@@ -11,8 +11,8 @@ vi.mock("../api/account");
 vi.mock("../api/orders");
 vi.mock("../api/ship");
 
-function shipped(id: number, market: "cm" | "ct", ok = true, error: string | null = null) {
-  return { state: "done" as const, done: 1, total: 1, results: [{ id, market, ok, error }], needs_user: false, started_at: null, finished_at: null, error: null };
+function shipped(id: number, ok = true, error: string | null = null) {
+  return { state: "done" as const, done: 1, total: 1, results: [{ id, ok, error }], needs_user: false, started_at: null, finished_at: null, error: null };
 }
 
 function detail(over: Partial<OrderDetail> = {}): OrderDetail {
@@ -100,7 +100,7 @@ describe("OrderDetailPage", () => {
   });
 
   it("marks the order shipped through the app, then goes back to the list", async () => {
-    vi.mocked(shipApi.startShip).mockResolvedValue(shipped(5, "ct"));
+    vi.mocked(shipApi.startShip).mockResolvedValue(shipped(5));
     vi.mocked(api.getOrder).mockResolvedValue(detail({ tracked: true }));
     renderPage("/orders/5");
     await userEvent.type(await screen.findByLabelText("Tracking code (required)"), "RR1IT");
@@ -124,8 +124,8 @@ describe("OrderDetailPage", () => {
   });
 
   it("leaving the page mid-shipment shows no failure", async () => {
-    vi.mocked(shipApi.startShip).mockResolvedValue({ ...shipped(5, "ct"), state: "running", results: [] });
-    vi.mocked(shipApi.getShip).mockResolvedValue({ ...shipped(5, "ct"), state: "running", results: [] });
+    vi.mocked(shipApi.startShip).mockResolvedValue({ ...shipped(5), state: "running", results: [] });
+    vi.mocked(shipApi.getShip).mockResolvedValue({ ...shipped(5), state: "running", results: [] });
     vi.mocked(api.getOrder).mockResolvedValue(detail());
     const { unmount } = renderPage("/orders/5");
     await userEvent.click(await screen.findByRole("button", { name: "Mark as shipped" }));
@@ -139,7 +139,7 @@ describe("OrderDetailPage", () => {
 
   describe("a Cardmarket order", () => {
     it("stays on the order when the market fails", async () => {
-      vi.mocked(shipApi.startShip).mockResolvedValue(shipped(5, "cm", false, "Not logged in"));
+      vi.mocked(shipApi.startShip).mockResolvedValue(shipped(5, false, "Not logged in"));
       vi.mocked(api.getOrder).mockResolvedValue(detail({ market: "cm", market_order_id: "1234567" }));
       renderPage("/orders/5");
       await userEvent.click(await screen.findByRole("button", { name: "Mark as shipped" }));
@@ -148,20 +148,20 @@ describe("OrderDetailPage", () => {
       expect(screen.getByLabelText("Tracking code (optional)")).toBeInTheDocument();
     });
 
-    it("busy says a sync of the market is running", async () => {
+    it("busy says a sync is running", async () => {
       vi.mocked(shipApi.startShip).mockRejectedValue(new ApiError("A sync or shipment is running for this market.", 409, "busy"));
       vi.mocked(api.getOrder).mockResolvedValue(detail({ market: "cm", market_order_id: "1234567" }));
       renderPage("/orders/5");
       await userEvent.click(await screen.findByRole("button", { name: "Mark as shipped" }));
-      expect(await screen.findByText("A sync of Cardmarket is running: try again when it ends.")).toBeInTheDocument();
+      expect(await screen.findByText("A sync is running: try again when it ends.")).toBeInTheDocument();
     });
 
-    it("asks to log in when the window needs the user", async () => {
-      vi.mocked(shipApi.startShip).mockResolvedValue({ ...shipped(5, "cm", false, "Not logged in"), needs_user: true });
+    it("asks to fix the token when the sync needs the user", async () => {
+      vi.mocked(shipApi.startShip).mockResolvedValue({ ...shipped(5, false, "Not logged in"), needs_user: true });
       vi.mocked(api.getOrder).mockResolvedValue(detail({ market: "cm", market_order_id: "1234567" }));
       renderPage("/orders/5");
       await userEvent.click(await screen.findByRole("button", { name: "Mark as shipped" }));
-      expect(await screen.findByText("Log in or confirm you're human in the Cardmarket window, then try again.")).toBeInTheDocument();
+      expect(await screen.findByText("Fix the CardTrader token in Settings, then try again.")).toBeInTheDocument();
     });
 
     it("a tracked order needs the code before shipping", async () => {

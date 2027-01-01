@@ -1,5 +1,5 @@
-//! The sync of a market as a backend job: prices phase, plan, the market's adapter, report. CardTrader runs through
-//! its API (`cardtrader::agent`). One job per market; the status is polled through [`SyncJobs::status`].
+//! The sync as a backend job: prices phase, plan, the market's adapter, report. CardTrader runs through its API
+//! (`cardtrader::agent`). One job at a time; the status is polled through [`SyncJobs::status`].
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
@@ -8,7 +8,7 @@ use serde::Serialize;
 use tokio::sync::watch;
 
 use super::cardtrader::adapter as cardtrader;
-use super::lock::MarketLocks;
+use super::lock::SyncLock;
 use super::plan::plan;
 use super::prices::{needed_all, record};
 use super::prices_phase::{read_prices, seller_name};
@@ -64,7 +64,6 @@ pub struct Failure {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RunSummary {
     pub run_id: String,
-    pub market: MarketCode,
     pub started_at: String,
     pub finished_at: String,
     /// The run completed and its report was applied.
@@ -93,7 +92,6 @@ pub struct RunSummary {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SyncStatus {
-    pub market: MarketCode,
     pub state: SyncState,
     pub phase: Option<SyncPhase>,
     /// The user must act: fix the CardTrader token in the Settings.
@@ -105,9 +103,8 @@ pub struct SyncStatus {
 }
 
 impl SyncStatus {
-    fn idle(market: MarketCode) -> SyncStatus {
+    fn idle() -> SyncStatus {
         SyncStatus {
-            market,
             state: SyncState::Idle,
             phase: None,
             needs_user: false,
@@ -119,7 +116,7 @@ impl SyncStatus {
     }
 }
 
-/// Returned by [`SyncJobs::start`] when the market has a sync or a ship job running.
+/// Returned by [`SyncJobs::start`] when a sync or a ship job is running.
 pub use super::lock::Busy;
 
 struct MarketJob {
@@ -128,9 +125,9 @@ struct MarketJob {
 }
 
 impl MarketJob {
-    fn new(market: MarketCode) -> MarketJob {
+    fn new() -> MarketJob {
         MarketJob {
-            status: Mutex::new(SyncStatus::idle(market)),
+            status: Mutex::new(SyncStatus::idle()),
             running: watch::channel(false).0,
         }
     }
@@ -150,22 +147,14 @@ impl MarketJob {
 
 struct Inner {
     db: Db,
-    ct: Arc<MarketJob>,
-    locks: MarketLocks,
+    job: Arc<MarketJob>,
+    lock: SyncLock,
     ship: ShipJobs,
     /// CardTrader's API and token, shared with the ship job; none: CardTrader runs fail for the missing token.
     ct_config: Arc<OnceLock<CtConfig>>,
 }
 
-impl Inner {
-    fn job(&self, market: MarketCode) -> &Arc<MarketJob> {
-        match market {
-            MarketCode::Ct => &self.ct,
-        }
-    }
-}
-
-/// The sync jobs of the markets.
+/// The sync job.
 #[derive(Clone)]
 pub struct SyncJobs {
     inner: Arc<Inner>,
@@ -173,15 +162,15 @@ pub struct SyncJobs {
 
 impl SyncJobs {
     pub fn new(db: Db) -> SyncJobs {
-        let locks = MarketLocks::default();
+        let lock = SyncLock::default();
         let ct_config = Arc::new(OnceLock::new());
         SyncJobs {
             inner: Arc::new(Inner {
-                ship: ShipJobs::new(db.clone(), locks.clone(), ct_config.clone()),
+                ship: ShipJobs::new(db.clone(), lock.clone(), ct_config.clone()),
                 ct_config,
-                locks,
+                lock,
                 db,
-                ct: Arc::new(MarketJob::new(MarketCode::Ct)),
+                job: Arc::new(MarketJob::new()),
             }),
         }
     }
@@ -192,34 +181,34 @@ impl SyncJobs {
         self
     }
 
-    /// The ship job, which shares the markets' locks with the syncs.
+    /// The ship job, which shares the lock with the syncs.
     pub fn ship(&self) -> &ShipJobs {
         &self.inner.ship
     }
 
-    pub fn status(&self, market: MarketCode) -> SyncStatus {
-        self.inner.job(market).lock().clone()
+    pub fn status(&self) -> SyncStatus {
+        self.inner.job.lock().clone()
     }
 
-    /// Resolves with the status once the market's sync is not running (immediately when it is not).
-    pub async fn wait(&self, market: MarketCode) -> SyncStatus {
-        let mut rx = self.inner.job(market).running.subscribe();
+    /// Resolves with the status once the sync is not running (immediately when it is not).
+    pub async fn wait(&self) -> SyncStatus {
+        let mut rx = self.inner.job.running.subscribe();
         let _ = rx.wait_for(|running| !*running).await;
-        self.status(market)
+        self.status()
     }
 
-    /// Starts the market's sync in a tokio task; must be called inside a tokio runtime.
-    pub fn start(&self, market: MarketCode) -> std::result::Result<(), Busy> {
-        let job = self.inner.job(market).clone();
-        // the market's lock decides: a sync or a ship job of the market holds it
-        let guard = self.inner.locks.acquire(&[market])?;
+    /// Starts the sync in a tokio task; must be called inside a tokio runtime.
+    pub fn start(&self) -> std::result::Result<(), Busy> {
+        let job = self.inner.job.clone();
+        // the lock decides: a sync or a ship job holds it
+        let guard = self.inner.lock.acquire()?;
         {
             let mut status = job.lock();
             *status = SyncStatus {
                 state: SyncState::Running,
                 phase: Some(SyncPhase::Prices),
                 started_at: Some(Utc::now().to_rfc3339()),
-                ..SyncStatus::idle(market)
+                ..SyncStatus::idle()
             };
             job.running.send_replace(true);
         }
@@ -229,7 +218,7 @@ impl SyncJobs {
             let worker = tokio::spawn({
                 let inner = inner.clone();
                 let job = job.clone();
-                async move { run(&inner, &job, market).await }
+                async move { run(&inner, &job).await }
             });
             let outcome = worker.await;
             job.update(|s| {
@@ -252,7 +241,7 @@ impl SyncJobs {
                     }
                 }
             });
-            // free the market before waking the waiters, so a woken waiter can start again
+            // free the lock before waking the waiters, so a woken waiter can start again
             drop(guard);
             job.running.send_replace(false);
         });
@@ -321,13 +310,10 @@ struct PricesPhase {
 /// The prices phase (before the plan): the listings the backend asks about are read on the market and recorded. When
 /// the reads stopped early (a rejected token, every first read failing), the prices already read are recorded (if
 /// any) and the stop error is returned, so the run stops with it.
-async fn prices_phase(
-    inner: &Inner,
-    market: MarketCode,
-    agent: &mut dyn AgentCall,
-) -> Result<PricesPhase> {
+async fn prices_phase(inner: &Inner, agent: &mut dyn AgentCall) -> Result<PricesPhase> {
     let db = &inner.db;
-    let m: Market = market.into();
+    let market = MarketCode::Ct;
+    let m = Market::CardTrader;
     let asked = on_db(db, move |c| needed_all(c, m)).await?;
     if asked.items.is_empty() {
         return Ok(PricesPhase::default());
@@ -362,26 +348,25 @@ async fn work(
     inner: &Inner,
     job: &MarketJob,
     agent: &mut dyn AgentCall,
-    market: MarketCode,
     output: &mut MarketRunOutput,
     phase: &mut PricesPhase,
 ) -> Result<()> {
-    let m: Market = market.into();
-    *phase = prices_phase(inner, market, agent).await?;
+    let m = Market::CardTrader;
+    *phase = prices_phase(inner, agent).await?;
     job.set_phase(SyncPhase::Plan);
     let the_plan = on_db(&inner.db, move |c| plan(c, m)).await?;
     job.set_phase(SyncPhase::Apply);
     cardtrader::run(agent, &the_plan, output).await
 }
 
-async fn run(inner: &Inner, job: &MarketJob, market: MarketCode) -> RunSummary {
+async fn run(inner: &Inner, job: &MarketJob) -> RunSummary {
     let run_id = new_run_id();
     let started_at = now();
     let mut output = MarketRunOutput::default();
     let mut phase = PricesPhase::default();
     let outcome: Result<()> = async {
         let mut agent = agent_of(inner.ct_config.get())?;
-        work(inner, job, &mut agent, market, &mut output, &mut phase).await
+        work(inner, job, &mut agent, &mut output, &mut phase).await
     }
     .await;
     let error = outcome.err().map(|e| error_text(&e));
@@ -389,7 +374,6 @@ async fn run(inner: &Inner, job: &MarketJob, market: MarketCode) -> RunSummary {
     job.set_phase(SyncPhase::Report);
     let report = Report {
         run_id,
-        market,
         started_at,
         finished_at: now(),
         results: output.results.clone(),
@@ -418,7 +402,6 @@ fn summarize(
     let failed: Vec<&ChangeResult> = report.results.iter().filter(|r| !r.ok).collect();
     RunSummary {
         run_id: report.run_id.clone(),
-        market: report.market,
         started_at: report.started_at.clone(),
         finished_at: report.finished_at.clone(),
         ok: report.error.is_none() && report_error.is_none(),

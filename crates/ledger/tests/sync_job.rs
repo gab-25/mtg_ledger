@@ -9,7 +9,6 @@ use axum::http::StatusCode;
 use ledger::cardtrader::client::TOKEN_REJECTED;
 use ledger::cardtrader::token::CT_TOKEN_MISSING;
 use ledger::sync::job::{CtConfig, SyncJobs, SyncPhase, SyncState};
-use ledger::sync::types::MarketCode;
 use ledger::Db;
 use serde_json::{json, Value};
 use wiremock::matchers::{method, path, query_param};
@@ -178,9 +177,9 @@ async fn ct_sync_runs_through_the_api() {
     ct.account().await;
     ct.creates_the_listing(listing).await;
     let jobs = ct_jobs(&db, &ct);
-    jobs.start(MarketCode::Ct).unwrap();
-    assert_eq!(jobs.status(MarketCode::Ct).state, SyncState::Running);
-    let status = jobs.wait(MarketCode::Ct).await;
+    jobs.start().unwrap();
+    assert_eq!(jobs.status().state, SyncState::Running);
+    let status = jobs.wait().await;
     assert_eq!(status.state, SyncState::Done, "{:?}", status.error);
     assert_eq!((status.phase, status.needs_user), (None, false));
     assert!(status.finished_at.is_some());
@@ -208,8 +207,8 @@ async fn ct_sync_without_a_token_needs_the_user() {
     let (db, listing) = setup();
     let ct = CardTrader::new(false).await;
     let jobs = ct_jobs(&db, &ct);
-    jobs.start(MarketCode::Ct).unwrap();
-    let status = jobs.wait(MarketCode::Ct).await;
+    jobs.start().unwrap();
+    let status = jobs.wait().await;
     assert_eq!(status.state, SyncState::Failed);
     assert!(status.needs_user);
     assert_eq!(status.error.as_deref(), Some(CT_TOKEN_MISSING));
@@ -231,8 +230,8 @@ async fn ct_sync_without_a_token_needs_the_user() {
 async fn ct_sync_without_the_cardtrader_config_needs_the_token() {
     let (db, _) = setup();
     let jobs = SyncJobs::new(db.clone());
-    jobs.start(MarketCode::Ct).unwrap();
-    let status = jobs.wait(MarketCode::Ct).await;
+    jobs.start().unwrap();
+    let status = jobs.wait().await;
     assert_eq!(status.state, SyncState::Failed);
     assert!(status.needs_user);
     assert_eq!(status.error.as_deref(), Some(CT_TOKEN_MISSING));
@@ -249,8 +248,8 @@ async fn a_rejected_token_mid_sync_stops_with_the_settings_message() {
         .mount(&ct.server)
         .await;
     let jobs = ct_jobs(&db, &ct);
-    jobs.start(MarketCode::Ct).unwrap();
-    let status = jobs.wait(MarketCode::Ct).await;
+    jobs.start().unwrap();
+    let status = jobs.wait().await;
     assert_eq!(status.state, SyncState::Failed);
     assert_eq!(status.error.as_deref(), Some(TOKEN_REJECTED));
     assert!(status.needs_user);
@@ -267,18 +266,18 @@ async fn second_start_same_market_is_busy() {
     ct.get("/products/export", json!([])).await;
     ct.get("/orders", json!([])).await;
     let jobs = ct_jobs(&db, &ct);
-    jobs.start(MarketCode::Ct).unwrap();
-    assert!(jobs.start(MarketCode::Ct).is_err());
+    jobs.start().unwrap();
+    assert!(jobs.start().is_err());
     assert_eq!(
-        jobs.status(MarketCode::Ct).phase,
+        jobs.status().phase,
         Some(SyncPhase::Prices),
         "the first job's status is untouched"
     );
-    let status = jobs.wait(MarketCode::Ct).await;
+    let status = jobs.wait().await;
     assert_eq!(status.state, SyncState::Done, "{:?}", status.error);
     // free again once finished
-    jobs.start(MarketCode::Ct).unwrap();
-    jobs.wait(MarketCode::Ct).await;
+    jobs.start().unwrap();
+    jobs.wait().await;
 }
 
 fn market_price(db: &Db, listing: i64) -> (Option<i64>, Option<i64>) {
@@ -316,21 +315,17 @@ async fn api_starts_a_market_and_answers_busy_with_the_status() {
         Ok(())
     })
     .unwrap();
-    let (status, _) = h.send("POST", "/api/sync/run/", None).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    let (status, _) = h.send("POST", "/api/sync/run/?market=zz", None).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    // Cardmarket is gone: rejected like any unknown market
-    let (status, _) = h.send("POST", "/api/sync/run/?market=cm", None).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-
-    let (status, body) = h.send("POST", "/api/sync/run/?market=ct", None).await;
-    assert_eq!(status, StatusCode::ACCEPTED);
-    assert_eq!(
-        (body["market"].as_str(), body["state"].as_str()),
-        (Some("ct"), Some("running"))
-    );
-    let (status, body) = h.send("POST", "/api/sync/run/?market=ct", None).await;
+    // a leftover `market` parameter, in the query or the body, is ignored: it starts the CardTrader sync all the same
+    let (status, body) = h
+        .send(
+            "POST",
+            "/api/sync/run/?market=cm",
+            Some(json!({"market": "cm"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    assert_eq!(body["state"], "running");
+    let (status, body) = h.send("POST", "/api/sync/run/", None).await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(body["code"], "busy");
     assert_eq!(body["status"]["state"], "running");
@@ -338,9 +333,17 @@ async fn api_starts_a_market_and_answers_busy_with_the_status() {
 
     let (status, body) = h.get_raw("/api/sync/run/", true).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["ct"]["market"], "ct");
-    assert_eq!(body["ct"]["state"], "running");
-    assert!(body.get("cm").is_none());
+    assert_eq!(body["state"], "running");
+    assert!(body.get("market").is_none() && body.get("ct").is_none());
+}
+
+#[tokio::test]
+async fn sync_status_has_no_market_field() {
+    let h = common::http::harness().await;
+    let (status, body) = h.get_raw("/api/sync/run/", true).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["state"], "idle");
+    assert!(body.get("market").is_none(), "{body}");
 }
 
 #[tokio::test]
@@ -374,12 +377,12 @@ async fn api_sync_while_a_ship_holds_the_market_says_so() {
         .await;
     assert_eq!(status, StatusCode::ACCEPTED);
 
-    let (status, body) = h.send("POST", "/api/sync/run/?market=ct", None).await;
+    let (status, body) = h.send("POST", "/api/sync/run/", None).await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(body["code"], "busy");
     assert_ne!(body["status"]["state"], "running");
     assert_eq!(
         body["detail"],
-        "A shipment is running for this market: try again when it ends."
+        "A shipment is running: try again when it ends."
     );
 }
