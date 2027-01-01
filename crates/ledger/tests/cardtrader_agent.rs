@@ -366,6 +366,21 @@ async fn update_product_sends_the_foil_property_only_for_a_foil_card_or_a_produc
 }
 
 #[tokio::test]
+async fn update_product_leaves_out_a_foil_property_the_product_already_has_with_that_value() {
+    // On a blueprint with one finish CardTrader answers "Read only property mtg_foil has been ignored" to any value.
+    let non_foil = json!({"condition": "Near Mint", "mtg_language": "en", "mtg_foil": false});
+    assert_eq!(
+        update_properties(false, Some(non_foil)).await,
+        json!({"condition": "Near Mint", "mtg_language": "en"})
+    );
+    let foil = json!({"condition": "Near Mint", "mtg_language": "en", "mtg_foil": true});
+    assert_eq!(
+        update_properties(true, Some(foil)).await,
+        json!({"condition": "Near Mint", "mtg_language": "en"})
+    );
+}
+
+#[tokio::test]
 async fn create_products_counts_a_row_the_job_answers_with_a_warning_and_reports_the_warning() {
     let server = MockServer::start().await;
     mount_bulk_create(&server).await;

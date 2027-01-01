@@ -640,7 +640,8 @@ fn product_id(req: &Value) -> Result<String> {
 
 /// The body of `PUT /products/:id`: quantity, price, description and the properties the product has (named as in
 /// its own `properties_hash`, `current`; the usual names without it). The foil property goes when the product has
-/// one (its new value), else only for a foil card, as in `create_body`.
+/// one with another value (its new value: on a blueprint with one finish CardTrader warns that it is read-only, even
+/// unchanged), else only for a foil card, as in `create_body`.
 fn update_body(req: &Value) -> Result<Value> {
     let sealed = flag(req.get("isProduct"));
     let props = req
@@ -662,10 +663,12 @@ fn update_body(req: &Value) -> Result<Value> {
     let foil = flag(req.get("foil"));
     let own_foil = props
         .as_ref()
-        .and_then(|p| p.keys().find(|k| k.ends_with("_foil")).cloned());
+        .and_then(|p| p.iter().find(|(k, _)| k.ends_with("_foil")))
+        .map(|(k, v)| (k.clone(), flag(Some(v))));
     match (sealed, own_foil) {
         (true, _) => {}
-        (false, Some(name)) => {
+        (false, Some((_, current))) if current == foil => {}
+        (false, Some((name, _))) => {
             properties.insert(name, json!(foil));
         }
         (false, None) if foil => {

@@ -1,7 +1,8 @@
 //! CardTrader adapter: drives the CardTrader API agent. One sync: read the inventory, create the
 //! products (one bulk create, its job awaited), edit and delete products one by one (a create without a
 //! blueprint finds it first, `lookup`), read the inventory again (until the imported products show up; one by one only
-//! the touched products and the new ones it cannot tell apart) and verify every change against it (`plan`), then read
+//! the touched products and the new ones it cannot tell apart) and verify every change against it (`plan`; an edit or a
+//! removal CardTrader accepted counts as done, as the inventory can still show the old product), then read
 //! the paid and sent orders and each order. All requests are sequential; the agent paces them.
 
 use std::collections::{HashMap, HashSet};
@@ -21,7 +22,7 @@ use crate::sync::session::{is_challenged_error, AgentCall};
 use crate::sync::types::{
     Candidate, ChangeResult, MarketRunOutput, OrderRow, Plan, PlanAction, PlanChange, PlanItem,
 };
-use crate::{Error, Result};
+use crate::{money, Error, Result};
 
 /// Sends a request and reads the answer as `T`.
 pub(crate) async fn ask<T: DeserializeOwned>(agent: &mut dyn AgentCall, req: Value) -> Result<T> {
@@ -252,6 +253,9 @@ pub async fn run(
         };
         // What CardTrader warned about a create or an update that went through: kept on its result, to be logged.
         let mut warnings: HashMap<i64, String> = HashMap::new();
+        // The edits and removals CardTrader accepted, by product id: what an edit set (quantity, price), `None` for a
+        // removal. They override the inventory read after the work, which can still show the old products.
+        let mut accepted: HashMap<String, Option<(i64, String)>> = HashMap::new();
         let mut imported = 0usize;
         if !creates.is_empty() {
             let changes = &creates;
@@ -317,6 +321,9 @@ pub async fn run(
                     if let Some(w) = answer.get("warnings").and_then(Value::as_str) {
                         warnings.insert(change.listing_id, w.to_owned());
                     }
+                    let set =
+                        (change.quantity > 0).then(|| (change.quantity, change.price.clone()));
+                    accepted.insert(current.market_listing_id.clone(), set);
                 }
                 Err(e) if is_challenged_error(&e) => return Err(e),
                 Err(e) => note(&[change], &e.to_string()),
@@ -336,7 +343,9 @@ pub async fn run(
                 }))
                 .await;
             match result {
-                Ok(_) => {}
+                Ok(_) => {
+                    accepted.insert(current.market_listing_id.clone(), None);
+                }
                 Err(e) if is_challenged_error(&e) => return Err(e),
                 Err(e) => note(&[change], &e.to_string()),
             }
@@ -383,6 +392,16 @@ pub async fn run(
                         inventory.push(row.clone());
                     }
                 }
+            }
+        }
+        inventory.retain(|r| !matches!(accepted.get(&r.market_listing_id), Some(None)));
+        for r in &mut inventory {
+            if let Some(Some((quantity, price))) = accepted.get(&r.market_listing_id) {
+                r.row.quantity = Some(*quantity);
+                r.row.price = money::parse(price)
+                    .ok()
+                    .and_then(|cents| money::to_api(Some(cents)))
+                    .or_else(|| Some(price.clone()));
             }
         }
         let order: HashMap<i64, usize> = plan
