@@ -41,9 +41,9 @@ export function collectionRow(over: Partial<CollectionRow> = {}): CollectionRow 
     category: "", in_catalog: true, set_code: "2XM",
     image_url: "https://img/preview_thoughtseize.jpg", image_large_url: "https://img/show_thoughtseize.jpg",
     foil: false, condition: "NM", condition_label: "Near Mint", language: "EN",
-    quantity: 3, market_price: null, market: [],
+    quantity: 3, market_price: null, market_reading: null,
     badge: { label: "In collection", tone: "neutral" },
-    cost: null, location: "", listing_price: null, vs_market: null, margin: null, listings: [], lot: null,
+    cost: null, location: "", listing_price: null, vs_market: null, margin: null, listing: null, lot: null,
     added_at: new Date().toISOString(),
     ...over,
   };
@@ -54,7 +54,7 @@ export function collectionItem(over: Partial<Item> = {}): Item {
     id: 7, printing: "mtg:2xm:107", kind: "card", name: "Thoughtseize", expansion_code: "2xm",
     expansion_name: "Double Masters", number: "107", variant: "", rarity: "Rare", finishes: ["nonfoil", "foil"],
     category: "", image_url: "", image_large_url: "", in_catalog: true, set_code: "2XM",
-    condition: "NM", language: "EN", foil: false, quantity: 3, market_price: null, market: [],
+    condition: "NM", language: "EN", foil: false, quantity: 3, market_price: null, market_reading: null,
     has_listing: false, cost: null, location: "", lot: null,
     ...over,
   };

@@ -8,7 +8,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 
 use super::timestamp;
-use crate::domain::{Condition, Language, Market};
+use crate::domain::{Condition, Language};
 use crate::money;
 use crate::sale::listings;
 
@@ -26,7 +26,7 @@ pub const MAX_QUANTITY_VALUE: i64 = 2_147_483_647;
 pub enum ItemError {
     Invalid(FieldErrors),
     NotFound,
-    /// The item still has a listing on a market the app would no longer be able to remove.
+    /// The item still has a listing the app would no longer be able to remove.
     OnSale,
     Db(crate::Error),
 }
@@ -189,7 +189,8 @@ pub struct AddForm {
     cost: Option<i64>,
     location: String,
     lot: String,
-    list_on: Vec<Market>,
+    /// List the new copies for sale.
+    list: bool,
     errors: FieldErrors,
 }
 
@@ -217,7 +218,6 @@ impl AddForm {
         let location =
             keep(&mut errors, "location", text(body, "location", 40)).unwrap_or_default();
         let lot = keep(&mut errors, "lot", lot_code(body)).unwrap_or_default();
-        let list_on = listings::markets_field(body, "list_on", &mut errors);
         if printing.is_empty() && !errors.contains_key("printing") {
             fail(&mut errors, "printing", REQUIRED);
         }
@@ -233,7 +233,7 @@ impl AddForm {
             cost,
             location,
             lot,
-            list_on,
+            list: checkbox(body, "list"),
             errors,
         }
     }
@@ -346,17 +346,17 @@ pub fn add_scanned(
 }
 
 /// What `add` did: the item, whether the copies were merged into an existing stack, the quantity added and, when
-/// listed on markets, the markets listed at a price and the ones listed unpriced.
+/// listed, the price it was listed at (`None`: unpriced, the sync prices it).
 #[derive(Debug)]
 pub struct Added {
     pub id: i64,
     pub merged: bool,
     pub added: i64,
-    pub listed: Vec<String>,
-    pub waiting: Vec<String>,
+    pub listed: bool,
+    pub price: Option<i64>,
 }
 
-/// Adds the copies to the oldest identical stack, or starts one, and lists them on the markets asked for.
+/// Adds the copies to the oldest identical stack, or starts one, and lists them for sale when asked.
 pub fn add(conn: &mut Connection, form: AddForm) -> Result<Added, ItemError> {
     let mut errors = form.errors;
     let tx = conn.transaction()?;
@@ -412,18 +412,18 @@ pub fn add(conn: &mut Connection, form: AddForm) -> Result<Added, ItemError> {
             lot,
         },
     )?;
-    let (listed, waiting) = if form.list_on.is_empty() {
-        (Vec::new(), Vec::new())
+    let price = if form.list {
+        listings::list_new_copies(&tx, id, form.quantity)?
     } else {
-        listings::list_new_copies(&tx, id, &form.list_on, form.quantity)?
+        None
     };
     tx.commit()?;
     Ok(Added {
         id,
         merged,
         added: form.quantity,
-        listed,
-        waiting,
+        listed: form.list,
+        price,
     })
 }
 
@@ -608,8 +608,8 @@ pub fn delete(conn: &mut Connection, id: i64) -> std::result::Result<Option<Stri
 pub enum BulkAction {
     SetLocation(String),
     Delete,
-    /// List the items on these markets.
-    List(Vec<Market>),
+    /// List the items for sale.
+    List,
 }
 
 /// The body of `POST /api/collection/bulk/`, validated as `BulkForm` of CardLedger is.
@@ -642,15 +642,10 @@ impl BulkForm {
         );
         let location =
             keep(&mut errors, "location", text(body, "location", 40)).unwrap_or_default();
-        let markets = listings::markets_field(body, "markets", &mut errors);
         let action = match action.as_deref() {
             Some("set_location") => Some(BulkAction::SetLocation(location)),
             Some("delete") => Some(BulkAction::Delete),
-            Some("list") => Some(BulkAction::List(if markets.is_empty() {
-                vec![Market::CardTrader]
-            } else {
-                markets
-            })),
+            Some("list") => Some(BulkAction::List),
             Some(other) => {
                 fail(
                     &mut errors,
@@ -694,12 +689,12 @@ pub fn bulk(conn: &mut Connection, form: &BulkForm) -> crate::Result<BulkOutcome
     }
     let mut outcome = BulkOutcome::default();
     let n = match &form.action {
-        BulkAction::List(markets) => {
+        BulkAction::List => {
             let ids: Vec<i64> = tx
                 .prepare("SELECT id FROM collection_item WHERE id IN (SELECT id FROM bulk_ids) ORDER BY id")?
                 .query_map([], |r| r.get(0))?
                 .collect::<Result<_, _>>()?;
-            (outcome.listed, outcome.waiting) = listings::list_items(&tx, &ids, markets)?;
+            (outcome.listed, outcome.waiting) = listings::list_items(&tx, &ids)?;
             ids.len()
         }
         BulkAction::SetLocation(location) => tx.execute(

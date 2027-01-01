@@ -1057,9 +1057,9 @@ pub fn apply_adhoc(conn: &Connection, lines: &[AdhocLine]) -> Result<i64> {
                 let existing: Option<(i64, Option<i64>, i64)> = {
                     use rusqlite::OptionalExtension;
                     conn.query_row(
-                        "SELECT id, price_cents, quantity FROM listing WHERE item_id = ?1 AND market = ?2 \
+                        "SELECT id, price_cents, quantity FROM listing WHERE item_id = ?1 \
                          AND status != 'sold' AND pending_delete = 0",
-                        params![item.id, market.code()],
+                        params![item.id],
                         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
                     )
                     .optional()?
@@ -1076,14 +1076,7 @@ pub fn apply_adhoc(conn: &Connection, lines: &[AdhocLine]) -> Result<i64> {
                         }
                         (id, old)
                     }
-                    None => put_on_sale(
-                        conn,
-                        item.id,
-                        item.quantity,
-                        *market,
-                        Some(price),
-                        item.quantity,
-                    )?,
+                    None => put_on_sale(conn, item.id, item.quantity, Some(price), item.quantity)?,
                 };
                 changes.push(Change {
                     listing_id,

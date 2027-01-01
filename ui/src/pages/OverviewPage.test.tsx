@@ -36,7 +36,7 @@ function ordersData(stats: Partial<Orders["stats"]> = {}, synced: string | null 
 
 function listingsData(stats: Partial<Listings["stats"]> = {}): Listings {
   const zero = { active: 0, value: "0.00", sold_month: 0, to_publish: 0, paused: 0, error: 0, below_market: 0 };
-  return { status: "", below_market: false, market: "", by_market: { cm: zero, ct: zero }, results: [], stats: { ...zero, active: 40, value: "980.40", sold_month: 9, to_publish: 2, ...stats } };
+  return { status: "", below_market: false, results: [], stats: { ...zero, active: 40, value: "980.40", sold_month: 9, to_publish: 2, ...stats } };
 }
 
 const WEEKS = [

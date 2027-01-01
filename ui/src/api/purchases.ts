@@ -1,5 +1,4 @@
 // /api/purchases/: purchase lots (collections, buylist buys, restocks, trade-ins), what was paid and how far along they are.
-import type { Market } from "../components/MarketBadge";
 import type { Done } from "./account";
 import { request } from "./client";
 
@@ -79,6 +78,6 @@ export function uploadAttachment(id: number, file: File) {
 export const deleteAttachment = (id: number, attachmentId: number) =>
   request<Done>("DELETE", `purchases/${id}/attachments/${attachmentId}/`);
 /** Lists the lot's unlisted items at the prices the repricing rules quote (published at the next sync). */
-export const listLot = (id: number, markets: Market[]) => request<Done>("POST", `purchases/${id}/list/`, { markets });
+export const listLot = (id: number) => request<Done>("POST", `purchases/${id}/list/`);
 /** The code the next lot will get (the new purchase dialog's footer). */
 export const getNextCode = () => request<{ code: string }>("GET", "purchases/next-code/");

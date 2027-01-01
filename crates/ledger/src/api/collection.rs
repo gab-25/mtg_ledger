@@ -106,14 +106,16 @@ pub async fn add(
     } else {
         (StatusCode::CREATED, format!("Added {added}× {name}."))
     };
-    if !done.listed.is_empty() {
-        text += &format!(" Listed on {}.", done.listed.join(" and "));
-    }
-    if !done.waiting.is_empty() {
-        text += &format!(
-            " Listed on {}: priced at the next sync.",
-            done.waiting.join(" and ")
-        );
+    if done.listed {
+        match done.price {
+            Some(cents) => {
+                text += &format!(
+                    " Listed on CardTrader at €{}.",
+                    crate::money::to_api(Some(cents)).unwrap_or_default()
+                );
+            }
+            None => text += " Listed on CardTrader: priced at the next sync.",
+        }
     }
     Ok(success(status, text, Some(done.id)))
 }
@@ -185,7 +187,7 @@ pub async fn bulk(
         items::BulkAction::SetLocation(l) => Some(l.clone()),
         _ => None,
     };
-    let is_list = matches!(form.action, items::BulkAction::List(_));
+    let is_list = matches!(form.action, items::BulkAction::List);
     let is_delete = matches!(form.action, items::BulkAction::Delete);
     let done = blocking(&state, move |conn| Ok(items::bulk(conn, &form)?)).await?;
     let n = done.count;

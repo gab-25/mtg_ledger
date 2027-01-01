@@ -10,15 +10,11 @@ import { useSearchBox } from "@/table/useSearchBox";
 import { hasColumnFilters } from "@/table/useTableSearch";
 import { useAction } from "../actions";
 import type { ConnectionStatus } from "../api/account";
-import {
-  bulkListings, getListings, type BulkListingAction, type ListingStats, type Listings, type Market, type SaleRow,
-} from "../api/sale";
-import type { Msg } from "@/api/types";
+import { bulkListings, getListings, type BulkListingAction, type Listings, type SaleRow } from "../api/sale";
 import DataTable, { TableFoot, type FilterSpec } from "../components/DataTable";
 import SearchBox from "../components/SearchBox";
 import FoilTag from "../components/FoilTag";
 import { PencilIcon } from "../components/icons";
-import MarketBadge, { marketName } from "../components/MarketBadge";
 import PageState from "../components/PageState";
 import StatusPill, { tabClass, type Tone } from "../components/StatusPill";
 import { Button } from "@/components/ui/button";
@@ -28,8 +24,7 @@ import { euro, intcomma, naturalday, naturaltime, pluralize } from "../format";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useMe } from "../hooks/useMe";
 import MarketPrices from "../components/MarketPrices";
-import ListingDialog, { readingsOf } from "./ListingDialog";
-import { MARKETS } from "./MarketFilter";
+import ListingDialog, { readingOf } from "./ListingDialog";
 import RepriceDialog, { type RepriceRow } from "./RepriceDialog";
 import { DIALOG_STATE, useDialogParam } from "../hooks/useDialogParam";
 
@@ -65,9 +60,6 @@ const STATUS_LABELS: Record<(typeof LISTING_STATUSES)[number], string> = {
 const STATUS_FILTER: FilterSpec = {
   kind: "enum", param: "status", label: "Status", options: LISTING_STATUSES.map((value) => ({ value, label: STATUS_LABELS[value] })),
 };
-const MARKET_FILTER: FilterSpec = {
-  kind: "enum", param: "market", label: "Market", options: MARKETS.map((value) => ({ value, label: marketName(value) })),
-};
 const choices = (values: readonly string[]) => values.map((value) => ({ value, label: value }));
 /** The Card column's filters; the sets offered are the ones of every listing (and of the filter). */
 const cardFilters = (sets: string[]): FilterSpec[] => [
@@ -81,8 +73,8 @@ const route = getRouteApi("/_app/sale");
 /** Where the page's links start from: `to="."` is the Listings with another query. */
 const FROM = "/sale";
 
-/** A listing is an item on a market: the row's key. */
-const keyOf = (r: Pick<SaleRow, "item_id" | "market">) => `${r.item_id}:${r.market}`;
+/** A listing is one per item: the row's key is the item's id. */
+const keyOf = (r: Pick<SaleRow, "item_id">) => String(r.item_id);
 
 /** Why the market rejected the listing, under the card (a product not found shows as its issue instead). */
 function ErrorMessage({ row }: { row: SaleRow }) {
@@ -90,12 +82,12 @@ function ErrorMessage({ row }: { row: SaleRow }) {
   return <span className="text-[11.5px] text-danger">{row.error_message}</span>;
 }
 
-/** Why the app found no product or price for the listing on its market (the closest ones are in its dialog). */
+/** Why the app found no product or price for the listing on CardTrader (the closest ones are in its dialog). */
 function IssueMessage({ row }: { row: SaleRow }) {
   if (!row.market_issue) return null;
   return (
     <span data-slot="market-issue" className="text-[11.5px] text-warn">
-      Not found on {marketName(row.market)}: {row.market_issue.text}
+      Not found on CardTrader: {row.market_issue.text}
     </span>
   );
 }
@@ -124,12 +116,12 @@ function VsMarket({ row }: { row: SaleRow }) {
   return <span data-tone={tone} className={tone === "danger" ? "text-danger" : tone === "ok" ? "text-ok" : undefined}>{sign}{text}%</span>;
 }
 
-/** The "Edit" button of a listing: its dialog over the list (every market of the item). */
+/** The "Edit" button of a listing: its dialog over the list. */
 function EditButton({ row, open }: { row: SaleRow; open: OpenSell }) {
   return (
     <Button asChild variant="ghost" size="sm" className="h-8 px-2">
       <PlainLink to="." search={open(row.item_id)} state={DIALOG_STATE} resetScroll={false}
-        aria-label={`Edit ${row.name} on ${marketName(row.market)}`} title="Edit listing">
+        aria-label={`Edit ${row.name}`} title="Edit listing">
         <PencilIcon />
       </PlainLink>
     </Button>
@@ -149,7 +141,7 @@ const columns = (open: OpenSell, rows: SaleRow[], sel: Selection, sets: string[]
           checked={all ? true : some ? "indeterminate" : false} onCheckedChange={(c) => sel.setAll(c === true)} />
       ),
       cell: ({ row: { original: r } }) => (
-        <Checkbox aria-label={`Select ${r.name} on ${marketName(r.market)}`} checked={sel.selected.has(keyOf(r))}
+        <Checkbox aria-label={`Select ${r.name}`} checked={sel.selected.has(keyOf(r))}
           onCheckedChange={(c) => sel.toggle(keyOf(r), c === true)} />
       ),
     },
@@ -164,7 +156,6 @@ const columns = (open: OpenSell, rows: SaleRow[], sel: Selection, sets: string[]
         </div>
       ),
     },
-    { id: "market", header: "Market", meta: { sort: "market", filters: [MARKET_FILTER] }, cell: ({ row: { original: r } }) => <MarketBadge market={r.market} /> },
     { id: "qty", header: "Qty", accessorKey: "quantity", meta: { sort: "qty", filters: [{ kind: "range", param: "qty", label: "Qty" }], align: "right", className: "text-right font-mono text-[13px] tabular-nums" } },
     {
       id: "price", header: "Your price", meta: { sort: "price", filters: [{ kind: "range", param: "price", label: "Your price" }], align: "right", className: "text-right font-mono text-[13px] font-medium tabular-nums" },
@@ -172,7 +163,7 @@ const columns = (open: OpenSell, rows: SaleRow[], sel: Selection, sets: string[]
     },
     {
       id: "market_price", header: "Market price", meta: { sort: "market_price", filters: [{ kind: "range", param: "market_price", label: "Market price" }], className: "text-[13px]" },
-      cell: ({ row: { original: r } }) => <MarketPrices readings={readingsOf(r)} compact />,
+      cell: ({ row: { original: r } }) => <MarketPrices reading={readingOf(r)} compact />,
     },
     {
       id: "vs_market", header: "vs market", meta: { sort: "vs_market", filters: [{ kind: "range", param: "vs_market", label: "vs market (%)" }], align: "right", className: "text-right font-mono text-[13px] font-medium tabular-nums" },
@@ -190,29 +181,21 @@ const columns = (open: OpenSell, rows: SaleRow[], sel: Selection, sets: string[]
   ];
 };
 
-/** "11,306 Cardmarket · 8,940 CardTrader": a stat of every market. */
-function perMarket(byMarket: Listings["by_market"], value: (s: ListingStats) => string) {
-  return MARKETS.map((m) => `${value(byMarket[m])} ${marketName(m)}`).join(" · ");
-}
-
-/** The KPI strip: one bordered box split in cells on a desktop, small cards on a phone. With every market each cell
- * shows the split per market; with one market its own numbers. */
-function Kpis({ data, market }: { data: Listings; market: Market | "" }) {
-  const stats = market ? data.by_market[market] : data.stats;
-  const split = (value: (s: ListingStats) => string, fallback: string) => (market ? fallback : perMarket(data.by_market, value));
-  const on = market ? `on ${marketName(market)}` : "";
+/** The KPI strip: one bordered box split in cells on a desktop, small cards on a phone. */
+function Kpis({ data }: { data: Listings }) {
+  const stats = data.stats;
   return (
     <section
       aria-label="Sales summary"
       className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-0 overflow-hidden rounded-lg border border-line bg-card"
     >
-      <Kpi label="Live listings" value={intcomma(stats.active)} sub={split((s) => intcomma(s.active), on)} />
-      <Kpi label="Listed value" value={euro(stats.value, 0)} sub={split((s) => euro(s.value, 0), "at your prices")} />
+      <Kpi label="Live listings" value={intcomma(stats.active)} sub="on CardTrader" />
+      <Kpi label="Listed value" value={euro(stats.value, 0)} sub="at your prices" />
       <Kpi label="Underpriced" value={intcomma(stats.below_market ?? 0)}
-        sub={!stats.below_market ? "none under their market price" : split((s) => intcomma(s.below_market ?? 0), "under their market price")}
+        sub={!stats.below_market ? "none under their market price" : "under their market price"}
         tone={stats.below_market ? "danger" : undefined} />
       <Kpi label="To publish" value={intcomma(stats.to_publish)}
-        sub={!stats.to_publish ? "all up to date" : split((s) => intcomma(s.to_publish), "changes waiting")}
+        sub={!stats.to_publish ? "all up to date" : "changes waiting"}
         tone={stats.to_publish ? "warn" : undefined} />
     </section>
   );
@@ -230,12 +213,9 @@ function Kpi({ label, value, sub, tone }: { label: string; value: string; sub: s
   );
 }
 
-/** The bulk actions on the selected listings: one call per market (the API takes item ids and a market). */
-function bulkByMarket(rows: SaleRow[], action: BulkListingAction) {
-  const markets = MARKETS.filter((m) => rows.some((r) => r.market === m));
-  return Promise.all(markets.map((market) =>
-    bulkListings({ ids: rows.filter((r) => r.market === market).map((r) => r.item_id), market, action }),
-  )).then((results) => ({ messages: results.flatMap((r): Msg[] => r.messages) }));
+/** The bulk actions on the selected listings (the API takes item ids). */
+function bulkAction(rows: SaleRow[], action: BulkListingAction) {
+  return bulkListings({ ids: rows.map((r) => r.item_id), action });
 }
 
 /** The selected listings as the items the Reprice dialog takes: one per item, with its selected listings. */
@@ -245,7 +225,7 @@ export function repriceRows(rows: SaleRow[]): RepriceRow[] {
     const item = items.get(r.item_id) ?? { id: r.item_id, quantity: 0, listing_price: null, listings: [] };
     item.quantity = Math.max(item.quantity, r.quantity);
     if (r.price !== null && (item.listing_price === null || Number(r.price) < Number(item.listing_price))) item.listing_price = r.price;
-    item.listings.push({ market: r.market, status: r.status, price: r.price });
+    item.listings.push({ market: "ct", status: r.status, price: r.price });
     items.set(r.item_id, item);
   }
   return [...items.values()];
@@ -254,7 +234,7 @@ export function repriceRows(rows: SaleRow[]): RepriceRow[] {
 /** The dark bar over the table while listings are selected: Reprice…, Pause, Resume, Delete. */
 function BulkBar({ rows, onDone }: { rows: SaleRow[]; onDone: () => void }) {
   const [reprice, setReprice] = useState(false);
-  const run = useAction((action: BulkListingAction) => bulkByMarket(rows, action));
+  const run = useAction((action: BulkListingAction) => bulkAction(rows, action));
   const act = (action: BulkListingAction) => run.mutate(action, { onSuccess: onDone });
   function confirmDelete() {
     if (window.confirm(`Delete ${rows.length} ${pluralize(rows.length, "listing", "listings")}?`)) act("delete");
@@ -278,10 +258,10 @@ function BulkBar({ rows, onDone }: { rows: SaleRow[]; onDone: () => void }) {
 const NO_KEYS: ReadonlySet<string> = new Set();
 
 /** ListingsSyncError: CardTrader failing (or never synced) means these listings aren't kept in sync. */
-function SyncBanner({ market }: { market: ConnectionStatus | undefined }) {
-  const failed = market?.connected && market.status === "error";
-  if (market?.connected && !failed) return null;
-  const since = failed && market.last_sync ? ` Last sync ${naturaltime(market.last_sync)}.` : "";
+function SyncBanner({ connection }: { connection: ConnectionStatus | undefined }) {
+  const failed = connection?.connected && connection.status === "error";
+  if (connection?.connected && !failed) return null;
+  const since = failed && connection.last_sync ? ` Last sync ${naturaltime(connection.last_sync)}.` : "";
   return (
     <div
       role="alert"
@@ -315,14 +295,12 @@ function SyncBanner({ market }: { market: ConnectionStatus | undefined }) {
   );
 }
 
-/** Listings (was ledger/sale.html): what is on sale on Cardmarket and CardTrader. */
+/** Listings (was ledger/sale.html): what is on sale on CardTrader. */
 export default function SalePage() {
   useDocumentTitle("Listings");
   const search = route.useSearch();
   const { sell: _sell, ...filters } = search;
   const params = toParams(filters);
-  const markets = parseList(search.market);
-  const market = markets.length === 1 ? (markets[0] as Market) : ""; // per-market KPIs only for exactly one market
   const query = useQuery({
     queryKey: ["listings", params.toString()], queryFn: () => getListings(params),
     placeholderData: (prev) => prev,
@@ -375,7 +353,7 @@ export default function SalePage() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h1 className="m-0 text-[22px] font-semibold tracking-[-.01em]">Listings</h1>
-          <span className="text-[13px] text-muted-foreground">What is on Cardmarket and CardTrader: your price against the market, and what the next sync publishes.</span>
+          <span className="text-[13px] text-muted-foreground">What is on CardTrader: your price against the market, and what the next sync publishes.</span>
         </div>
         <div className="flex flex-wrap items-center gap-2 [&_form]:m-0">
           <SearchBox id="q" label="Search listings" placeholder="Search name or set code"
@@ -383,7 +361,7 @@ export default function SalePage() {
         </div>
       </header>
 
-      <Kpis data={query.data} market={market} />
+      <Kpis data={query.data} />
 
       <nav className="-mt-2 flex flex-wrap gap-1 border-b border-line" aria-label="Filter by status">
         {TABS.map(([value, label]) => (
@@ -395,7 +373,7 @@ export default function SalePage() {
         ))}
       </nav>
 
-      {me.data && <SyncBanner market={cardtrader} />}
+      {me.data && <SyncBanner connection={cardtrader} />}
 
       <section aria-label="Cards for sale" className="flex flex-col gap-2">
         {selectedRows.length > 0 && <BulkBar rows={selectedRows} onDone={() => setSelected(NO_KEYS)} />}

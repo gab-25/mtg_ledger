@@ -100,27 +100,22 @@ describe("Field, Badge, StatTile", () => {
 
 describe("MarketPrices", () => {
   const now = new Date("2026-12-05T12:00:00Z");
-  it("shows price, offers and age per reading", () => {
-    render(
-      <MarketPrices
-        now={now}
-        readings={[
-          { market: "cm", price: "1.50", offers: 4, at: "2026-12-05T09:00:00Z" },
-          { market: "ct", price: null, offers: 0, at: "2026-12-05T09:00:00Z" },
-        ]}
-      />,
-    );
+  it("shows price, offers and age of the reading", () => {
+    render(<MarketPrices now={now} reading={{ price: "1.50", offers: 4, at: "2026-12-05T09:00:00Z" }} />);
     expect(screen.getByText("€1.50")).toBeInTheDocument();
     expect(screen.getByText(/4 offers/)).toBeInTheDocument();
-    expect(screen.getByText("no offer")).toBeInTheDocument();
-    expect(screen.getAllByText(/3 hours ago/)).toHaveLength(2);
+    expect(screen.getByText(/3 hours ago/)).toBeInTheDocument();
     const title = screen.getByText("€1.50").closest("div")?.getAttribute("title");
     expect(title?.replace(/\u00a0/g, " ")).toBe("Lowest offer of other sellers, same condition, language and foil · read 3 hours ago");
   });
-  it("shows a dash without readings and hides offers when compact", () => {
-    const { rerender } = render(<MarketPrices readings={[]} />);
+  it("says no offer for a reading without a price", () => {
+    render(<MarketPrices now={now} reading={{ price: null, offers: 0, at: "2026-12-05T09:00:00Z" }} />);
+    expect(screen.getByText("no offer")).toBeInTheDocument();
+  });
+  it("shows a dash without a reading and hides offers when compact", () => {
+    const { rerender } = render(<MarketPrices reading={null} />);
     expect(screen.getByText("—")).toBeInTheDocument();
-    rerender(<MarketPrices compact now={now} readings={[{ market: "cm", price: "2.00", offers: 3, at: null }]} />);
+    rerender(<MarketPrices compact now={now} reading={{ price: "2.00", offers: 3, at: null }} />);
     expect(screen.queryByText(/offers/)).toBeNull();
   });
 });

@@ -149,14 +149,14 @@ describe("PurchasesPage", () => {
     await waitFor(() => expect(api.updatePurchase).toHaveBeenCalledWith(12, { notes: "Two binders. Check foils." }));
   });
 
-  it("List N cards asks on which markets, then lists the lot", async () => {
+  it("List N cards asks for confirmation, then lists the lot without markets", async () => {
     renderPage("/purchases?lot=12");
     const aside = await screen.findByRole("complementary", { name: "Lot detail" });
     await userEvent.click(await within(aside).findByRole("button", { name: "List 1,174 cards" }));
     const form = within(aside).getByRole("form", { name: "List the lot" });
-    await userEvent.click(within(form).getByRole("checkbox", { name: /Cardmarket/ }));
+    expect(within(form).queryByRole("checkbox")).toBeNull();
     await userEvent.click(within(form).getByRole("button", { name: "List 1,174 cards" }));
-    await waitFor(() => expect(api.listLot).toHaveBeenCalledWith(12, ["ct"]));
+    await waitFor(() => expect(api.listLot).toHaveBeenCalledWith(12));
     expect(await screen.findByText("Done.")).toBeInTheDocument();
   });
 

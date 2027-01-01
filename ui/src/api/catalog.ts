@@ -1,5 +1,5 @@
 // /api/catalog/: every printing of the catalog, cards and sealed, with the user's copies and Scryfall's EUR prices
-// (stored at each catalog update; a listing's market price comes from the market sync, not from here).
+// (stored at each catalog update; a listing's market price comes from the sync, not from here).
 import type { Page } from "./collection";
 import { queryString, request } from "./client";
 import type { PrintingKind } from "./types";

@@ -200,23 +200,21 @@ describe("CollectionPage", () => {
     expect(cell("Close", "Age")).toHaveTextContent("133d");
   });
 
-  it("the listing column: a market tag and a state per listing (Live, Underpriced, To publish, Paused, Error), else Not listed", async () => {
-    const reading = (market: "cm" | "ct", price: string) => ({ market, price, offers: 3, at: null });
+  it("the listing column: the state of the listing (Live, Underpriced, To publish, Paused, Error), else Not listed", async () => {
+    const reading = (price: string) => ({ price, offers: 3, at: null });
     vi.mocked(api.getCollection).mockResolvedValue(collection({
       results: [
         row({ id: 1, name: "Live one", badge: { label: "For sale", tone: "gold" }, market_price: "10.00", listing_price: "10.00",
-          listings: [{ market: "cm", status: "published", price: "10.00" }, { market: "ct", status: "sold", price: "11.00" }],
-          market: [reading("cm", "10.00")] }),
+          listing: { status: "published", price: "10.00" }, market_reading: reading("10.00") }),
         row({ id: 2, name: "Cheap one", badge: { label: "For sale", tone: "gold" }, market_price: "10.00", listing_price: "9.00",
-          listings: [{ market: "cm", status: "published", price: "9.00" }], market: [reading("cm", "10.00")] }),
-        // Under CardTrader's price, though not under the lowest market price (Cardmarket's): each listing against its own market.
-        row({ id: 6, name: "Under on one", badge: { label: "For sale", tone: "gold" }, market_price: "1.00", listing_price: "1.00",
-          listings: [{ market: "cm", status: "published", price: "1.00" }, { market: "ct", status: "published", price: "2.00" }],
-          market: [reading("cm", "1.00"), reading("ct", "2.55")] }),
-        row({ id: 3, name: "Queued one", badge: { label: "Sync pending", tone: "pending" }, listing_price: "12.00",
-          listings: [{ market: "ct", status: "to_publish", price: "12.00" }] }),
+          listing: { status: "published", price: "9.00" }, market_reading: reading("10.00") }),
+        row({ id: 6, name: "Queued one", badge: { label: "Sync pending", tone: "pending" }, listing_price: "12.00",
+          listing: { status: "to_publish", price: "12.00" } }),
+        row({ id: 3, name: "Paused one", badge: { label: "For sale", tone: "gold" },
+          listing: { status: "paused", price: "5.00" } }),
         row({ id: 7, name: "Odd one", badge: { label: "For sale", tone: "gold" },
-          listings: [{ market: "cm", status: "paused", price: "5.00" }, { market: "ct", status: "error", price: "5.00" }] }),
+          listing: { status: "error", price: "5.00" }, market_reading: reading("1.00") }),
+        row({ id: 8, name: "Sold one", listing: { status: "sold", price: "5.00" } }),
         row({ id: 4, name: "Kept one" }),
       ],
     }));
@@ -224,14 +222,15 @@ describe("CollectionPage", () => {
     const table = await screen.findByRole("table");
     const listing = (name: string) => within(within(table).getByText(name).closest("tr")!).getByTitle(`Listing of ${name}`);
     const states = (name: string) =>
-      [...listing(name).querySelectorAll("[data-tone]")].map((pill) => [pill.closest("[data-market]")?.getAttribute("data-market") ?? "", pill.textContent, pill.getAttribute("data-tone")]);
-    expect(states("Live one")).toEqual([["cm", "Cardmarket: Live", "ok"]]); // a sold listing is not on sale
-    expect(states("Cheap one")).toEqual([["cm", "Cardmarket: Underpriced", "warn"]]);
-    expect(states("Under on one")).toEqual([["cm", "Cardmarket: Live", "ok"], ["ct", "CardTrader: Underpriced", "warn"]]);
-    expect(states("Queued one")).toEqual([["ct", "CardTrader: To publish", "warn"]]);
-    expect(states("Odd one")).toEqual([["cm", "Cardmarket: Paused", "off"], ["ct", "CardTrader: Error", "bad"]]);
-    expect(states("Kept one")).toEqual([["", "Not listed", "off"]]);
-    expect(within(listing("Live one")).getByLabelText("Cardmarket")).toHaveTextContent("CM");
+      [...listing(name).querySelectorAll("[data-tone]")].map((pill) => [pill.textContent, pill.getAttribute("data-tone")]);
+    expect(states("Live one")).toEqual([["Live", "ok"]]);
+    expect(states("Cheap one")).toEqual([["Underpriced", "warn"]]);
+    expect(states("Queued one")).toEqual([["To publish", "warn"]]);
+    expect(states("Paused one")).toEqual([["Paused", "off"]]);
+    expect(states("Odd one")).toEqual([["Error", "bad"]]); // an error is never "Underpriced"
+    expect(states("Sold one")).toEqual([["Not listed", "off"]]); // a sold listing is not on sale
+    expect(states("Kept one")).toEqual([["Not listed", "off"]]);
+    expect(listing("Live one").querySelector("[data-market]")).toBeNull();
     expect(listing("Kept one")).toHaveAttribute("href", "/inventory?sell=4");
   });
 
@@ -324,7 +323,7 @@ describe("CollectionPage", () => {
   it("a listing under its market price is Underpriced even when the server's gap rounds to 0.0", async () => {
     vi.mocked(api.getCollection).mockResolvedValue(collection({
       results: [row({ name: "Penny under", badge: { label: "For sale", tone: "gold" }, listing_price: "99.99", vs_market: "0.0",
-        listings: [{ market: "cm", status: "published", price: "99.99" }], market: [{ market: "cm", price: "100.00", offers: 3, at: null }] })],
+        listing: { status: "published", price: "99.99" }, market_reading: { price: "100.00", offers: 3, at: null } })],
     }));
     renderPage("/inventory");
     const table = await screen.findByRole("table");
@@ -629,7 +628,7 @@ describe("CollectionPage", () => {
   it("the margin from the server, as it computed it", async () => {
     vi.mocked(api.getCollection).mockResolvedValue(collection({
       results: [row({ id: 1, name: "Server", cost: null, listing_price: "9.00", vs_market: "-10.0", margin: "50",
-        listings: [{ market: "cm", status: "published", price: "9.00" }], market: [], badge: { label: "For sale", tone: "gold" } })],
+        listing: { status: "published", price: "9.00" }, market_reading: null, badge: { label: "For sale", tone: "gold" } })],
     }));
     renderPage("/inventory");
     const table = await screen.findByRole("table");
@@ -770,7 +769,7 @@ describe("CollectionPage", () => {
 
   describe("bulk actions", () => {
     const rows = () => [
-      row({ id: 7, name: "Thoughtseize", quantity: 3, cost: "9.00", listing_price: "11.00", listings: [{ market: "ct", status: "published", price: "11.00" }] }),
+      row({ id: 7, name: "Thoughtseize", quantity: 3, cost: "9.00", listing_price: "11.00", listing: { status: "published", price: "11.00" } }),
       row({ id: 8, name: "Grief", quantity: 2, listing_price: null }),
       row({ id: 9, name: "Solitude", quantity: 1 }),
     ];
@@ -816,24 +815,19 @@ describe("CollectionPage", () => {
       const bar = await selectTwo();
       expect(within(bar).queryByRole("button", { name: /trend/i })).toBeNull();
       expect(within(bar).getAllByRole("button").map((b) => b.textContent)).toEqual(
-        ["List on…", "Move location", "Delete"],
+        ["List for sale", "Move location", "Delete"],
       );
     });
 
-    it("List on… asks the markets and lists the selection there at the rules' price", async () => {
+    it("List for sale lists the selection at the rules' price, with no market to choose", async () => {
       const bar = await selectTwo();
-      await userEvent.click(within(bar).getByRole("button", { name: "List on…" }));
-      const dialog = await screen.findByRole("dialog", { name: "List on…" });
+      await userEvent.click(within(bar).getByRole("button", { name: "List for sale" }));
+      const dialog = await screen.findByRole("dialog", { name: "List for sale" });
       expect(dialog).toHaveTextContent("at the price your rules set, or priced at the next sync from the market");
       expect(dialog).not.toHaveTextContent(/trend/i);
-      expect(within(dialog).getByRole("checkbox", { name: "CardTrader" })).toBeChecked();
-      expect(within(dialog).getByRole("checkbox", { name: "Cardmarket" })).not.toBeChecked();
-      await userEvent.click(within(dialog).getByRole("checkbox", { name: "CardTrader" }));
-      expect(within(dialog).getByRole("button", { name: "List" })).toBeDisabled();
-      await userEvent.click(within(dialog).getByRole("checkbox", { name: "Cardmarket" }));
-      await userEvent.click(within(dialog).getByRole("checkbox", { name: "CardTrader" }));
+      expect(within(dialog).queryByRole("checkbox")).toBeNull();
       await userEvent.click(within(dialog).getByRole("button", { name: "List" }));
-      expect(api.bulkUpdate).toHaveBeenCalledWith({ ids: [7, 8], action: "list", markets: ["cm", "ct"] });
+      expect(api.bulkUpdate).toHaveBeenCalledWith({ ids: [7, 8], action: "list" });
       await expectCleared();
     });
 

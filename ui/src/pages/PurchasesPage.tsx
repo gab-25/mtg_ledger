@@ -13,19 +13,16 @@ import {
 import DataTable, { TableFoot, type FilterSpec } from "../components/DataTable";
 import { ChoiceSelect, Errors } from "../components/Field";
 import { PageHead } from "../components/Header";
-import MarketBadge, { marketName, type Market } from "../components/MarketBadge";
 import PageState from "../components/PageState";
 import Pager from "../components/Pager";
 import StatusPill, { tabClass, type Tone } from "../components/StatusPill";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { NUM } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import { dateLong, euro, intcomma, pluralize } from "../format";
 import { DIALOG_STATE, useDialogParam } from "../hooks/useDialogParam";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
-import { useMe } from "../hooks/useMe";
 import PurchaseDialog, { PAID_BY_LABEL } from "./PurchaseDialog";
 
 /* ---------------------------------------------------------------- vocabulary shared with the dialog */
@@ -305,17 +302,13 @@ function Progress({ label, value, total }: { label: string; value: number; total
   );
 }
 
-/** "List N cards": on which markets, then the server lists the unlisted items at the rules' prices. */
+/** "List N cards": the server lists the unlisted items at the rules' prices. */
 function ListForm({ lot, onDone }: { lot: LotDetail; onDone: () => void }) {
-  const { data: me } = useMe();
-  const connected: Market[] = me?.connection.connected ? ["ct"] : [];
-  const [markets, setMarkets] = useState<Market[]>(connected.length ? connected : ["cm", "ct"]);
-  const list = useAction((chosen: Market[]) => listLot(lot.id, chosen));
-  const toggle = (m: Market, on: boolean) => setMarkets((all) => (on ? [...all.filter((x) => x !== m), m] : all.filter((x) => x !== m)));
+  const list = useAction(() => listLot(lot.id));
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (markets.length) list.mutate(markets, { onSuccess: onDone });
+    list.mutate(undefined, { onSuccess: onDone });
   }
 
   return (
@@ -323,18 +316,7 @@ function ListForm({ lot, onDone }: { lot: LotDetail; onDone: () => void }) {
       <span className="text-[12.5px] text-muted-foreground">
         At the price your rules set, or priced at the next sync from the market; they go live at the next sync.
       </span>
-      <div className="flex flex-wrap gap-4">
-        {(["cm", "ct"] as Market[]).map((m) => (
-          <div key={m} className="flex items-center gap-2">
-            <Checkbox id={`list-${lot.id}-${m}`} checked={markets.includes(m)} onCheckedChange={(v) => toggle(m, v === true)} />
-            <Label htmlFor={`list-${lot.id}-${m}`} className="flex items-center gap-1.5">
-              <MarketBadge market={m} /> {marketName(m)}
-            </Label>
-          </div>
-        ))}
-      </div>
-      <Errors errors={fieldErrors(list.error, "markets")} />
-      <Button type="submit" variant="primary" size="sm" className="self-start" disabled={!markets.length || list.isPending}>
+      <Button type="submit" variant="primary" size="sm" className="self-start" disabled={list.isPending}>
         List {intcomma(lot.unlisted)} card{pluralize(lot.unlisted)}
       </Button>
     </form>

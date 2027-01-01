@@ -45,16 +45,16 @@ async function dialogAt(path: string, name = "Thoughtseize") {
 }
 
 describe("ItemDialog", () => {
-  it("shows the market price read on each market of its listings", async () => {
+  it("shows the market price read for its listing", async () => {
     const read = new Date(Date.now() - 3 * 3_600_000).toISOString();
     vi.mocked(api.getItem).mockResolvedValue(collectionItem({
       has_listing: true, market_price: "10.00",
-      market: [{ market: "cm", price: "10.00", offers: 14, at: read }, { market: "ct", price: null, offers: 0, at: read }],
+      market_reading: { price: "10.00", offers: 14, at: read },
     }));
     const dialog = await dialogAt("/inventory?edit=7");
     const market = within(dialog).getByRole("group", { name: "Market price" });
-    expect(within(market).getByLabelText("Cardmarket").closest("div")).toHaveTextContent("€10.00· 14 offers· 3 hours ago");
-    expect(within(market).getByLabelText("CardTrader").closest("div")).toHaveTextContent("no offer");
+    expect(market).toHaveTextContent("€10.00· 14 offers· 3 hours ago");
+    expect(within(market).queryByLabelText("Cardmarket")).toBeNull();
   });
 
   it("a listing never read shows a dash", async () => {

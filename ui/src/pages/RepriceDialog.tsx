@@ -3,7 +3,7 @@ import { useState, type FormEvent } from "react";
 import { fieldErrors, useAction } from "../actions";
 import type { CollectionRow } from "../api/collection";
 import { adhocReprice, type AdhocFields, type AdhocMode, type AdhocPreview } from "../api/repricing";
-import type { Market } from "../api/sale";
+import type { ListingStatus, Market } from "../api/sale";
 import MarketBadge, { marketName } from "../components/MarketBadge";
 import Field, { ChoiceSelect, Errors } from "../components/Field";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
@@ -41,11 +41,13 @@ const UNITS: [NonNullable<AdhocFields["unit"]>, string][] = [["pct", "%"], ["eur
 const PREVIEW_DEBOUNCE_MS = 300;
 
 /** The listing of a row on a market, if active (a sold one is not on sale any more). */
-export const listingOn = (r: Pick<CollectionRow, "listings">, market: Market) =>
+export const listingOn = (r: Pick<RepriceRow, "listings">, market: Market) =>
   r.listings.find((l) => l.market === market && l.status !== "sold");
 
 /** What the dialog reads of a selected item: the Inventory's rows, or the Listings' grouped by item (`repriceRows`). */
-export type RepriceRow = Pick<CollectionRow, "id" | "quantity" | "listing_price" | "listings">;
+export type RepriceRow = Pick<CollectionRow, "id" | "quantity" | "listing_price"> & {
+  listings: { market: Market; status: ListingStatus; price: string | null }[];
+};
 
 type Props = {
   /** The selected items. */

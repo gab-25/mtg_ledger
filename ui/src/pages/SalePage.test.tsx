@@ -19,7 +19,7 @@ const STATUSES: [string, string][] = [
 
 function sale(over: Partial<SaleRow> = {}): SaleRow {
   return {
-    item_id: 7, market: "ct", name: "Counterspell", set_code: "DMR", condition: "NM", language: "EN", foil: false, quantity: 1,
+    item_id: 7, name: "Counterspell", set_code: "DMR", condition: "NM", language: "EN", foil: false, quantity: 1,
     price: "0.80", status: "to_publish", error_message: "", listed_at: null, badge: { label: "To publish", tone: "pending" },
     market_price: null, market_offers: null, market_price_at: null, vs_market: null, ...over,
   };
@@ -28,11 +28,7 @@ function sale(over: Partial<SaleRow> = {}): SaleRow {
 function listings(over: Partial<Listings> = {}): Listings {
   return {
     stats: { active: 4, value: "123.40", sold_month: 2, to_publish: 1, paused: 0, error: 0, below_market: 0 },
-    market: "", status: "", below_market: false, results: [sale()],
-    by_market: {
-      cm: { active: 1, value: "23.40", sold_month: 0, to_publish: 0, paused: 0, error: 0, below_market: 0 },
-      ct: { active: 3, value: "100.00", sold_month: 2, to_publish: 1, paused: 0, error: 0, below_market: 0 },
-    },
+    status: "", below_market: false, results: [sale()],
     ...over,
   };
 }
@@ -63,14 +59,13 @@ describe("SalePage", () => {
     expect(await screen.findByRole("heading", { name: "Listings" })).toBeInTheDocument();
     const stats = screen.getByRole("region", { name: "Sales summary" });
     expect(within(stats).getByText("€123")).toBeInTheDocument();
-    expect(within(stats).getByText("1 Cardmarket · 3 CardTrader")).toBeInTheDocument();
-    expect(within(stats).getByText("€23 Cardmarket · €100 CardTrader")).toBeInTheDocument();
-    expect(within(stats).getByText("0 Cardmarket · 1 CardTrader")).toBeInTheDocument();
+    expect(within(stats).getByText("on CardTrader")).toBeInTheDocument();
+    expect(within(stats).queryByText(/Cardmarket/)).not.toBeInTheDocument();
     expect(within(stats).getByText("1")).toHaveAttribute("data-tone", "warn");
     expect(screen.queryByRole("button", { name: /^Sync/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Publish/ })).not.toBeInTheDocument();
     const table = screen.getByRole("table");
-    for (const header of ["Card", "Market", "Qty", "Your price", "Market price", "Listed", "Status", "Actions"]) {
+    for (const header of ["Card", "Qty", "Your price", "Market price", "Listed", "Status", "Actions"]) {
       expect(within(table).getByRole("columnheader", { name: new RegExp(`^${header}(,|$)`) })).toBeInTheDocument();
     }
     const names = within(table).getAllByRole("columnheader").map((h) => h.textContent);
@@ -78,10 +73,10 @@ describe("SalePage", () => {
     const [, row] = within(table).getAllByRole("row");
     expect(within(row).getByText("Counterspell")).toBeInTheDocument();
     expect(within(row).getByText("DMR · NM · EN")).toBeInTheDocument();
-    expect(within(row).getByLabelText("CardTrader")).toHaveAttribute("data-market", "ct");
+    expect(row.querySelector("[data-market]")).toBeNull();
     expect(within(row).getByText("€0.80")).toBeInTheDocument();
     expect(within(row).getByText("To publish")).toHaveAttribute("data-tone", "warn");
-    const edit = within(row).getByRole("link", { name: "Edit Counterspell on CardTrader" });
+    const edit = within(row).getByRole("link", { name: "Edit Counterspell" });
     expect(edit).toHaveAttribute("href", "/sale?sell=7");
     expect(screen.getByRole("link", { name: "All" })).toHaveAttribute("aria-current", "true");
     expect(screen.getByText("Showing 1 listing")).toBeInTheDocument();
@@ -113,26 +108,16 @@ describe("SalePage", () => {
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/sale$/));
   });
 
-  it("the Market column replaces the market switch: one market's KPIs, totals with two, kept by the tabs", async () => {
+  it("has no Market column, market switch or market filter; a saved ?market= is ignored", async () => {
     vi.mocked(api.getListings).mockResolvedValue(listings());
-    const user = userEvent.setup();
-    renderPage("/sale/?status=published", <Probe />);
+    renderPage("/sale/?market=cm", <Probe />);
     await screen.findByRole("table");
     expect(screen.queryByRole("radiogroup", { name: "Market" })).not.toBeInTheDocument();
-    vi.mocked(api.getListings).mockResolvedValue(listings({
-      market: "ct", status: "published", results: [sale()],
-      by_market: { cm: ZERO, ct: { active: 1, value: "23.40", sold_month: 0, to_publish: 0, paused: 0, error: 0, below_market: 0 } },
-    }));
-    await user.click(screen.getByRole("button", { name: /^Market, / }));
-    await user.click(await screen.findByRole("checkbox", { name: "CardTrader" }));
-    await user.click(screen.getByRole("button", { name: "Apply" }));
-    await vi.waitFor(() => expect(api.getListings).toHaveBeenLastCalledWith(new URLSearchParams("status=published&market=ct")));
+    expect(within(screen.getByRole("table")).getAllByRole("columnheader").map((h) => h.textContent)).not.toContain("Market");
+    expect(screen.queryByRole("button", { name: /^Market, / })).not.toBeInTheDocument();
+    expect(api.getListings).toHaveBeenLastCalledWith(new URLSearchParams());
     const stats = screen.getByRole("region", { name: "Sales summary" });
-    expect(await within(stats).findByText("on CardTrader")).toBeInTheDocument();
-    expect(within(stats).getByText("€23")).toBeInTheDocument();
-    expect(within(stats).getByText("all up to date")).toBeInTheDocument();
-    const tabs = screen.getByRole("navigation", { name: "Filter by status" });
-    expect(within(tabs).getByRole("link", { name: "Errors" })).toHaveAttribute("href", "/sale?status=error&market=ct");
+    expect(stats).not.toHaveTextContent(/Cardmarket/);
   });
 
   it("to publish tab: its own status, between Live and Paused", async () => {
@@ -149,10 +134,6 @@ describe("SalePage", () => {
     vi.mocked(api.getListings).mockResolvedValue(listings({
       below_market: true,
       stats: { active: 4, value: "123.40", sold_month: 2, to_publish: 1, paused: 0, error: 0, below_market: 3 },
-      by_market: {
-        cm: { active: 1, value: "23.40", sold_month: 0, to_publish: 0, paused: 0, error: 0, below_market: 1 },
-        ct: { active: 3, value: "100.00", sold_month: 2, to_publish: 1, paused: 0, error: 0, below_market: 2 },
-      },
       results: [sale({ price: "9.00", market_price: "10.00", market_offers: 3, vs_market: "-10.0" })],
     }));
     renderPage("/sale?status=published", <Probe />);
@@ -166,7 +147,7 @@ describe("SalePage", () => {
     expect(within(tabs).getByRole("link", { name: "All" })).toHaveAttribute("href", "/sale");
     const stats = screen.getByRole("region", { name: "Sales summary" });
     const kpi = within(stats).getByText("Underpriced").parentElement!;
-    expect(kpi).toHaveTextContent(/^Underpriced31 Cardmarket · 2 CardTrader$/);
+    expect(kpi).toHaveTextContent(/^Underpriced3under their market price$/);
     expect(within(kpi).getByText("3")).toHaveAttribute("data-tone", "danger");
     expect(within(stats).queryByText("Sold this month")).toBeNull();
     const table = screen.getByRole("table");
@@ -304,7 +285,7 @@ describe("SalePage", () => {
     vi.mocked(api.getListings).mockResolvedValue(listings({
       status: "error",
       results: [sale({
-        market: "cm", status: "error", error_message: "Price below the €0.02 minimum.", listed_at: "2026-11-23T08:00:00Z",
+        status: "error", error_message: "Price below the €0.02 minimum.", listed_at: "2026-11-23T08:00:00Z",
         badge: { label: "Rejected", tone: "danger" },
       })],
     }));
@@ -341,23 +322,21 @@ describe("SalePage", () => {
     expect(within(row).getAllByText(/no certain CardTrader blueprint/)).toHaveLength(1);
   });
 
-  it("selected listings are paused, resumed or deleted per market", async () => {
+  it("selected listings are paused, resumed or deleted in one call", async () => {
     vi.mocked(api.getListings).mockResolvedValue(listings({
-      results: [sale({ market: "cm" }), sale({ market: "ct" }), sale({ item_id: 8, name: "Opt", market: "ct" })],
+      results: [sale(), sale({ item_id: 8, name: "Opt" })],
     }));
     vi.mocked(api.bulkListings).mockResolvedValue({ messages: [{ level: "success", text: "Paused 1 listing." }] });
     renderPage("/sale/");
     await screen.findByRole("table");
     expect(screen.queryByRole("toolbar", { name: "Bulk actions" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("checkbox", { name: "Select Counterspell on Cardmarket" }));
-    await userEvent.click(screen.getByRole("checkbox", { name: "Select Opt on CardTrader" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select Counterspell" }));
     const bar = screen.getByRole("toolbar", { name: "Bulk actions" });
-    expect(bar).toHaveTextContent("2 selected");
+    expect(bar).toHaveTextContent("1 selected");
     expect(screen.getByRole("checkbox", { name: "Select all listings" })).toHaveAttribute("data-state", "indeterminate");
     await userEvent.click(within(bar).getByRole("button", { name: "Pause" }));
-    expect(api.bulkListings).toHaveBeenCalledWith({ ids: [7], market: "cm", action: "pause" });
-    expect(api.bulkListings).toHaveBeenCalledWith({ ids: [8], market: "ct", action: "pause" });
-    expect((await screen.findAllByText("Paused 1 listing.")).length).toBe(2);
+    expect(api.bulkListings).toHaveBeenCalledWith({ ids: [7], action: "pause" });
+    expect(await screen.findByText("Paused 1 listing.")).toBeInTheDocument();
     expect(screen.queryByRole("toolbar", { name: "Bulk actions" })).not.toBeInTheDocument();
 
     vi.mocked(api.bulkListings).mockClear();
@@ -366,17 +345,16 @@ describe("SalePage", () => {
     await userEvent.click(within(screen.getByRole("toolbar", { name: "Bulk actions" })).getByRole("button", { name: "Delete" }));
     expect(api.bulkListings).not.toHaveBeenCalled();
     await userEvent.click(within(screen.getByRole("toolbar", { name: "Bulk actions" })).getByRole("button", { name: "Delete" }));
-    expect(confirm).toHaveBeenCalledWith("Delete 3 listings?");
-    expect(api.bulkListings).toHaveBeenCalledWith({ ids: [7], market: "cm", action: "delete" });
-    expect(api.bulkListings).toHaveBeenCalledWith({ ids: [7, 8], market: "ct", action: "delete" });
+    expect(confirm).toHaveBeenCalledWith("Delete 2 listings?");
+    expect(api.bulkListings).toHaveBeenCalledWith({ ids: [7, 8], action: "delete" });
   });
 
   it("Reprice… reprices the selected listings' items on their markets, previewed by the server", async () => {
     vi.mocked(api.getListings).mockResolvedValue(listings({
       results: [
-        sale({ market: "ct", price: "11.00", quantity: 3, status: "published" }),
-        sale({ item_id: 8, name: "Opt", market: "ct", price: null, quantity: 2 }),
-        sale({ item_id: 9, name: "Solitude", market: "cm" }),
+        sale({ price: "11.00", quantity: 3, status: "published" }),
+        sale({ item_id: 8, name: "Opt", price: null, quantity: 2 }),
+        sale({ item_id: 9, name: "Solitude" }),
       ],
     }));
     vi.mocked(repricing.adhocReprice).mockImplementation((async (data: repricing.AdhocFields) => data.dry_run
@@ -384,8 +362,8 @@ describe("SalePage", () => {
       : { messages: [{ level: "success", text: "Repriced 1 listing." }] }) as typeof repricing.adhocReprice);
     renderPage("/sale");
     await screen.findByRole("table");
-    await userEvent.click(screen.getByRole("checkbox", { name: "Select Counterspell on CardTrader" }));
-    await userEvent.click(screen.getByRole("checkbox", { name: "Select Opt on CardTrader" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select Counterspell" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select Opt" }));
     const bar = screen.getByRole("toolbar", { name: "Bulk actions" });
     expect(within(bar).getAllByRole("button").map((b) => b.textContent)).toEqual(["Reprice…", "Pause", "Resume", "Delete"]);
     await userEvent.click(within(bar).getByRole("button", { name: "Reprice…" }));
@@ -407,7 +385,7 @@ describe("SalePage", () => {
   });
 
   it("no listings: an empty state", async () => {
-    vi.mocked(api.getListings).mockResolvedValue(listings({ stats: ZERO, by_market: { cm: ZERO, ct: ZERO }, results: [] }));
+    vi.mocked(api.getListings).mockResolvedValue(listings({ stats: ZERO, results: [] }));
     renderPage("/sale/");
     const empty = await screen.findByText(/Press “Sell” on a card of your/);
     expect(within(empty).getByRole("link", { name: "inventory" })).toHaveAttribute("href", "/inventory");
@@ -460,7 +438,7 @@ describe("SalePage", () => {
     vi.mocked(api.getListings).mockResolvedValue(listings({
       results: [
         sale({ market_price: "0.75", market_offers: 6, market_price_at: at }),
-        sale({ item_id: 8, name: "Brainstorm", market: "cm" }),
+        sale({ item_id: 8, name: "Brainstorm" }),
       ],
     }));
     renderPage("/sale/");

@@ -124,7 +124,7 @@ async fn bulk_list_creates_unpriced_listings() {
     let h = harness().await;
     let a = id(&h, SHEOLDRED, json!({"quantity": 3})).await;
     let b = id(&h, THOUGHTSEIZE, json!({})).await;
-    let (status, body) = bulk(&h, json!([a, b, 9999]), "list", json!({"markets": ["ct"]})).await;
+    let (status, body) = bulk(&h, json!([a, b, 9999]), "list", json!({})).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
         body,
@@ -138,7 +138,7 @@ async fn bulk_list_creates_unpriced_listings() {
 }
 
 #[tokio::test]
-async fn bulk_list_defaults_to_cardtrader_and_skips_listed_and_empty_items() {
+async fn bulk_list_skips_listed_and_empty_items() {
     let h = harness().await;
     let a = id(&h, SHEOLDRED, json!({})).await;
     let b = id(&h, THOUGHTSEIZE, json!({})).await;
@@ -178,16 +178,13 @@ async fn bulk_list_defaults_to_cardtrader_and_skips_listed_and_empty_items() {
 }
 
 #[tokio::test]
-async fn bulk_list_validates_markets() {
+async fn bulk_list_ignores_a_markets_parameter() {
     let h = harness().await;
     let a = id(&h, SHEOLDRED, json!({})).await;
     let (status, body) = bulk(&h, json!([a]), "list", json!({"markets": ["xx"]})).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(
-        body,
-        json!({"markets": ["Select a valid choice. xx is not one of the available choices."]})
-    );
-    assert!(listings(&h).is_empty());
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["count"], 1);
+    assert_eq!(listings(&h).len(), 1);
 }
 
 #[tokio::test]

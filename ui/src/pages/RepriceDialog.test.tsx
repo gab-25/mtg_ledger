@@ -1,23 +1,17 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { chooseOption } from "@/test/select";
-import type { CollectionRow } from "../api/collection";
 import { ApiError } from "../api/client";
 import * as api from "../api/repricing";
 import type { AdhocPreview } from "../api/repricing";
-import { collectionRow } from "../test/fixtures";
 import { Providers } from "../test/renderPage";
-import RepriceDialog from "./RepriceDialog";
+import RepriceDialog, { type RepriceRow } from "./RepriceDialog";
 
 vi.mock("../api/repricing");
 
-const row = (over: Partial<CollectionRow> = {}): CollectionRow => collectionRow({
-  image_url: "", image_large_url: "", added_at: "2026-01-01T00:00:00Z", ...over,
-});
-
-const ROWS = [
-  row({ id: 7, name: "Thoughtseize", listing_price: "11.00", listings: [{ market: "ct", status: "published", price: "11.00" }] }),
-  row({ id: 8, name: "Urza’s Saga", quantity: 2, listing_price: "15.90", listings: [{ market: "cm", status: "published", price: "15.90" }] }),
+const ROWS: RepriceRow[] = [
+  { id: 7, quantity: 3, listing_price: "11.00", listings: [{ market: "ct", status: "published", price: "11.00" }] },
+  { id: 8, quantity: 2, listing_price: "15.90", listings: [{ market: "cm", status: "published", price: "15.90" }] },
 ];
 
 const PREVIEW: AdhocPreview = {

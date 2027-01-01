@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { ApiError } from "../api/client";
 import * as collection from "../api/collection";
 import * as api from "../api/sale";
-import type { ListingDetail, Listings, MarketListing, SaleRow } from "../api/sale";
+import type { Listing, Listings, SaleRow } from "../api/sale";
+import { collectionItem } from "../test/fixtures";
 import { mockMe, renderPage } from "../test/renderPage";
 
 vi.mock("../api/account");
@@ -16,7 +17,7 @@ const STATUSES: [string, string][] = [
 
 function sale(over: Partial<SaleRow> = {}): SaleRow {
   return {
-    item_id: 7, market: "ct", name: "Counterspell", set_code: "DMR", condition: "NM", language: "EN", foil: false, quantity: 2,
+    item_id: 7, name: "Counterspell", set_code: "DMR", condition: "NM", language: "EN", foil: false, quantity: 2,
     price: "3.00", status: "published", error_message: "", listed_at: null, badge: { label: "Published", tone: "ok" },
     market_price: null, market_offers: null, market_price_at: null, vs_market: null, ...over,
   };
@@ -25,20 +26,24 @@ function sale(over: Partial<SaleRow> = {}): SaleRow {
 const STATS = { active: 1, value: "6.00", sold_month: 0, to_publish: 0, paused: 0, error: 0, below_market: 0 };
 
 function listings(over: Partial<Listings> = {}): Listings {
-  return { stats: STATS, by_market: { cm: STATS, ct: STATS }, market: "", status: "", below_market: false, results: [sale()], ...over };
+  return { stats: STATS, status: "", below_market: false, results: [sale()], ...over };
 }
 
-const ct = (over: Partial<MarketListing> = {}): MarketListing => ({
-  market: "ct", quantity: 2, price: "3.00", status: "published", error_message: "", listed_at: null, market_listing_id: "991",
-  market_price: null, market_offers: null, market_price_at: null, ...over,
+const LINK = { product_id: null, source: null, url: null };
+
+const listing = (over: Partial<Listing> = {}): Listing => ({
+  quantity: 2, price: "3.00", status: "published", error_message: "", listed_at: null, market_listing_id: "991",
+  market_price: null, market_offers: null, market_price_at: null, market_link: LINK, ...over,
 });
 
-function detail(markets: MarketListing[] = [ct()], over: Partial<ListingDetail> = {}): ListingDetail {
-  return {
-    item: { id: 7, name: "Counterspell", set_code: "DMR", condition: "NM", language: "EN", foil: false, quantity: 2 },
-    listings: markets,
-    ...over,
-  };
+const item = (over: Partial<collection.Item> = {}) =>
+  collectionItem({ id: 7, name: "Counterspell", set_code: "DMR", condition: "NM", language: "EN", quantity: 2, has_listing: true, ...over });
+
+/** The item's listing, or none: the API answers 404. */
+function serve(l: Listing | null, over: Partial<collection.Item> = {}) {
+  vi.mocked(collection.getItem).mockResolvedValue(item(over));
+  if (l) vi.mocked(api.getListing).mockResolvedValue(l);
+  else vi.mocked(api.getListing).mockRejectedValue(new ApiError("Not found.", 404, "not_found"));
 }
 
 beforeEach(() => {
@@ -50,225 +55,163 @@ beforeEach(() => {
 async function dialogAt(path: string) {
   renderPage(path);
   const dialog = await screen.findByRole("dialog", { name: "Counterspell" });
-  await within(dialog).findByRole("region", { name: "CardTrader listing" });
+  await within(dialog).findByRole("region", { name: "Listing" });
   return dialog;
 }
 
-const section = (dialog: HTMLElement, market: "Cardmarket" | "CardTrader") => within(dialog).getByRole("region", { name: `${market} listing` });
+const section = (dialog: HTMLElement) => within(dialog).getByRole("region", { name: "Listing" });
 
 describe("ListingDialog", () => {
-  it("opens from Edit: a section per market; saves the CardTrader listing", async () => {
-    vi.mocked(api.getListing).mockResolvedValue(detail());
+  it("opens from Edit: one listing section, no market; saves the listing", async () => {
+    serve(listing());
     vi.mocked(api.saveListing).mockResolvedValue({ messages: [{ level: "success", text: "Listing for Counterspell saved." }] });
     renderPage("/sale/");
-    const link = await screen.findByRole("link", { name: "Edit Counterspell on CardTrader" });
+    const link = await screen.findByRole("link", { name: "Edit Counterspell" });
     expect(link).toHaveAttribute("href", "/sale?sell=7");
     await userEvent.click(link);
     const dialog = await screen.findByRole("dialog", { name: "Counterspell" });
     expect(within(dialog).getByText("DMR · NM · EN · 2 owned")).toBeInTheDocument();
-    const cardtrader = within(await within(dialog).findByRole("region", { name: "CardTrader listing" }));
-    expect(cardtrader.getByRole("spinbutton", { name: "Quantity" })).toHaveValue(2);
-    expect(cardtrader.getByRole("spinbutton", { name: "Price" })).toHaveValue(3);
-    expect(cardtrader.getByRole("combobox", { name: "Status" })).toHaveTextContent("Published");
-    expect(cardtrader.getByText(/Changes to a published listing are queued/)).toBeInTheDocument();
-    expect(cardtrader.getByText("Published", { selector: "[data-tone]" })).toHaveAttribute("data-tone", "ok");
-    const cardmarket = within(section(dialog, "Cardmarket"));
-    expect(cardmarket.getByText("Not listed on Cardmarket.")).toBeInTheDocument();
-    expect(cardmarket.queryByRole("spinbutton")).not.toBeInTheDocument();
-    expect(cardtrader.queryByRole("button", { name: /Save/ })).not.toBeInTheDocument(); // one Save, for every market
+    const form = within(await within(dialog).findByRole("region", { name: "Listing" }));
+    expect(within(dialog).getAllByRole("region")).toHaveLength(1);
+    expect(within(dialog).queryByText(/Cardmarket/)).not.toBeInTheDocument();
+    expect(form.getByRole("spinbutton", { name: "Quantity" })).toHaveValue(2);
+    expect(form.getByRole("spinbutton", { name: "Price" })).toHaveValue(3);
+    expect(form.getByRole("combobox", { name: "Status" })).toHaveTextContent("Published");
+    expect(form.getByText(/Changes to a published listing are queued/)).toBeInTheDocument();
+    expect(form.getByText("Published", { selector: "[data-tone]" })).toHaveAttribute("data-tone", "ok");
     const save = within(dialog).getByRole("button", { name: "Save" });
     expect(save).toBeDisabled(); // nothing changed yet
-    await userEvent.clear(cardtrader.getByRole("spinbutton", { name: "Price" }));
-    await userEvent.type(cardtrader.getByRole("spinbutton", { name: "Price" }), "3.5");
+    await userEvent.clear(form.getByRole("spinbutton", { name: "Price" }));
+    await userEvent.type(form.getByRole("spinbutton", { name: "Price" }), "3.5");
     await userEvent.click(save);
     expect(api.saveListing).toHaveBeenCalledTimes(1);
-    expect(api.saveListing).toHaveBeenCalledWith(7, { market: "ct", quantity: "2", price: "3.5", status: "published" });
+    expect(api.saveListing).toHaveBeenCalledWith(7, { quantity: "2", price: "3.5", status: "published" });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByText("Listing for Counterspell saved.")).toBeInTheDocument();
   });
 
-  it("lists on another market: the copies owned, at the other market's price", async () => {
-    vi.mocked(api.getListing).mockResolvedValue(detail());
+  it("not for sale: offers to list, with the copies owned and no price; Don\u2019t list goes back", async () => {
+    serve(null);
     vi.mocked(api.saveListing).mockResolvedValue({ messages: [] });
     const dialog = await dialogAt("/sale?sell=7");
-    const cardmarket = within(section(dialog, "Cardmarket"));
-    await userEvent.click(cardmarket.getByRole("button", { name: "List on Cardmarket" }));
-    expect(cardmarket.getByRole("spinbutton", { name: "Quantity" })).toHaveValue(2);
-    expect(cardmarket.getByRole("spinbutton", { name: "Price" })).toHaveValue(3);
-    expect(cardmarket.getByText("The listing is queued as “To publish”: it goes to Cardmarket at the next sync.")).toBeInTheDocument();
-    expect(cardmarket.queryByRole("button", { name: "Remove listing" })).not.toBeInTheDocument();
-    await userEvent.click(cardmarket.getByRole("button", { name: "Don’t list" }));
-    expect(cardmarket.queryByRole("spinbutton")).not.toBeInTheDocument();
-    await userEvent.click(cardmarket.getByRole("button", { name: "List on Cardmarket" }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-    expect(api.saveListing).toHaveBeenCalledTimes(1);
-    expect(api.saveListing).toHaveBeenCalledWith(7, { market: "cm", quantity: "2", price: "3.00", status: "to_publish" });
-  });
-
-  it("not for sale anywhere: both markets offer to list, no Cardmarket trend", async () => {
-    vi.mocked(api.getListing).mockResolvedValue(detail([]));
-    const dialog = await dialogAt("/sale?sell=7");
-    expect(within(section(dialog, "CardTrader")).getByRole("button", { name: "List on CardTrader" })).toBeInTheDocument();
-    expect(within(section(dialog, "Cardmarket")).getByRole("button", { name: "List on Cardmarket" })).toBeInTheDocument();
+    const form = within(section(dialog));
+    expect(form.getByText("Not for sale.")).toBeInTheDocument();
     expect(within(dialog).queryByText(/trend/i)).not.toBeInTheDocument();
-    expect(within(dialog).queryByRole("button", { name: "Remove listing" })).not.toBeInTheDocument();
-  });
-
-  it("a new listing starts without a price: it is priced at the next sync", async () => {
-    vi.mocked(api.getListing).mockResolvedValue(detail([]));
-    vi.mocked(api.saveListing).mockResolvedValue({ messages: [] });
-    const dialog = await dialogAt("/sale?sell=7");
-    const cardtrader = within(section(dialog, "CardTrader"));
-    await userEvent.click(cardtrader.getByRole("button", { name: "List on CardTrader" }));
-    const price = cardtrader.getByRole("spinbutton", { name: "Price" });
+    expect(form.queryByRole("button", { name: "Remove listing" })).not.toBeInTheDocument();
+    await userEvent.click(form.getByRole("button", { name: "List for sale" }));
+    expect(form.getByRole("spinbutton", { name: "Quantity" })).toHaveValue(2);
+    expect(form.getByText("The listing is queued as “To publish”: it goes to CardTrader at the next sync.")).toBeInTheDocument();
+    expect(form.queryByRole("button", { name: "Remove listing" })).not.toBeInTheDocument();
+    await userEvent.click(form.getByRole("button", { name: "Don\u2019t list" }));
+    expect(form.queryByRole("spinbutton")).not.toBeInTheDocument();
+    await userEvent.click(form.getByRole("button", { name: "List for sale" }));
+    const price = form.getByRole("spinbutton", { name: "Price" });
     expect(price).toHaveValue(null);
     expect(price).not.toBeRequired();
-    expect(cardtrader.getByText("Leave empty: priced at the next sync from the market.")).toBeInTheDocument();
+    expect(form.getByText("Leave empty: priced at the next sync from the market.")).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-    expect(api.saveListing).toHaveBeenCalledWith(7, { market: "ct", quantity: "2", price: "", status: "to_publish" });
+    expect(api.saveListing).toHaveBeenCalledTimes(1);
+    expect(api.saveListing).toHaveBeenCalledWith(7, { quantity: "2", price: "", status: "to_publish" });
   });
 
-  it("shows the market price read for each listing; never read is a dash", async () => {
+  it("shows the market price read for the listing; never read is a dash", async () => {
     const at = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
-    vi.mocked(api.getListing).mockResolvedValue(detail([
-      ct({ market_price: "2.50", market_offers: 4, market_price_at: at }),
-      ct({ market: "cm", price: "2.90" }),
-    ]));
+    serve(listing({ market_price: "2.50", market_offers: 4, market_price_at: at }));
     const dialog = await dialogAt("/sale?sell=7");
-    const ctPrice = within(within(section(dialog, "CardTrader")).getByRole("group", { name: "Market price" }));
-    expect(ctPrice.getByText("€2.50")).toBeInTheDocument();
-    expect(ctPrice.getByText("· 4 offers")).toBeInTheDocument();
-    const cmPrice = within(within(section(dialog, "Cardmarket")).getByRole("group", { name: "Market price" }));
-    expect(cmPrice.getByText("—")).toBeInTheDocument();
-    expect(cmPrice.queryByText("no offer")).not.toBeInTheDocument();
+    const price = within(within(section(dialog)).getByRole("group", { name: "Market price" }));
+    expect(price.getByText("€2.50")).toBeInTheDocument();
+    expect(price.getByText("· 4 offers")).toBeInTheDocument();
+  });
+
+  it("a listing never read shows a dash", async () => {
+    serve(listing());
+    const dialog = await dialogAt("/sale?sell=7");
+    const price = within(within(section(dialog)).getByRole("group", { name: "Market price" }));
+    expect(price.getByText("—")).toBeInTheDocument();
+    expect(price.queryByText("no offer")).not.toBeInTheDocument();
   });
 
   it("a listing read with no offer says so", async () => {
-    vi.mocked(api.getListing).mockResolvedValue(detail([ct({ market_price: null, market_offers: 0, market_price_at: new Date().toISOString() })]));
+    serve(listing({ market_price: null, market_offers: 0, market_price_at: new Date().toISOString() }));
     const dialog = await dialogAt("/sale?sell=7");
-    const ctPrice = within(within(section(dialog, "CardTrader")).getByRole("group", { name: "Market price" }));
-    expect(ctPrice.getByText("no offer")).toBeInTheDocument();
+    expect(within(within(section(dialog)).getByRole("group", { name: "Market price" })).getByText("no offer")).toBeInTheDocument();
   });
 
   it("a published listing saved without a price shows the server's error under Price", async () => {
-    vi.mocked(api.getListing).mockResolvedValue(detail());
+    serve(listing());
     vi.mocked(api.saveListing).mockRejectedValueOnce(
       new ApiError("Invalid", 400, "invalid", undefined, { price: ["A listing on its market needs a price."] }),
     );
     const dialog = await dialogAt("/sale?sell=7");
-    const cardtrader = section(dialog, "CardTrader");
-    const price = within(cardtrader).getByRole("spinbutton", { name: "Price" });
-    expect(within(cardtrader).queryByText("Leave empty: priced at the next sync from the market.")).not.toBeInTheDocument();
+    const form = section(dialog);
+    const price = within(form).getByRole("spinbutton", { name: "Price" });
+    expect(within(form).queryByText("Leave empty: priced at the next sync from the market.")).not.toBeInTheDocument();
     await userEvent.clear(price);
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-    expect(api.saveListing).toHaveBeenCalledWith(7, { market: "ct", quantity: "2", price: "", status: "published" });
+    expect(api.saveListing).toHaveBeenCalledWith(7, { quantity: "2", price: "", status: "published" });
     const field = price.closest("[data-slot=field]") as HTMLElement;
     expect(await within(field).findByText("A listing on its market needs a price.")).toBeInTheDocument();
   });
 
   it("a foil says so in the description", async () => {
-    vi.mocked(api.getListing).mockResolvedValue(
-      detail([ct()], { item: { id: 7, name: "Counterspell", set_code: "DMR", condition: "NM", language: "EN", foil: true, quantity: 2 } }),
-    );
+    serve(listing(), { foil: true });
     const dialog = await dialogAt("/sale?sell=7");
     expect(within(dialog).getByText("DMR · NM · EN · FOIL · 2 owned")).toBeInTheDocument();
   });
 
-  it("field and other errors stay inside the market's section", async () => {
-    vi.mocked(api.getListing).mockResolvedValue(detail());
+  it("field and other errors stay inside the section", async () => {
+    serve(listing());
     vi.mocked(api.saveListing)
       .mockRejectedValueOnce(new ApiError("Invalid", 400, "invalid", undefined, { quantity: ["You only own 2 copies."] }))
       .mockRejectedValueOnce(new ApiError("Listing not saved: down", 502, "service_error"));
     const dialog = await dialogAt("/sale?sell=7");
-    const cardtrader = section(dialog, "CardTrader");
-    await userEvent.type(within(cardtrader).getByRole("spinbutton", { name: "Quantity" }), "0");
+    const form = section(dialog);
+    await userEvent.type(within(form).getByRole("spinbutton", { name: "Quantity" }), "0");
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-    const quantity = within(cardtrader).getByRole("spinbutton", { name: "Quantity" }).closest("[data-slot=field]")!;
+    const quantity = within(form).getByRole("spinbutton", { name: "Quantity" }).closest("[data-slot=field]")!;
     expect(await within(quantity as HTMLElement).findByText("You only own 2 copies.")).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-    expect(await within(cardtrader).findByText("Listing not saved: down")).toBeInTheDocument();
+    expect(await within(form).findByText("Listing not saved: down")).toBeInTheDocument();
     expect(await screen.findByRole("dialog", { name: "Counterspell" })).toBeInTheDocument();
   });
 
   it("Remove marks the listing; Save removes it, Undo keeps it", async () => {
-    vi.mocked(api.getListing).mockResolvedValue(detail([ct(), ct({ market: "cm", price: "2.90" })]));
+    serve(listing());
     vi.mocked(api.deleteListing).mockResolvedValue({ messages: [{ level: "success", text: "Listing removed." }] });
     const confirm = vi.spyOn(window, "confirm");
     const dialog = await dialogAt("/sale?sell=7");
-    const cardmarket = within(section(dialog, "Cardmarket"));
-    expect(cardmarket.getByRole("spinbutton", { name: "Price" })).toHaveValue(2.9);
-    await userEvent.click(cardmarket.getByRole("button", { name: "Remove listing" }));
+    const form = within(section(dialog));
+    await userEvent.click(form.getByRole("button", { name: "Remove listing" }));
     expect(api.deleteListing).not.toHaveBeenCalled();
-    expect(cardmarket.getByText("Removed from Cardmarket when you save.")).toBeInTheDocument();
-    expect(cardmarket.queryByRole("spinbutton")).not.toBeInTheDocument();
-    await userEvent.click(cardmarket.getByRole("button", { name: "Undo" }));
-    expect(cardmarket.getByRole("spinbutton", { name: "Price" })).toHaveValue(2.9);
+    expect(form.getByText("Removed from CardTrader when you save.")).toBeInTheDocument();
+    expect(form.queryByRole("spinbutton")).not.toBeInTheDocument();
+    await userEvent.click(form.getByRole("button", { name: "Undo" }));
+    expect(form.getByRole("spinbutton", { name: "Price" })).toHaveValue(3);
     expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
-    await userEvent.click(cardmarket.getByRole("button", { name: "Remove listing" }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "Save and remove 1 listing" }));
+    await userEvent.click(form.getByRole("button", { name: "Remove listing" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save and remove listing" }));
     expect(confirm).not.toHaveBeenCalled(); // Save is the confirmation
-    expect(api.deleteListing).toHaveBeenCalledWith(7, "cm");
+    expect(api.deleteListing).toHaveBeenCalledWith(7);
     expect(api.saveListing).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByText("Listing removed.")).toBeInTheDocument();
   });
 
-  it("one Save applies every market's change", async () => {
-    vi.mocked(api.getListing).mockResolvedValue(detail([ct(), ct({ market: "cm", price: "2.90" })]));
-    vi.mocked(api.saveListing).mockResolvedValue({ messages: [{ level: "success", text: "Listing saved." }] });
-    vi.mocked(api.deleteListing).mockResolvedValue({ messages: [{ level: "success", text: "Listing removed." }] });
-    const dialog = await dialogAt("/sale?sell=7");
-    const cardtrader = within(section(dialog, "CardTrader"));
-    await userEvent.clear(cardtrader.getByRole("spinbutton", { name: "Price" }));
-    await userEvent.type(cardtrader.getByRole("spinbutton", { name: "Price" }), "2.5");
-    await userEvent.click(within(section(dialog, "Cardmarket")).getByRole("button", { name: "Remove listing" }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "Save and remove 1 listing" }));
-    expect(api.deleteListing).toHaveBeenCalledWith(7, "cm");
-    expect(api.saveListing).toHaveBeenCalledWith(7, { market: "ct", quantity: "2", price: "2.5", status: "published" });
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(screen.getByText("Listing saved.")).toBeInTheDocument();
-    expect(screen.getByText("Listing removed.")).toBeInTheDocument();
-  });
-
-  it("a market that fails keeps the dialog open with its error; the other is saved", async () => {
-    vi.mocked(api.getListing).mockResolvedValue(detail([ct(), ct({ market: "cm", price: "2.90" })]));
-    vi.mocked(api.saveListing).mockImplementation(async (_pk, data) => {
-      if (data.market === "ct") throw new ApiError("Listing not saved: down", 502, "service_error");
-      return { messages: [{ level: "success", text: "Cardmarket saved." }] };
-    });
-    const dialog = await dialogAt("/sale?sell=7");
-    for (const market of ["Cardmarket", "CardTrader"] as const) {
-      const price = within(section(dialog, market)).getByRole("spinbutton", { name: "Price" });
-      await userEvent.clear(price);
-      await userEvent.type(price, "4.5");
-    }
-    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-    expect(await within(section(dialog, "CardTrader")).findByText("Listing not saved: down")).toBeInTheDocument();
-    expect(within(section(dialog, "Cardmarket")).queryByText("Listing not saved: down")).not.toBeInTheDocument();
-    expect(screen.getByRole("dialog", { name: "Counterspell" })).toBeInTheDocument();
-    expect(screen.getByText("Cardmarket saved.")).toBeInTheDocument();
-    // Saving again retries only the market still to save.
-    vi.mocked(api.saveListing).mockClear();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(api.saveListing).toHaveBeenCalledTimes(1));
-    expect(api.saveListing).toHaveBeenCalledWith(7, expect.objectContaining({ market: "ct", price: "4.5" }));
-  });
-
   it("a rejected listing says why", async () => {
-    vi.mocked(api.getListing).mockResolvedValue(detail([ct({ market: "cm", status: "error", error_message: "Price below the €0.02 minimum." })]));
+    serve(listing({ status: "error", error_message: "Price below the €0.02 minimum." }));
     const dialog = await dialogAt("/sale?sell=7");
-    const cardmarket = section(dialog, "Cardmarket");
-    expect(within(cardmarket).getByRole("alert")).toHaveTextContent("Rejected by Cardmarket: Price below the €0.02 minimum.");
-    expect(within(cardmarket).getByText("Error", { selector: "[data-tone]" })).toHaveAttribute("data-tone", "bad");
+    const form = section(dialog);
+    expect(within(form).getByRole("alert")).toHaveTextContent("Rejected by CardTrader: Price below the €0.02 minimum.");
+    expect(within(form).getByText("Error", { selector: "[data-tone]" })).toHaveAttribute("data-tone", "bad");
   });
 
-  it("a listing not found on its market shows why and the closest products", async () => {
-    vi.mocked(api.getListing).mockResolvedValue(detail([ct({ price: null, status: "to_publish", market_listing_id: "", market_issue: { text: "no certain CardTrader blueprint (none found)", at: "2026-12-09T10:26:26Z", candidates: [
-        { name: "Kirk, Commanding Officer - Borderless", expansion: "Star Trek Collectors", number: "355", id: 419873 },
-        { name: "Kirk, Commanding Officer", expansion: "Star Trek", number: "243", id: null },
-      ] } })]));
+  it("a listing not found on the market shows why and the closest products", async () => {
+    serve(listing({ price: null, status: "to_publish", market_listing_id: "", market_issue: { text: "no certain CardTrader blueprint (none found)", at: "2026-12-09T10:26:26Z", candidates: [
+      { name: "Kirk, Commanding Officer - Borderless", expansion: "Star Trek Collectors", number: "355", id: 419873 },
+      { name: "Kirk, Commanding Officer", expansion: "Star Trek", number: "243", id: null },
+    ] } }));
     const dialog = await dialogAt("/sale?sell=7");
-    const alert = within(section(dialog, "CardTrader")).getByRole("alert");
+    const alert = within(section(dialog)).getByRole("alert");
     expect(alert).toHaveTextContent("Not found on CardTrader: no certain CardTrader blueprint (none found)");
     expect(alert).toHaveTextContent("Closest on CardTrader:");
     const items = within(alert).getAllByRole("listitem");
@@ -279,105 +222,36 @@ describe("ListingDialog", () => {
   });
 
   describe("market product", () => {
-    const linked = { product_id: 405356, pending_url: null, url: "https://www.cardtrader.com/en/cards/405356" };
-
-    it("shows the linked product with a link to it on the market", async () => {
-      vi.mocked(api.getListing).mockResolvedValue(detail([ct({ market_link: linked })]));
+    it("shows the linked product with a link to it on CardTrader", async () => {
+      const url = "https://www.cardtrader.com/en/cards/405356";
+      serve(listing({ market_link: { product_id: 405356, source: "catalog", url } }));
       const dialog = await dialogAt("/sale?sell=7");
-      const product = within(section(dialog, "CardTrader")).getByRole("group", { name: "Market product" });
+      const product = within(section(dialog)).getByRole("group", { name: "Market product" });
       expect(product).toHaveTextContent("#405356");
-      expect(within(product).getByRole("link", { name: "Open on CardTrader" })).toHaveAttribute("href", linked.url);
+      expect(within(product).getByRole("link", { name: "Open on CardTrader" })).toHaveAttribute("href", url);
+      expect(within(product).queryByRole("button")).toBeNull();
     });
 
-    it("says when a pasted URL waits to be read, or when no product is linked yet", async () => {
-      const url = "https://www.cardmarket.com/en/Magic/Products/Singles/DCI-Promos/Gilded-Lotus";
-      vi.mocked(api.getListing).mockResolvedValue(detail([
-        { ...ct(), market: "cm", market_link: { product_id: null, pending_url: url, url: null } },
-        ct({ market_link: { product_id: null, pending_url: null, url: null } }),
-      ]));
+    it("says when no product is linked yet", async () => {
+      serve(listing());
       const dialog = await dialogAt("/sale?sell=7");
-      expect(within(section(dialog, "Cardmarket")).getByRole("group", { name: "Market product" }))
-        .toHaveTextContent(`Waiting to be read at the next sync: ${url}`);
-      expect(within(section(dialog, "CardTrader")).getByRole("group", { name: "Market product" }))
+      expect(within(section(dialog)).getByRole("group", { name: "Market product" }))
         .toHaveTextContent("Not linked yet: found at the next sync");
-    });
-
-    it("an older server without market_link shows no product row", async () => {
-      vi.mocked(api.getListing).mockResolvedValue(detail([ct()]));
-      const dialog = await dialogAt("/sale?sell=7");
-      expect(within(section(dialog, "CardTrader")).queryByRole("group", { name: "Market product" })).toBeNull();
-    });
-
-    it("Change, then Link sends the pasted URL for that market", async () => {
-      vi.mocked(api.getListing).mockResolvedValue(detail([ct({ market_link: linked })]));
-      vi.mocked(api.setMarketLink).mockResolvedValue({ market_link: { ...linked, product_id: 419927 } });
-      const dialog = await dialogAt("/sale?sell=7");
-      const ctSection = section(dialog, "CardTrader");
-      await userEvent.click(within(ctSection).getByRole("button", { name: "Change" }));
-      await userEvent.type(within(ctSection).getByLabelText("Product URL"), "https://www.cardtrader.com/it-IT/cards/419927-x");
-      await userEvent.click(within(ctSection).getByRole("button", { name: "Link" }));
-      expect(api.setMarketLink).toHaveBeenCalledWith(7, "ct", "https://www.cardtrader.com/it-IT/cards/419927-x");
-      await waitFor(() => expect(within(ctSection).queryByLabelText("Product URL")).toBeNull());
-    });
-
-    it("Clear link sends an empty URL", async () => {
-      vi.mocked(api.getListing).mockResolvedValue(detail([ct({ market_link: linked })]));
-      vi.mocked(api.setMarketLink).mockResolvedValue({ market_link: { product_id: null, pending_url: null, url: null } });
-      const dialog = await dialogAt("/sale?sell=7");
-      const ctSection = section(dialog, "CardTrader");
-      await userEvent.click(within(ctSection).getByRole("button", { name: "Change" }));
-      await userEvent.click(within(ctSection).getByRole("button", { name: "Clear link" }));
-      expect(api.setMarketLink).toHaveBeenCalledWith(7, "ct", "");
-    });
-
-    it("a refused URL shows the server's error under the field, and keeps it", async () => {
-      vi.mocked(api.getListing).mockResolvedValue(detail([ct({ market_link: linked })]));
-      vi.mocked(api.setMarketLink).mockRejectedValue(
-        new ApiError("Invalid input.", 400, "invalid", undefined, { url: ["Not a CardTrader card URL."] }));
-      const dialog = await dialogAt("/sale?sell=7");
-      const ctSection = section(dialog, "CardTrader");
-      await userEvent.click(within(ctSection).getByRole("button", { name: "Change" }));
-      await userEvent.type(within(ctSection).getByLabelText("Product URL"), "https://example.com/x");
-      await userEvent.click(within(ctSection).getByRole("button", { name: "Link" }));
-      expect(await within(ctSection).findByText("Not a CardTrader card URL.")).toBeInTheDocument();
-      expect(within(ctSection).getByLabelText("Product URL")).toHaveValue("https://example.com/x");
-    });
-
-    it("blocked while on the market: the server's message, the field kept", async () => {
-      vi.mocked(api.getListing).mockResolvedValue(detail([ct({ market_link: linked })]));
-      const blocked = "Pause or remove the listings on CardTrader and sync first: the market still shows them on the old product.";
-      vi.mocked(api.setMarketLink).mockRejectedValue(new ApiError(blocked, 409, "blocked"));
-      const dialog = await dialogAt("/sale?sell=7");
-      const ctSection = section(dialog, "CardTrader");
-      await userEvent.click(within(ctSection).getByRole("button", { name: "Change" }));
-      await userEvent.type(within(ctSection).getByLabelText("Product URL"), "https://www.cardtrader.com/en/cards/419927");
-      await userEvent.click(within(ctSection).getByRole("button", { name: "Link" }));
-      expect(await within(ctSection).findByText(blocked)).toBeInTheDocument();
-      expect(within(ctSection).getByLabelText("Product URL")).toHaveValue("https://www.cardtrader.com/en/cards/419927");
-    });
-
-    it("a listing not found on its market opens the field and says where to fix it", async () => {
-      vi.mocked(api.getListing).mockResolvedValue(detail([ct({ price: null, status: "to_publish", market_listing_id: "",
-        market_link: { product_id: null, pending_url: null, url: null },
-        market_issue: { text: "no certain CardTrader blueprint (none found)", at: null, candidates: [] } })]));
-      const dialog = await dialogAt("/sale?sell=7");
-      const ctSection = section(dialog, "CardTrader");
-      expect(within(ctSection).getByRole("alert")).toHaveTextContent("Paste the right product’s URL in Market product below.");
-      expect(within(ctSection).getByLabelText("Product URL")).toBeInTheDocument();
     });
   });
 
   it("a listing that fails to load says so", async () => {
-    vi.mocked(api.getListing).mockRejectedValue(new ApiError("Not found.", 404, "not_found"));
+    vi.mocked(collection.getItem).mockResolvedValue(item());
+    vi.mocked(api.getListing).mockRejectedValue(new ApiError("Server error.", 500, "error"));
     renderPage("/sale/?sell=7");
     const dialog = await screen.findByRole("dialog");
-    expect(await within(dialog).findByText("Not found.")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Server error.")).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("Cancel on a directly loaded URL keeps the other params", async () => {
-    vi.mocked(api.getListing).mockResolvedValue(detail());
+    serve(listing());
     vi.mocked(api.getListings).mockResolvedValue(listings({ status: "published" }));
     const dialog = await dialogAt("/sale?status=published&sell=7");
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
@@ -394,17 +268,17 @@ describe("ListingDialog", () => {
     expect(api.getListing).not.toHaveBeenCalled();
   });
 
-  it("an existing listing not yet published says it isn't on the market", async () => {
-    vi.mocked(api.getListing).mockResolvedValue(detail([ct({ status: "to_publish" })]));
+  it("an existing listing not yet published says it isn't on CardTrader", async () => {
+    serve(listing({ status: "to_publish" }));
     const dialog = await dialogAt("/sale?sell=7");
     expect(within(dialog).getByText("Not on CardTrader yet: it goes there at the next sync.")).toBeInTheDocument();
     expect(within(dialog).queryByText(/Changes to a published listing/)).not.toBeInTheDocument();
   });
 
   it("a sold listing has no note", async () => {
-    vi.mocked(api.getListing).mockResolvedValue(detail([ct({ status: "sold" })]));
+    serve(listing({ status: "sold" }));
     const dialog = await dialogAt("/sale?sell=7");
-    expect(within(section(dialog, "CardTrader")).queryByText(/next sync/)).not.toBeInTheDocument();
+    expect(within(section(dialog)).queryByText(/Not on CardTrader yet|Changes to a published|queued/)).not.toBeInTheDocument();
     expect(within(dialog).getByText("Sold", { selector: "[data-tone]" })).toHaveAttribute("data-tone", "off");
   });
 });

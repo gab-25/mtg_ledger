@@ -945,7 +945,7 @@ fn put_on_sale_without_price_keeps_the_price() {
             "UPDATE listing SET pending_delete = 1, market_listing_id = '77' WHERE id = ?1",
             [removed],
         )?;
-        listings::put_on_sale(c, it, 3, CT, None, 1)?;
+        listings::put_on_sale(c, it, 3, None, 1)?;
         let row: (Option<i64>, String, bool, String) = c.query_row(
             "SELECT price_cents, status, pending_delete, market_listing_id FROM listing WHERE id = ?1",
             [removed],
@@ -954,7 +954,7 @@ fn put_on_sale_without_price_keeps_the_price() {
         assert_eq!(row, (Some(500), "to_publish".into(), false, "77".into()));
         let other = item(c, SHEOLDRED, 3, None);
         let paused = listing(c, other, l("ct", Some("5.00"), "paused"));
-        listings::put_on_sale(c, other, 3, CT, None, 1)?;
+        listings::put_on_sale(c, other, 3, None, 1)?;
         let row: (Option<i64>, String, i64) = c.query_row(
             "SELECT price_cents, status, quantity FROM listing WHERE id = ?1",
             [paused],
@@ -988,9 +988,7 @@ fn list_new_copies_and_list_items_use_the_quote() {
             },
         );
         let it = item(c, SHEOLDRED, 3, Some(450));
-        let (listed, waiting) = listings::list_new_copies(c, it, Market::ALL, 3)?;
-        assert_eq!(listed, vec!["CardTrader at €4.95"]);
-        assert!(waiting.is_empty());
+        assert_eq!(listings::list_new_copies(c, it, 3)?, Some(495));
         let rows: Vec<(String, Option<i64>, i64, String)> = {
             let mut s = c.prepare(
                 "SELECT market, price_cents, quantity, status FROM listing \
@@ -1004,7 +1002,7 @@ fn list_new_copies_and_list_items_use_the_quote() {
         assert_eq!(rows, vec![("ct".into(), Some(495), 3, "to_publish".into())]);
         // no cost: nothing prices it
         let bare = item(c, RAGAVAN, 1, None);
-        assert_eq!(listings::list_items(c, &[bare], &[CT])?, (1, 1));
+        assert_eq!(listings::list_items(c, &[bare])?, (1, 1));
         let bare_listing: i64 =
             c.query_row("SELECT id FROM listing WHERE item_id = ?1", [bare], |r| {
                 r.get(0)
@@ -1042,7 +1040,7 @@ async fn add_with_list_on_uses_the_rules_in_the_message() {
     let (status, body) = h
         .add(
             SHEOLDRED,
-            json!({"quantity": 3, "cost": "4.50", "list_on": ["ct"]}),
+            json!({"quantity": 3, "cost": "4.50", "list": true}),
         )
         .await;
     assert_eq!(status, 201, "{body}");
