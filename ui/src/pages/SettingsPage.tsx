@@ -91,7 +91,7 @@ function Settings({ me }: { me: Me }) {
         <div className={BOX_HEAD}>
           <div className="flex flex-col gap-0.5">
             <h2 id="markets-title" className={BOX_TITLE}>CardTrader</h2>
-            <span className={BOX_SUB}>Synced from the Sync page.</span>
+            <span className={BOX_SUB}>Synced from the CardTrader page.</span>
           </div>
         </div>
         <div className={ROWS}>
@@ -202,7 +202,7 @@ function marketSyncText(market: ConnectionStatus) {
 }
 
 const marketSub = (market: ConnectionStatus) =>
-  market.status === "off" ? "Synced from the Sync page." : marketSyncText(market);
+  market.status === "off" ? "Synced from the CardTrader page." : marketSyncText(market);
 
 /* ---------------------------------------------------------------- selling settings */
 

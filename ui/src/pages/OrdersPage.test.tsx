@@ -283,7 +283,7 @@ describe("OrdersPage", () => {
     expect(within(aside).getByText("Net to you").parentElement).toHaveTextContent("€189.63");
   });
 
-  it("no Sync orders: the Sync page syncs CardTrader", async () => {
+  it("no Sync orders: the CardTrader page syncs CardTrader", async () => {
     vi.mocked(api.getOrders).mockResolvedValue(orders());
     renderPage("/orders");
     expect(await screen.findByRole("heading", { level: 1, name: "Orders" })).toBeInTheDocument();

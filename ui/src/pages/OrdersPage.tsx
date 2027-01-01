@@ -167,7 +167,7 @@ function AllPacked({ shippedToday, search }: { shippedToday: number; search: Ord
       </span>
       <h2 id="all-packed" className="m-0 text-xl font-semibold">All packed</h2>
       <p className="m-0 max-w-[440px] text-sm leading-normal text-muted-foreground">
-        No paid orders waiting. New ones land here when you sync CardTrader on the Sync page.
+        No paid orders waiting. New ones land here when you sync CardTrader on the CardTrader page.
       </p>
       <div className="mt-1.5 flex flex-wrap justify-center gap-2">
         <Button asChild className="min-h-10 text-[13.5px]">

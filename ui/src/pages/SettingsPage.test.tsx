@@ -52,7 +52,7 @@ describe("SettingsPage", () => {
     expect(within(shop).getByText("Printed at the top of the packing slips.")).toBeInTheDocument();
     const ct = screen.getByRole("group", { name: "CardTrader connection" });
     expect(within(ct).getByText("Not connected")).toHaveAttribute("data-tone", "off");
-    expect(ct).toHaveTextContent("Synced from the Sync page.");
+    expect(ct).toHaveTextContent("Synced from the CardTrader page.");
     expect(screen.queryByRole("group", { name: "Cardmarket connection" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Connect|Settings/ })).not.toBeInTheDocument();
     const markets = screen.getByRole("region", { name: "CardTrader" });
@@ -140,7 +140,7 @@ describe("SettingsPage", () => {
     const ct = await screen.findByRole("group", { name: "CardTrader connection" });
     expect(within(ct).getByText("Synced")).toHaveAttribute("data-tone", "ok");
     expect(ct).toHaveTextContent("Last sync 5 minutes ago.");
-    // It is synced from the Sync page.
+    // It is synced from the CardTrader page.
     expect(within(ct).queryByRole("button", { name: /^Sync/ })).not.toBeInTheDocument();
   });
 

@@ -1,4 +1,4 @@
-//! The Sync page's payload and the resolution of conflicts (`ledger/api/sync.py`, `services.resolve_conflict`).
+//! The CardTrader page's payload and the resolution of conflicts (`ledger/api/sync.py`, `services.resolve_conflict`).
 
 use std::collections::HashMap;
 

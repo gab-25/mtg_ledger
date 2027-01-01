@@ -53,7 +53,7 @@ function Probe({ back }: { back?: boolean }) {
 }
 
 describe("SalePage", () => {
-  it("shows stats and listings, no Sync button (the Sync page syncs)", async () => {
+  it("shows stats and listings, no Sync button (the CardTrader page syncs)", async () => {
     vi.mocked(api.getListings).mockResolvedValue(listings());
     renderPage("/sale/");
     expect(await screen.findByRole("heading", { name: "Listings" })).toBeInTheDocument();
@@ -411,7 +411,7 @@ describe("SalePage", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveAttribute("data-variant", "warning");
     expect(alert).toHaveTextContent("CardTrader is not connected.");
-    expect(alert).toHaveTextContent("sync it from the Sync page");
+    expect(alert).toHaveTextContent("sync it from the CardTrader page");
     expect(within(alert).getByRole("link", { name: "Connect CardTrader" })).toHaveAttribute("href", "/settings#markets");
   });
 

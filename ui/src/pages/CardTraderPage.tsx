@@ -23,11 +23,11 @@ import { useMe } from "../hooks/useMe";
 /** "Today, 18:05" like `{{ d|naturalday|capfirst }}, {{ d|time:"H:i" }}`, or "Never". */
 const when = (iso: string | null) => (iso ? `${capfirst(naturalday(iso))}, ${time(iso)}` : "Never");
 
-const route = getRouteApi("/_app/sync");
+const route = getRouteApi("/_app/cardtrader");
 
-/** ledger/sync.html: the connection (synced from here, by the app), the conflicts the sync found and the log. */
-export default function SyncPage() {
-  useDocumentTitle("Sync");
+/** The CardTrader page (ledger/sync.html): the connection (synced from here, by the app), the conflicts the sync found and the log. */
+export default function CardTraderPage() {
+  useDocumentTitle("CardTrader");
   const search = route.useSearch();
   const params = toParams(search);
   const query = useQuery({ queryKey: ["sync", params.toString()], queryFn: () => getSync(params), placeholderData: (prev) => prev });
@@ -84,8 +84,8 @@ export default function SyncPage() {
   return (
     <>
       <PageHead
-        eyebrow="CardTrader"
-        title="Sync"
+        eyebrow="Sync and conflicts"
+        title="CardTrader"
       />
 
       <p className={cn(HINT, "m-0")}>
@@ -103,10 +103,10 @@ export default function SyncPage() {
       <section className="grid grid-cols-[repeat(auto-fit,minmax(320px,1fr))] gap-5" aria-label="Connection">
         {/* The API counts the open conflicts unfiltered (the table below may be filtered). */}
         <Card asChild className="gap-[18px]">
-          <article aria-label="CardTrader">
+          <article aria-label="Connection">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className={cn(H2, "text-2xl")}>CardTrader</h2>
+                <h2 className={cn(H2, "text-2xl")}>Connection</h2>
                 {connection.handle && <div className={cn(HINT, "mt-1 font-mono")}>{connection.handle}</div>}
               </div>
               <ConnectionState connection={connection} conflicts={query.data.connection.open_conflicts} />

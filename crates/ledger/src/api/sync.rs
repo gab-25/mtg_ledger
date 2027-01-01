@@ -1,4 +1,4 @@
-//! `/api/sync/`: the Sync page and the resolution of conflicts.
+//! `/api/sync/`: the CardTrader page and the resolution of conflicts.
 
 use std::collections::HashMap;
 
