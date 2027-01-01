@@ -5,13 +5,11 @@ import { PlainLink } from "@/router/PlainLink";
 import type { ColumnDef } from "@tanstack/react-table";
 import { SHIPMENT_STATUSES, type ShipmentsSearch } from "@/router/schemas";
 import { toParams, withFilter } from "@/router/search";
-import { parseList } from "@/table/params";
 import { getShipments, updateShipment, type Shipment, type ShipmentChanges, type Shipments, type ShipmentStatus } from "../api/shipments";
 import { fieldErrors, useAction } from "../actions";
 import DataTable, { TableFoot, type FilterSpec } from "../components/DataTable";
 import Field from "../components/Field";
 import { PageHead } from "../components/Header";
-import MarketBadge, { marketName, type Market } from "../components/MarketBadge";
 import PageState from "../components/PageState";
 import Pager from "../components/Pager";
 import StatusPill, { tabClass, type Tone } from "../components/StatusPill";
@@ -21,7 +19,6 @@ import { NUM } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import { dateLong, euro, intcomma, naturalday, pluralize } from "../format";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
-import { MARKETS } from "./MarketFilter";
 
 /** The status of a parcel as the mockup's pill. */
 const STATUS: Record<ShipmentStatus, { tone: Tone; label: string }> = {
@@ -61,8 +58,6 @@ function DesktopShipments() {
   const search = route.useSearch();
   const navigate = useNavigate({ from: FROM });
   const selected = search.shipment ?? null;
-  const markets = parseList(search.market);
-  const market = markets.length === 1 ? (markets[0] as Market) : ""; // per-market figures only for exactly one market
   const { shipment: _shipment, ...filters } = search;
   const params = toParams(filters);
   const query = useQuery({
@@ -80,7 +75,7 @@ function DesktopShipments() {
         title="Shipments"
         meta={<span className="font-sans text-[13px]">{SUBTITLE}</span>}
       />
-      <Kpis data={data} market={market} />
+      <Kpis data={data} />
 
       <nav className="flex flex-wrap gap-1 border-b border-line" aria-label="Shipment status">
         {data.tabs.map((t) => (
@@ -132,14 +127,11 @@ function DesktopShipments() {
 }
 
 /** The KPI strip: label, number, and a coloured line under it. */
-function Kpis({ data, market }: { data: Shipments; market: Market | "" }) {
+function Kpis({ data }: { data: Shipments }) {
   const k = data.kpis;
-  const byMarket = (market ? [market] : MARKETS)
-    .map((m) => `${intcomma(k.in_transit_by_market[m] ?? 0)} ${marketName(m)}`)
-    .join(" · ");
   return (
     <section aria-label="Shipment figures" className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line min-[1000px]:grid-cols-4">
-      <Kpi label="In transit" value={intcomma(k.in_transit)} sub={byMarket} />
+      <Kpi label="In transit" value={intcomma(k.in_transit)} sub="on their way" />
       <Kpi label="Delivered · 30d" value={intcomma(k.delivered_30d)}
         sub={k.on_time_pct !== null ? `${k.on_time_pct}% on time` : DASH} tone={k.on_time_pct !== null ? "ok" : undefined} />
       <Kpi label="Problems" value={intcomma(k.problems)}
@@ -166,16 +158,12 @@ const STATUS_FILTER: FilterSpec = {
   kind: "enum", param: "status", label: "Status",
   options: SHIPMENT_STATUSES.map((value) => ({ value, label: STATUS[value].label })),
 };
-const MARKET_FILTER: FilterSpec = {
-  kind: "enum", param: "market", label: "Market", options: MARKETS.map((value) => ({ value, label: marketName(value) })),
-};
 
 const columns: ColumnDef<Shipment>[] = [
   {
     id: "code", header: "Order", meta: { sort: "code", filters: [{ kind: "text", param: "code", label: "Order" }], className: "whitespace-nowrap" },
     cell: ({ row: { original: s } }) => <OrderLink shipment={s} />,
   },
-  { id: "market", header: "Market", meta: { sort: "market", filters: [MARKET_FILTER] }, cell: ({ row: { original: s } }) => <MarketBadge market={s.market} /> },
   {
     id: "buyer", header: "Buyer", meta: { sort: "buyer", filters: [{ kind: "text", param: "buyer", label: "Buyer" }], className: "whitespace-nowrap" },
     cell: ({ row: { original: s } }) => (
@@ -266,10 +254,7 @@ function ShipmentDetail({ shipment: s }: { shipment: Shipment }) {
           </h2>
           <Pill status={s.status} />
         </div>
-        <span className="flex items-center gap-1.5 text-[13px]">
-          <MarketBadge market={s.market} />
-          <span>{buyerOf(s)}{where(s) && ` · ${where(s)}`}</span>
-        </span>
+        <span className="text-[13px]">{buyerOf(s)}{where(s) && ` · ${where(s)}`}</span>
         <span className="text-[12.5px] text-muted-foreground">
           {line && `${line} · `}
           {s.tracking_code ? <span className="font-mono">{s.tracking_code}</span> : "No tracking"}

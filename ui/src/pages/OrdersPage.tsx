@@ -8,8 +8,7 @@ import { toParams } from "@/router/search";
 import { parseList } from "@/table/params";
 import { hasColumnFilters } from "@/table/useTableSearch";
 import { getOrder, getOrders, packOrder, type OrderDetail, type OrderRow, type Orders } from "../api/orders";
-import DataTable, { type FilterSpec } from "../components/DataTable";
-import MarketBadge, { marketName } from "../components/MarketBadge";
+import DataTable from "../components/DataTable";
 import PageState from "../components/PageState";
 import { tabClass } from "../components/StatusPill";
 import { PageHead } from "../components/Header";
@@ -20,7 +19,6 @@ import { cn } from "@/lib/utils";
 import { useAction } from "../actions";
 import { euro, intcomma, naturalday, naturaltime, pluralize } from "../format";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
-import { MARKETS } from "./MarketFilter";
 import { buyerOf, OrderStatus, OrderTotals, PANEL_H2, PickList, pickedCopies, usePicked } from "./OrderDetailPage";
 import ShipDialog from "./ShipDialog";
 
@@ -49,9 +47,6 @@ const tabSearch = (search: OrdersSearch, tab: OrdersSearch["tab"]): OrdersSearch
 const STAGE_LABELS: Record<(typeof ORDER_STAGES)[number], string> = {
   to_pack: "To pack", picking: "Picking", packed: "Packed", shipped: "Shipped", issue: "Issue",
 };
-const MARKET_FILTER: FilterSpec = {
-  kind: "enum", param: "market", label: "Market", options: MARKETS.map((value) => ({ value, label: marketName(value) })),
-};
 
 /** The mockup's Orders: tabs (To pack / Packed / Shipped / Issues), the orders table with a selection to print, pick
  * or ship in bulk, and the selected order's pick list. Sorting and filters are the columns' (server side). */
@@ -72,7 +67,6 @@ function OrdersView({ data }: { data: Orders }) {
   const search = route.useSearch();
   const aside = search.order ?? null;
   const { tab, tabs, results, orders_synced_at: synced } = data;
-  const markets = parseList(search.market);
   // Column filters (beyond the tab and the order shown) mean no "All packed" screen.
   const { tab: _tab, order: _order, ...columnSearch } = search;
   const filtered = hasColumnFilters(columnSearch);
@@ -102,7 +96,7 @@ function OrdersView({ data }: { data: Orders }) {
     <>
       <PageHead
         title="Orders"
-        meta={<span className="font-sans text-[13px]">Paid orders from Cardmarket and CardTrader, ready to pick by storage location.</span>}
+        meta={<span className="font-sans text-[13px]">Paid orders from CardTrader, ready to pick by storage location.</span>}
         actions={<span className={HINT}>{synced ? `Synced ${naturaltime(synced)}` : "Orders never synced"}</span>}
       />
 
@@ -147,7 +141,7 @@ function OrdersView({ data }: { data: Orders }) {
       )}
 
       {allPacked ? (
-        <AllPacked markets={markets} shippedToday={data.stats.shipped_today} search={tabSearch(search, "shipped")} />
+        <AllPacked shippedToday={data.stats.shipped_today} search={tabSearch(search, "shipped")} />
       ) : (
         <div className="flex flex-wrap items-start gap-4">
           <OrderTable orders={results} aside={aside} show={(id) => ({ ...search, order: id })} selected={picked} select={select}
@@ -163,7 +157,7 @@ function OrdersView({ data }: { data: Orders }) {
 }
 
 /** EmptyOrders: nothing left to pack. */
-function AllPacked({ markets, shippedToday, search }: { markets: string[]; shippedToday: number; search: OrdersSearch }) {
+function AllPacked({ shippedToday, search }: { shippedToday: number; search: OrdersSearch }) {
   return (
     <section aria-labelledby="all-packed" className="flex flex-col items-center gap-3.5 rounded-xl border border-line bg-card px-6 py-12 text-center">
       <span className="flex size-14 items-center justify-center rounded-[14px] bg-ok-bg text-ok">
@@ -173,7 +167,7 @@ function AllPacked({ markets, shippedToday, search }: { markets: string[]; shipp
       </span>
       <h2 id="all-packed" className="m-0 text-xl font-semibold">All packed</h2>
       <p className="m-0 max-w-[440px] text-sm leading-normal text-muted-foreground">
-        No paid orders waiting on {markets.length === 1 ? marketName(markets[0] as "cm" | "ct") : "either market"}. New ones land here when you sync the market on the Sync page.
+        No paid orders waiting. New ones land here when you sync CardTrader on the Sync page.
       </p>
       <div className="mt-1.5 flex flex-wrap justify-center gap-2">
         <Button asChild className="min-h-10 text-[13.5px]">
@@ -206,7 +200,6 @@ const columns = (orders: OrderRow[], sel: Selection, countries: string[]): Colum
       id: "code", header: "Order", meta: { sort: "code", filters: [{ kind: "text", param: "code", label: "Order" }], className: "whitespace-nowrap" },
       cell: ({ row: { original: o } }) => <OrderCode order={o} />,
     },
-    { id: "market", header: "Market", meta: { sort: "market", filters: [MARKET_FILTER] }, cell: ({ row: { original: o } }) => <MarketBadge market={o.market} /> },
     {
       id: "buyer", header: "Buyer",
       meta: {
@@ -330,12 +323,9 @@ function OrderPreview({ order }: { order: OrderDetail }) {
           </h2>
           <OrderStatus order={order} />
         </div>
-        <span className="flex items-center gap-1.5 text-[13px]">
-          <MarketBadge market={order.market} />
-          <span>
-            {buyerOf(order)}
-            {where(order) && ` · ${where(order)}`}
-          </span>
+        <span className="text-[13px]">
+          {buyerOf(order)}
+          {where(order) && ` · ${where(order)}`}
         </span>
         <span className="text-[12.5px] text-muted-foreground">{line}</span>
       </div>

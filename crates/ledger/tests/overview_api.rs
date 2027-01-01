@@ -454,13 +454,6 @@ async fn alerts() {
         json!({"kind": "locations_full", "title": "1 location almost full", "sub": "A1 10/10",
                "href": "/inventory?location=A1", "tone": "warn"})
     );
-    // the order alert follows the market filter
-    let cm = fx.overview("market=cm").await;
-    assert!(cm["alerts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .all(|a| a["kind"] != "orders_to_pack"));
 }
 
 #[tokio::test]

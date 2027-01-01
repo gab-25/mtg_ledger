@@ -17,7 +17,7 @@ use serde_json::json;
 use wiremock::matchers::{body_json, method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
-fn order(db: &Db, market: Market, id: &str, state: &str, tracking: &str) -> i64 {
+fn order(db: &Db, id: &str, state: &str, tracking: &str) -> i64 {
     db.with(|c| {
         let fields = OrderFields {
             code: format!("o{id}"),
@@ -27,7 +27,7 @@ fn order(db: &Db, market: Market, id: &str, state: &str, tracking: &str) -> i64 
             paid_at: Some("2026-01-01T10:00:00.000000+00:00".into()),
             ..Default::default()
         };
-        Ok(save_order(c, market, id, &fields, &[])?.0)
+        Ok(save_order(c, id, &fields, &[])?.0)
     })
     .unwrap()
 }
@@ -125,7 +125,7 @@ async fn shipped_on_cardtrader(server: &MockServer) -> Vec<String> {
 #[tokio::test]
 async fn ct_ship_marks_the_order_shipped_through_the_api() {
     let db = Db::open_in_memory().unwrap();
-    let id = order(&db, Market::CardTrader, "222", "paid", "");
+    let id = order(&db, "222", "paid", "");
     let (server, dir) = cardtrader(true).await;
     ships_on_cardtrader(&server, "222", "TRACK1").await;
     let jobs = ct_jobs(&db, &server, &dir);
@@ -147,8 +147,8 @@ async fn ct_ship_marks_the_order_shipped_through_the_api() {
 #[tokio::test(start_paused = true)]
 async fn ct_ship_without_a_token_needs_the_user() {
     let db = Db::open_in_memory().unwrap();
-    let a = order(&db, Market::CardTrader, "221", "paid", "");
-    let b = order(&db, Market::CardTrader, "222", "paid", "");
+    let a = order(&db, "221", "paid", "");
+    let b = order(&db, "222", "paid", "");
     let (server, dir) = cardtrader(false).await;
     let jobs = ct_jobs(&db, &server, &dir);
     jobs.ship().start(vec![req(a, "A"), req(b, "B")]).unwrap();
@@ -169,8 +169,8 @@ async fn ct_ship_without_a_token_needs_the_user() {
 #[tokio::test]
 async fn a_rejected_token_stops_the_remaining_orders() {
     let db = Db::open_in_memory().unwrap();
-    let a = order(&db, Market::CardTrader, "221", "paid", "");
-    let b = order(&db, Market::CardTrader, "222", "paid", "");
+    let a = order(&db, "221", "paid", "");
+    let b = order(&db, "222", "paid", "");
     let (server, dir) = cardtrader(true).await;
     // the first order's call is refused: the token needs the user
     Mock::given(method("GET"))
@@ -205,7 +205,7 @@ async fn a_rejected_token_stops_the_remaining_orders() {
 #[tokio::test(start_paused = true)]
 async fn ship_busy_while_sync_runs() {
     let db = Db::open_in_memory().unwrap();
-    let ct = order(&db, Market::CardTrader, "222", "paid", "");
+    let ct = order(&db, "222", "paid", "");
     let jobs = jobs(&db);
     jobs.start().unwrap();
     assert!(matches!(
@@ -224,7 +224,7 @@ async fn ship_busy_while_sync_runs() {
 #[tokio::test(start_paused = true)]
 async fn sync_while_ship_runs_is_busy() {
     let db = Db::open_in_memory().unwrap();
-    let ct = order(&db, Market::CardTrader, "222", "paid", "");
+    let ct = order(&db, "222", "paid", "");
     let jobs = jobs(&db);
     jobs.ship().start(vec![req(ct, "X")]).unwrap();
     assert_eq!(jobs.ship().status().state, ShipState::Running);
@@ -242,7 +242,7 @@ async fn sync_while_ship_runs_is_busy() {
 #[tokio::test(start_paused = true)]
 async fn already_shipped_order_only_updates_tracking() {
     let db = Db::open_in_memory().unwrap();
-    let id = order(&db, Market::CardTrader, "222", "sent", "OLD");
+    let id = order(&db, "222", "sent", "OLD");
     let (server, dir) = cardtrader(true).await;
     let jobs = ct_jobs(&db, &server, &dir);
     jobs.ship().start(vec![req(id, "NEW")]).unwrap();
@@ -261,7 +261,7 @@ async fn already_shipped_order_only_updates_tracking() {
 #[tokio::test(start_paused = true)]
 async fn mark_shipped_creates_the_shipment() {
     let db = Db::open_in_memory().unwrap();
-    let id = order(&db, Market::CardTrader, "222", "hub_pending", "");
+    let id = order(&db, "222", "hub_pending", "");
     let before = db
         .with(|c| ledger::orders::ship::mark_shipped(c, Market::CardTrader, "999", "T"))
         .unwrap();
@@ -318,8 +318,8 @@ async fn ship_api_validates_and_reports_unknown_orders() {
 #[tokio::test]
 async fn order_shipped_after_the_request_is_not_shipped_again() {
     let db = Db::open_in_memory().unwrap();
-    let a = order(&db, Market::CardTrader, "221", "paid", "");
-    let b = order(&db, Market::CardTrader, "222", "paid", "");
+    let a = order(&db, "221", "paid", "");
+    let b = order(&db, "222", "paid", "");
     let (server, dir) = cardtrader(true).await;
     // while the first order is shipped on the market, the second one gets shipped elsewhere
     let db2 = db.clone();
@@ -357,8 +357,8 @@ async fn order_shipped_after_the_request_is_not_shipped_again() {
 #[tokio::test]
 async fn order_canceled_before_its_turn_fails_and_saves_nothing() {
     let db = Db::open_in_memory().unwrap();
-    let first = order(&db, Market::CardTrader, "221", "paid", "");
-    let id = order(&db, Market::CardTrader, "222", "paid", "");
+    let first = order(&db, "221", "paid", "");
+    let id = order(&db, "222", "paid", "");
     let (server, dir) = cardtrader(true).await;
     Mock::given(method("GET"))
         .and(path("/info"))

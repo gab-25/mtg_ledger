@@ -19,8 +19,8 @@ export const COLLECTION_ORDERING = [
 ] as const;
 export const CATALOG_ORDERING = ["name", "year", "stock", "sold", "price"] as const;
 export const LISTING_ORDERING = ["name", "market", "qty", "price", "market_price", "vs_market", "listed", "status"] as const;
-export const ORDER_ORDERING = ["code", "market", "buyer", "items", "value", "paid"] as const;
-export const SHIPMENT_ORDERING = ["code", "market", "buyer", "shipped", "value", "expected"] as const;
+export const ORDER_ORDERING = ["code", "buyer", "items", "value", "paid"] as const;
+export const SHIPMENT_ORDERING = ["code", "buyer", "shipped", "value", "expected"] as const;
 export const LOT_ORDERING = ["code", "seller", "bought", "cards", "paid"] as const;
 export const LOCATION_ORDERING = ["code", "capacity", "used", "free"] as const;
 export const SYNC_ORDERING = ["name", "service"] as const;
@@ -208,10 +208,9 @@ export type ReportsSearch = z.infer<typeof reportsSearch>;
 export const ORDER_TABS = ["to_pack", "packed", "shipped", "issues"] as const;
 export const DEFAULT_ORDER_TAB = "to_pack";
 
-/** The Orders' query: the tab, the market and the order shown in the aside (`order`, its pk). */
+/** The Orders' query: the tab and the order shown in the aside (`order`, its pk). */
 export const ordersSearch = z.object({
   tab: z.enum(ORDER_TABS).catch(DEFAULT_ORDER_TAB).default(DEFAULT_ORDER_TAB),
-  ...marketListSearch,
   code: text,
   buyer: text,
   country: openList,
@@ -230,10 +229,9 @@ export type OrdersSearch = z.infer<typeof ordersSearch>;
 export const SHIPMENT_TABS = ["in_transit", "delivered", "problems", "returned"] as const;
 export const DEFAULT_SHIPMENT_TAB = "in_transit";
 
-/** The Shipments' query: the tab, the market, the page and the shipment shown in the aside (`shipment`, its pk). */
+/** The Shipments' query: the tab, the page and the shipment shown in the aside (`shipment`, its pk). */
 export const shipmentsSearch = z.object({
   tab: z.enum(SHIPMENT_TABS).catch(DEFAULT_SHIPMENT_TAB).default(DEFAULT_SHIPMENT_TAB),
-  ...marketListSearch,
   code: text,
   buyer: text,
   carrier: text,

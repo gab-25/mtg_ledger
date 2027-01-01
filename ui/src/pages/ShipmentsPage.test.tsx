@@ -17,25 +17,25 @@ vi.mock("../api/shipments");
 vi.mock("../api/orders");
 
 const shipment = (over: Partial<Shipment> = {}): Shipment => ({
-  id: 1, order_id: 41, order_code: "1184 1702", market: "cm", buyer_username: "camille", buyer_name: "Camille Laurent",
+  id: 1, order_id: 41, order_code: "1184 1702", buyer_username: "camille", buyer_name: "Camille Laurent",
   buyer_email: "camille@example.com", ship_city: "Lyon", ship_country_code: "FR", carrier: "Poste Italiane",
   shipping_method: "Insured parcel", tracking_code: "CA22109934IT", tracked: true, shipped_at: "2026-11-09T09:00:00Z",
   expected_by: "2026-11-13", delivered_at: null, returned_at: null, postage_cost: null, note: "", total: "236.00", status: "late", days_since_shipped: 9, ...over,
 });
 
 const page = (over: Partial<Shipments> = {}): Shipments => ({
-  tab: "in_transit", market: "",
+  tab: "in_transit",
   tabs: [
     { key: "in_transit", label: "In transit", count: 214 }, { key: "delivered", label: "Delivered", count: 1204 },
     { key: "problems", label: "Problems", count: 4 }, { key: "returned", label: "Returned", count: 2 },
   ],
   kpis: {
-    in_transit: 214, in_transit_by_market: { cm: 176, ct: 38 }, delivered_30d: 1204, on_time_pct: "98.6", problems: 4,
+    in_transit: 214, delivered_30d: 1204, on_time_pct: "98.6", problems: 4,
     value_at_risk: "612.00", postage_30d: "3418.00", postage_per_order: "2.84",
   },
   results: [
     shipment(),
-    shipment({ id: 2, order_id: 42, order_code: "88 409 118", market: "ct", buyer_name: "", buyer_username: "mateo",
+    shipment({ id: 2, order_id: 42, order_code: "88 409 118", buyer_name: "", buyer_username: "mateo",
       ship_country_code: "ES", carrier: "", shipping_method: "CardTrader Zero", tracking_code: "", tracked: false,
       status: "no_tracking", days_since_shipped: 0, total: "64.00", buyer_email: "" }),
   ],
@@ -57,7 +57,7 @@ describe("ShipmentsPage", () => {
     expect(document.title).toBe("Shipments · MTG Ledger");
     expect(api.getShipments).toHaveBeenCalledWith(new URLSearchParams("tab=in_transit"));
     const kpis = screen.getByRole("region", { name: "Shipment figures" });
-    expect(kpis).toHaveTextContent("In transit214176 Cardmarket · 38 CardTrader");
+    expect(kpis).toHaveTextContent("In transit214on their way");
     expect(kpis).toHaveTextContent("Delivered · 30d1,20498.6% on time");
     expect(kpis).toHaveTextContent("Problems4€612 at risk");
     expect(kpis).toHaveTextContent("Postage · 30d€3,418€2.84 per order");
@@ -78,7 +78,7 @@ describe("ShipmentsPage", () => {
     expect(rows[1]).toHaveTextContent("Nov 13");
     expect(within(rows[1]).getByText("Late")).toHaveAttribute("data-tone", "bad");
     expect(within(rows[1]).getByRole("link", { name: "#1184 1702" })).toHaveAttribute("href", "/orders/41");
-    expect(within(rows[2]).getByLabelText("CardTrader")).toBeInTheDocument();
+    expect(within(rows[2]).queryByLabelText("CardTrader")).not.toBeInTheDocument();
     expect(rows[2]).toHaveTextContent("mateoES");
     expect(rows[2]).toHaveTextContent("CardTrader ZeroNo tracking");
     expect(rows[2]).toHaveTextContent("today");
@@ -96,7 +96,7 @@ describe("ShipmentsPage", () => {
     await waitFor(() => expect(api.getShipments).toHaveBeenLastCalledWith(new URLSearchParams("ordering=-shipped&tab=in_transit")));
   });
 
-  it("filters by carrier and by market from the headers; one market narrows the figures", async () => {
+  it("filters by carrier from the header, with no Market filter", async () => {
     const user = userEvent.setup();
     renderPage("/shipments?page=2");
     await user.click(await screen.findByRole("button", { name: /^Carrier & tracking, / }));
@@ -104,11 +104,7 @@ describe("ShipmentsPage", () => {
     await user.click(screen.getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(api.getShipments).toHaveBeenLastCalledWith(new URLSearchParams("carrier=gls&tab=in_transit")));
     expect(screen.getByText("Carrier & tracking: gls")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /^Market, / }));
-    await user.click(await screen.findByRole("checkbox", { name: "CardTrader" }));
-    await user.click(screen.getByRole("button", { name: "Apply" }));
-    await waitFor(() => expect(api.getShipments).toHaveBeenLastCalledWith(new URLSearchParams("market=ct&carrier=gls&tab=in_transit")));
-    expect(screen.getByRole("region", { name: "Shipment figures" })).toHaveTextContent("In transit21438 CardTrader");
+    expect(screen.queryByRole("button", { name: /^Market, / })).not.toBeInTheDocument();
   });
 
   it("no shipments for a filter keep the headers and the chips; the tab counts are the response's", async () => {
@@ -122,22 +118,22 @@ describe("ShipmentsPage", () => {
 
   it("missing figures are a dash", async () => {
     vi.mocked(api.getShipments).mockResolvedValue(page({
-      kpis: { in_transit: 0, in_transit_by_market: { cm: 0, ct: 0 }, delivered_30d: 0, on_time_pct: null, problems: 0,
+      kpis: { in_transit: 0, delivered_30d: 0, on_time_pct: null, problems: 0,
         value_at_risk: null, postage_30d: null, postage_per_order: null },
       results: [],
     }));
-    renderPage("/shipments?tab=returned&market=ct&page=2");
+    renderPage("/shipments?tab=returned&page=2");
     const kpis = await screen.findByRole("region", { name: "Shipment figures" });
-    expect(api.getShipments).toHaveBeenCalledWith(new URLSearchParams("tab=returned&market=ct&page=2"));
-    expect(kpis).toHaveTextContent("In transit00 CardTrader");
+    expect(api.getShipments).toHaveBeenCalledWith(new URLSearchParams("tab=returned&page=2"));
+    expect(kpis).toHaveTextContent("In transit0on their way");
     expect(kpis).toHaveTextContent("Delivered · 30d0—");
     expect(kpis).toHaveTextContent("Problems0—");
     expect(kpis).toHaveTextContent("Postage · 30d——");
     expect(screen.getByText("No shipments here.")).toBeInTheDocument();
   });
 
-  it("an unknown tab, market, page or shipment and an unknown param are ignored, as in the API call and the URL", async () => {
-    renderPage("/shipments?tab=boh&market=zz&page=0&shipment=abc&zzz=1", <Probe />);
+  it("an unknown tab, page or shipment and an unknown param are ignored, as in the API call and the URL", async () => {
+    renderPage("/shipments?tab=boh&market=cm&page=0&shipment=abc&zzz=1", <Probe />);
     await screen.findByRole("heading", { level: 1, name: "Shipments" });
     expect(api.getShipments).toHaveBeenLastCalledWith(new URLSearchParams("tab=in_transit"));
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/shipments$/));

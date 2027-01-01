@@ -1,6 +1,5 @@
 // /api/shipments/: parcels after they leave the shop (one per shipped order). No tracking provider yet: the status
 // comes from dates (expected_by), the market state and what the seller marks.
-import type { Market } from "../components/MarketBadge";
 import type { Done } from "./account";
 import { request } from "./client";
 
@@ -11,7 +10,6 @@ export type Shipment = {
   id: number;
   order_id: number;
   order_code: string;
-  market: Market;
   buyer_username: string;
   buyer_name: string;
   buyer_email: string;
@@ -34,11 +32,9 @@ export type Shipment = {
 
 export type Shipments = {
   tab: ShipmentsTab;
-  market: string;
   tabs: { key: ShipmentsTab; label: string; count: number }[];
   kpis: {
     in_transit: number;
-    in_transit_by_market: Record<Market, number>;
     delivered_30d: number;
     /** Delivered by the expected date, over the last 30 days' deliveries, e.g. "98.6" (no % sign); null with none. */
     on_time_pct: string | null;
@@ -55,7 +51,7 @@ export type Shipments = {
 
 export type ShipmentChanges = Partial<{ carrier: string; tracking_code: string; postage_cost: string; note: string; delivered: boolean; returned: boolean }>;
 
-/** The shipments of a tab, filtered, ordered and paged by the page's validated search (`tab`, `market`, column params, `page`). */
+/** The shipments of a tab, filtered, ordered and paged by the page's validated search (`tab`, column params, `page`). */
 export function getShipments(params: URLSearchParams) {
   const query = params.toString();
   return request<Shipments>("GET", `shipments/${query ? `?${query}` : ""}`);

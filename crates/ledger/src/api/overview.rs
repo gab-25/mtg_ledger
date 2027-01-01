@@ -257,8 +257,8 @@ fn stock_by_set(conn: &Connection, market: Option<&str>) -> Result<Vec<Value>> {
         .collect())
 }
 
-fn order_alert(conn: &Connection, market: Option<&str>, today: NaiveDate) -> Result<Option<Value>> {
-    let rows = to_pack_rows(conn, market)?;
+fn order_alert(conn: &Connection, today: NaiveDate) -> Result<Option<Value>> {
+    let rows = to_pack_rows(conn)?;
     if rows.is_empty() {
         return Ok(None);
     }
@@ -428,7 +428,7 @@ fn build(conn: &Connection, f: &Filters) -> Result<Value> {
     let today = now.with_timezone(&chrono_tz::Europe::Rome).date_naive();
 
     let mut alerts: Vec<Value> = Vec::new();
-    alerts.extend(order_alert(conn, market, today)?);
+    alerts.extend(order_alert(conn, today)?);
     alerts.extend(collection_alerts(conn)?);
     alerts.extend(location_alert(conn)?);
 

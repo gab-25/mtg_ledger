@@ -29,7 +29,7 @@ function collectionData(stats: Partial<Collection["stats"]> = {}): Collection {
 
 function ordersData(stats: Partial<Orders["stats"]> = {}, synced: string | null = null): Orders {
   return {
-    tab: "to_ship", market: "", tabs: [], results: [], orders_synced_at: synced,
+    tab: "to_ship", tabs: [], results: [], orders_synced_at: synced,
     stats: { to_ship: 3, items_to_ship: 7, shipped_month: 12, revenue_month: "845.20", shipped_today: 0, ...stats },
   };
 }

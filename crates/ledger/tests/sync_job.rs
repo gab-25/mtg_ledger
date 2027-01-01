@@ -348,7 +348,6 @@ async fn sync_status_has_no_market_field() {
 
 #[tokio::test]
 async fn api_sync_while_a_ship_holds_the_market_says_so() {
-    use ledger::domain::Market;
     use ledger::orders::{save_order, OrderFields};
 
     let ct = CardTrader::new(true).await;
@@ -365,7 +364,7 @@ async fn api_sync_while_a_ship_holds_the_market_says_so() {
                 paid_at: Some("2026-01-01T10:00:00.000000+00:00".into()),
                 ..Default::default()
             };
-            Ok(save_order(c, Market::CardTrader, "111", &fields, &[])?.0)
+            Ok(save_order(c, "111", &fields, &[])?.0)
         })
         .unwrap();
     let (status, _) = h

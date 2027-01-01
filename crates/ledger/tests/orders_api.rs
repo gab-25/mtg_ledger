@@ -3,7 +3,6 @@ mod common;
 use axum::http::StatusCode;
 use common::http::{harness, Harness};
 use ledger::collection::timestamp;
-use ledger::domain::Market;
 use ledger::orders::query::{problem_count, to_pack_count};
 use ledger::orders::{save_order, OrderFields, OrderLine};
 use rusqlite::params;
@@ -30,7 +29,7 @@ fn exec(h: &Harness, sql: &str, args: impl rusqlite::Params) {
     .unwrap();
 }
 
-/// A collection item at `location` with a sold listing on `market`; returns the item id.
+/// A collection item at `location` with a sold listing; returns the item id.
 async fn item(h: &Harness, printing: &str, location: &str) -> i64 {
     let (status, body) = h
         .add(printing, json!({"quantity": 3, "location": location}))
@@ -47,19 +46,12 @@ async fn item(h: &Harness, printing: &str, location: &str) -> i64 {
 }
 
 /// Creates an order; `paid_at` None leaves it unpaid. Returns its id.
-fn order(
-    h: &Harness,
-    n: i64,
-    state: &str,
-    paid_at: Option<&str>,
-    market: &str,
-    lines: &[Line],
-) -> i64 {
+fn order(h: &Harness, n: i64, state: &str, paid_at: Option<&str>, lines: &[Line]) -> i64 {
     exec(
         h,
-        "INSERT INTO \"order\"(market, market_order_id, code, state, paid_at, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, 't')",
-        params![market, n.to_string(), format!("o{n}"), state, paid_at],
+        "INSERT INTO \"order\"(market_order_id, code, state, paid_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, 't')",
+        params![n.to_string(), format!("o{n}"), state, paid_at],
     );
     let id = h.db.with(|c| Ok(c.last_insert_rowid())).unwrap();
     for (i, (name, qty, item)) in lines.iter().enumerate() {
@@ -87,7 +79,7 @@ fn set(h: &Harness, id: i64, assignments: &str) {
 }
 
 fn plain(h: &Harness, n: i64, state: &str, paid_at: &str) -> i64 {
-    order(h, n, state, Some(paid_at), "ct", &[("Bolt", 1, None)])
+    order(h, n, state, Some(paid_at), &[("Bolt", 1, None)])
 }
 
 async fn get(h: &Harness, uri: &str) -> Value {
@@ -170,14 +162,7 @@ fn pick(h: &Harness, order: i64, name: &str) {
 async fn stages() {
     let h = harness().await;
     let to_pack = plain(&h, 1, "paid", SOON);
-    let picking = order(
-        &h,
-        2,
-        "paid",
-        Some(SOON),
-        "ct",
-        &[("A", 1, None), ("B", 1, None)],
-    );
+    let picking = order(&h, 2, "paid", Some(SOON), &[("A", 1, None), ("B", 1, None)]);
     pick(&h, picking, "A");
     let packed = plain(&h, 3, "paid", SOON);
     set(&h, packed, "packed_at = 't'");
@@ -281,14 +266,7 @@ async fn tabs_counts_and_order() {
     let recent = plain(&h, 1, "paid", LATEST);
     let old = plain(&h, 2, "paid", LATER);
     let overdue = plain(&h, 3, "paid", OVERDUE);
-    let picking = order(
-        &h,
-        4,
-        "paid",
-        Some(MID),
-        "ct",
-        &[("A", 2, None), ("B", 1, None)],
-    );
+    let picking = order(&h, 4, "paid", Some(MID), &[("A", 2, None), ("B", 1, None)]);
     pick(&h, picking, "A");
     let packed = plain(&h, 5, "paid", SOON);
     set(&h, packed, "packed_at = 't'");
@@ -307,7 +285,6 @@ async fn tabs_counts_and_order() {
         10,
         "paid",
         Some("2099-11-19T09:00:00.000000+00:00"),
-        "cm",
         &[("Bolt", 1, None)],
     );
     let data = orders(&h, "").await;
@@ -404,14 +381,7 @@ async fn column_filters_and_ordering() {
     let h = harness().await;
     let a = plain(&h, 1, "paid", SOON);
     set(&h, a, "buyer_username = 'ada', buyer_name = 'Ada L', ship_country_code = 'IT', total_cents = 1500, shipping_method = 'DHL Parcel'");
-    let b = order(
-        &h,
-        2,
-        "paid",
-        Some(MID),
-        "ct",
-        &[("X", 2, None), ("Y", 3, None)],
-    );
+    let b = order(&h, 2, "paid", Some(MID), &[("X", 2, None), ("Y", 3, None)]);
     set(&h, b, "buyer_username = 'bob', buyer_name = 'Robert', ship_country_code = 'de', total_cents = 500");
     let c = plain(&h, 3, "paid", LATER);
     set(&h, c, "buyer_username = 'cy', total_cents = 900");
@@ -430,10 +400,7 @@ async fn column_filters_and_ordering() {
         ids(&orders(&h, "paid_from=2099-11-16&paid_to=2099-11-16").await),
         [b]
     );
-    assert_eq!(
-        ids(&orders(&h, "market=cm,ct&ordering=-buyer").await),
-        [c, b, a]
-    );
+    assert_eq!(ids(&orders(&h, "ordering=-buyer").await), [c, b, a]);
     assert_eq!(ids(&orders(&h, "stage=picking").await), Vec::<i64>::new());
     assert_eq!(
         ids(&orders(&h, "value_min=junk&ordering=nope").await),
@@ -491,7 +458,6 @@ async fn order_detail() {
         1,
         "paid",
         Some(SOON),
-        "ct",
         &[("Sheoldred", 1, Some(sheoldred))],
     );
     set(
@@ -534,14 +500,7 @@ async fn order_detail() {
 #[tokio::test]
 async fn pick_then_pack() {
     let h = harness().await;
-    let id = order(
-        &h,
-        1,
-        "paid",
-        Some(SOON),
-        "ct",
-        &[("A", 2, None), ("B", 1, None)],
-    );
+    let id = order(&h, 1, "paid", Some(SOON), &[("A", 2, None), ("B", 1, None)]);
     let later = plain(&h, 2, "paid", "2099-11-12T09:05:00.000000+00:00");
     let (a, b) = (line_id(&h, id, "A"), line_id(&h, id, "B"));
     let path = format!("/api/orders/{id}/items/{a}/");
@@ -729,7 +688,6 @@ async fn pick_list_merged_and_sorted() {
         1,
         "paid",
         Some(SOON),
-        "ct",
         &[
             ("Bolt", 1, Some(bolt)),
             ("Island", 2, None),
@@ -741,7 +699,6 @@ async fn pick_list_merged_and_sorted() {
         2,
         "paid",
         Some(SOON),
-        "ct",
         &[
             ("Bolt", 2, Some(bolt)),
             ("Island", 1, None),
@@ -752,7 +709,7 @@ async fn pick_list_merged_and_sorted() {
     let data = get(&h, &format!("/api/orders/pick-list/?ids={second},{first}")).await;
     assert_eq!(
         data["orders"],
-        json!([{"id": second, "code": "o2", "market": "ct"}, {"id": first, "code": "o1", "market": "ct"}])
+        json!([{"id": second, "code": "o2"}, {"id": first, "code": "o1"}])
     );
     let lines: Vec<Value> = data["lines"]
         .as_array()
@@ -856,17 +813,9 @@ async fn canceled_order_leaves_the_work_tabs_and_keeps_stock() {
         ..OrderLine::default()
     };
     let save = |fields: &OrderFields| {
-        h.db.with(|c| {
-            save_order(
-                c,
-                Market::CardTrader,
-                "100",
-                fields,
-                std::slice::from_ref(&line),
-            )
-        })
-        .unwrap()
-        .0
+        h.db.with(|c| save_order(c, "100", fields, std::slice::from_ref(&line)))
+            .unwrap()
+            .0
     };
     let id = save(&fields);
     let quantity = |h: &Harness| -> i64 {
@@ -907,7 +856,7 @@ async fn canceled_order_leaves_the_work_tabs_and_keeps_stock() {
 async fn counters_of_the_sidebar() {
     let h = harness().await;
     plain(&h, 1, "paid", SOON);
-    let picking = order(&h, 2, "paid", Some(SOON), "cm", &[("Bolt", 1, None)]);
+    let picking = order(&h, 2, "paid", Some(SOON), &[("Bolt", 1, None)]);
     pick(&h, picking, "Bolt");
     let packed = plain(&h, 3, "paid", SOON);
     set(&h, packed, "packed_at = 't'");
@@ -947,4 +896,40 @@ async fn counters_of_the_sidebar() {
         h.db.with(|c| Ok((to_pack_count(c)?, problem_count(c)?)))
             .unwrap();
     assert_eq!((to_pack, problems), (2, 2));
+}
+
+#[tokio::test]
+async fn order_list_has_no_market_field() {
+    let h = harness().await;
+    plain(&h, 1, "paid", SOON);
+    let data = orders(&h, "").await;
+    assert!(data.get("market").is_none(), "{data}");
+    for row in data["results"].as_array().unwrap() {
+        assert!(row.get("market").is_none(), "{row}");
+        assert!(row.get("market_label").is_none(), "{row}");
+    }
+}
+
+#[tokio::test]
+async fn order_list_ignores_market_param() {
+    let h = harness().await;
+    let a = plain(&h, 1, "paid", SOON);
+    let b = plain(&h, 2, "paid", SOON);
+    let mut all = ids(&orders(&h, "").await);
+    let mut with = ids(&orders(&h, "market=cm").await);
+    all.sort();
+    with.sort();
+    assert_eq!(with, all);
+    assert_eq!(all, [a, b]);
+}
+
+#[tokio::test]
+async fn ordering_by_market_falls_back_to_default() {
+    let h = harness().await;
+    plain(&h, 1, "paid", SOON);
+    plain(&h, 2, "paid", "2099-11-16T09:00:00.000000+00:00");
+    let default = ids(&orders(&h, "").await);
+    assert_eq!(ids(&orders(&h, "ordering=market").await), default);
+    assert_eq!(ids(&orders(&h, "ordering=-market").await), default);
+    assert_eq!(ids(&orders(&h, "ordering=nope").await), default);
 }

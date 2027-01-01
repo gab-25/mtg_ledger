@@ -18,7 +18,7 @@ function status(over: Partial<ShipStatus> = {}): ShipStatus {
 
 function orderRow(over: Partial<OrderRow>): OrderRow {
   return {
-    id: 5, code: "c5", market: "ct", market_order_id: "5", packing_number: 3, can_ship: true, buyer_username: "ada", buyer_name: "", via_cardtrader_zero: false,
+    id: 5, code: "c5", market_order_id: "5", packing_number: 3, can_ship: true, buyer_username: "ada", buyer_name: "", via_cardtrader_zero: false,
     ship_city: "Torino", ship_country_code: "IT", shipping_method: "Letter", tracked: false, size: 2, sent_at: null,
     paid_at: null, total: "12.34", items_total: null, shipping_cost: null, market_fee: null, net: null, badge: { label: "To ship", tone: "pending" },
     stage: "to_pack", due: "ok", due_by: null, picked_count: 0, items_count: 2, packed_at: null, issue_note: "",
@@ -27,8 +27,8 @@ function orderRow(over: Partial<OrderRow>): OrderRow {
 }
 
 const ORDERS = [
-  orderRow({ id: 1, code: "1960", market: "cm", market_order_id: "m1", buyer_name: "Lucie Martin", ship_country_code: "FR", shipping_method: "Tracked letter", tracked: true }),
-  orderRow({ id: 2, code: "88410", market: "ct", market_order_id: "m2", buyer_username: "sofia", ship_country_code: "SE", shipping_method: "Standard letter" }),
+  orderRow({ id: 1, code: "1960", market_order_id: "m1", buyer_name: "Lucie Martin", ship_country_code: "FR", shipping_method: "Tracked letter", tracked: true }),
+  orderRow({ id: 2, code: "88410", market_order_id: "m2", buyer_username: "sofia", ship_country_code: "SE", shipping_method: "Standard letter" }),
 ];
 
 function Harness({ onShipped = vi.fn() }: { onShipped?: () => void }) {
@@ -52,7 +52,7 @@ describe("ShipDialog", () => {
     expect(first).toHaveTextContent("#1960");
     expect(first).toHaveTextContent("Lucie Martin · FR");
     expect(first).toHaveTextContent("Tracked letter · tracked");
-    expect(within(first).getByLabelText("Cardmarket")).toHaveAttribute("data-market", "cm");
+    expect(within(first).queryByLabelText("Cardmarket")).not.toBeInTheDocument();
     expect(within(first).getByRole("textbox", { name: "Tracking number for #1960" })).toHaveAttribute("placeholder", "Scan or type tracking");
     expect(within(first).getByRole("textbox")).toBeRequired();
     expect(second).toHaveTextContent("sofia · SE");
@@ -127,7 +127,7 @@ describe("ShipDialog", () => {
   });
 
   it("busy explains a sync is running", async () => {
-    vi.mocked(shipApi.startShip).mockRejectedValueOnce(new ApiError("A sync or shipment is running for this market.", 409, "busy"));
+    vi.mocked(shipApi.startShip).mockRejectedValueOnce(new ApiError("A sync or shipment is running.", 409, "busy"));
     const dialog = renderDialog();
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Tracking number for #1960" }), "RR1");
     await userEvent.click(within(dialog).getByRole("button", { name: "Confirm shipment" }));

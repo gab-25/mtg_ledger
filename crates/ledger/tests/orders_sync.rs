@@ -1,7 +1,6 @@
 mod common;
 
 use chrono::{Duration, SecondsFormat, Utc};
-use ledger::domain::Market;
 use ledger::orders::shipments::{
     add_working_days, carrier_for, due, due_by, expected_by, record_shipment,
 };
@@ -129,7 +128,7 @@ fn ct_order(
         .enumerate()
         .map(|(n, (l, name, q))| line(l, name, *q, id * 10 + n as i64))
         .collect();
-    save_order(c, Market::CardTrader, &id.to_string(), &fields, &lines).unwrap()
+    save_order(c, &id.to_string(), &fields, &lines).unwrap()
 }
 
 fn report(market: &str, extra: Value) -> Report {
@@ -185,6 +184,25 @@ fn order_decrements_stock_once() {
         )?;
         assert_eq!((linked, total, ship.as_str()), (listing, 1234, "Ada"));
         assert_eq!(count(c, "SELECT COUNT(*) FROM order_item"), 1);
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn sold_order_takes_stock_once() {
+    let db = setup();
+    db.with(|c| {
+        let (item, listing) = listed(c, SHEOLDRED, "ct", "55", "published", 3, 3);
+        let lines = [("55", "Sheoldred", 2)];
+        ct_order(c, 7, "paid", &lines, false);
+        assert_eq!(item_quantity(c, item), 1);
+        // the listing follows its own sold copies and is not capped to the item
+        assert_eq!(listing_state(c, listing).0, 1);
+        assert_eq!(listing_state(c, listing).1, "published");
+        ct_order(c, 7, "paid", &lines, false); // the second sync of the same order
+        assert_eq!(item_quantity(c, item), 1);
+        assert_eq!(listing_state(c, listing).0, 1);
         Ok(())
     })
     .unwrap();
@@ -536,14 +554,7 @@ fn a_line_without_market_item_id_gets_a_position_id_and_a_zero_quantity_is_one()
         let mut l2 = line("", "B", 1, 2);
         l2.market_item_id = String::new();
         l2.quantity = Some(0);
-        save_order(
-            c,
-            Market::CardTrader,
-            "X",
-            &OrderFields::default(),
-            &[l1, l2],
-        )
-        .unwrap();
+        save_order(c, "X", &OrderFields::default(), &[l1, l2]).unwrap();
         let rows: Vec<(String, i64)> = c
             .prepare("SELECT market_item_id, quantity FROM order_item ORDER BY id")?
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
@@ -559,7 +570,6 @@ fn a_line_without_market_item_id_gets_a_position_id_and_a_zero_quantity_is_one()
 fn make_order(
     c: &Connection,
     id: &str,
-    market: Market,
     state: &str,
     days_ago: i64,
     fee: Option<i64>,
@@ -572,7 +582,7 @@ fn make_order(
         market_fee_cents: fee,
         ..OrderFields::default()
     };
-    save_order(c, market, id, &fields, &[]).unwrap();
+    save_order(c, id, &fields, &[]).unwrap();
 }
 
 fn fee_net(c: &Connection, id: &str) -> (Option<i64>, Option<i64>) {
@@ -588,7 +598,7 @@ fn fee_net(c: &Connection, id: &str) -> (Option<i64>, Option<i64>) {
 fn reread_order_keeps_learned_fee() {
     let db = setup();
     db.with(|c| {
-        make_order(c, "1", Market::CardTrader, "sent", 1, Some(23), Some(863));
+        make_order(c, "1", "sent", 1, Some(23), Some(863));
         c.execute("UPDATE \"order\" SET net_cents = 840", [])?;
         let mut order = order_json("sent", "C1", 1);
         order["market_order_id"] = json!("1");
@@ -632,12 +642,12 @@ fn record_shipment_fills_blanks_and_keeps_edits() {
             tracked: true,
             ..OrderFields::default()
         };
-        let (id, _) = save_order(c, Market::CardTrader, "S1", &fields, &[]).unwrap();
+        let (id, _) = save_order(c, "S1", &fields, &[]).unwrap();
         assert_eq!(record_shipment(c, id)?, None); // not shipped yet
         fields.state = "sent".into();
         fields.sent_at = Some("2026-11-17T10:00:00.000000+00:00".into());
         fields.tracking_code = "JD1".into();
-        save_order(c, Market::CardTrader, "S1", &fields, &[]).unwrap();
+        save_order(c, "S1", &fields, &[]).unwrap();
         let (carrier, tracking, shipped, expected, delivered) = shipment(c, "S1");
         assert_eq!(
             (
@@ -657,7 +667,7 @@ fn record_shipment_fills_blanks_and_keeps_edits() {
         );
         c.execute("UPDATE shipment SET carrier = 'UPS'", [])?;
         fields.state = "arrived".into();
-        save_order(c, Market::CardTrader, "S1", &fields, &[]).unwrap();
+        save_order(c, "S1", &fields, &[]).unwrap();
         let (carrier, _, _, _, delivered) = shipment(c, "S1");
         assert_eq!(carrier, "UPS"); // the edit stays
         assert!(delivered.is_some());
@@ -675,7 +685,7 @@ fn a_returned_shipment_is_not_delivered_by_a_later_sync() {
             state: "sent".into(),
             ..OrderFields::default()
         };
-        save_order(c, Market::CardTrader, "R1", &fields, &[]).unwrap();
+        save_order(c, "R1", &fields, &[]).unwrap();
         c.execute(
             "UPDATE shipment SET returned_at = '2026-11-20T00:00:00+00:00'",
             [],
@@ -684,7 +694,7 @@ fn a_returned_shipment_is_not_delivered_by_a_later_sync() {
             state: "arrived".into(),
             ..OrderFields::default()
         };
-        save_order(c, Market::CardTrader, "R1", &fields, &[]).unwrap();
+        save_order(c, "R1", &fields, &[]).unwrap();
         assert!(shipment(c, "R1").4.is_none());
         Ok(())
     })
@@ -702,7 +712,7 @@ fn an_order_reported_already_sent_gets_a_shipment() {
             shipping_method: "Lettre suivie".into(),
             ..OrderFields::default()
         };
-        save_order(c, Market::CardTrader, "X1", &fields, &[]).unwrap();
+        save_order(c, "X1", &fields, &[]).unwrap();
         let (carrier, _, shipped, expected, _) = shipment(c, "X1");
         assert_eq!(carrier, "La Poste");
         assert_eq!(shipped.as_deref(), Some("2026-11-16T10:00:00+00:00"));
@@ -720,7 +730,7 @@ fn a_shipped_order_without_sent_at_is_shipped_now() {
             state: "sent".into(),
             ..OrderFields::default()
         };
-        save_order(c, Market::CardTrader, "X2", &fields, &[]).unwrap();
+        save_order(c, "X2", &fields, &[]).unwrap();
         assert!(shipment(c, "X2").2.is_some());
         Ok(())
     })

@@ -424,7 +424,7 @@ pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
 
     let mut orders_new = 0;
     for (market_order_id, fields, lines) in &orders_to_save {
-        let (_, created) = orders::save_order(&tx, market, market_order_id, fields, lines)?;
+        let (_, created) = orders::save_order(&tx, market_order_id, fields, lines)?;
         orders_new += i64::from(created);
     }
 

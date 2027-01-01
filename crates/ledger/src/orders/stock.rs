@@ -1,10 +1,8 @@
-//! The copies an order sells: taken out of the collection once, and the other markets' listings capped to what is
-//! left (`services._decrements_stock`, `_apply_stock`, `share_stock`).
+//! The copies an order sells: taken out of the collection once (`services._decrements_stock`, `_apply_stock`).
 
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::collection::timestamp;
-use crate::sale::listings::remove_listing;
 use crate::Result;
 
 /// CardTrader's rule: CT Zero orders count while `hub_pending` (later merged/`closed`); the weekly merged CT Zero
@@ -17,55 +15,8 @@ pub fn decrements_stock(state: &str, via_cardtrader_zero: bool) -> bool {
     }
 }
 
-/// Caps the listings of an item on the other markets (all but `exclude`) to its remaining copies. A capped
-/// published listing goes back to "to publish" (the next sync updates it); one left with no copies is removed
-/// (deleted on its market by the next sync when it is there).
-pub fn share_stock(conn: &Connection, item_id: i64, exclude: Option<i64>) -> Result<()> {
-    let quantity: i64 = conn.query_row(
-        "SELECT quantity FROM collection_item WHERE id = ?1",
-        [item_id],
-        |r| r.get(0),
-    )?;
-    let mut stmt = conn.prepare(
-        "SELECT id, quantity, status FROM listing WHERE item_id = ?1 AND id IS NOT ?2 \
-         AND status != 'sold' AND pending_delete = 0 ORDER BY id",
-    )?;
-    let listings = stmt
-        .query_map(params![item_id, exclude], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, i64>(1)?,
-                r.get::<_, String>(2)?,
-            ))
-        })?
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    for (id, listing_quantity, status) in listings {
-        if listing_quantity <= quantity {
-            continue;
-        }
-        if quantity == 0 {
-            remove_listing(conn, id)?;
-            continue;
-        }
-        conn.execute(
-            "UPDATE listing SET quantity = ?2, status = ?3, updated_at = ?4 WHERE id = ?1",
-            params![
-                id,
-                quantity,
-                if status == "published" {
-                    "to_publish"
-                } else {
-                    &status
-                },
-                timestamp()
-            ],
-        )?;
-    }
-    Ok(())
-}
-
 /// Takes the sold copies out of the listings and items of the order's lines (never below 0; a line whose listing is
-/// gone touches nothing), marks a listing left with no copies sold, caps the item's other listings, and flags the
+/// gone touches nothing), marks a listing left with no copies sold, and flags the
 /// order as applied: it is done once per order.
 pub fn apply_stock(conn: &Connection, order_id: i64) -> Result<()> {
     let paid_at: Option<String> = conn.query_row(
@@ -109,7 +60,6 @@ pub fn apply_stock(conn: &Connection, order_id: i64) -> Result<()> {
             "UPDATE collection_item SET quantity = MAX(quantity - ?2, 0), updated_at = ?3 WHERE id = ?1",
             params![item_id, sold, now],
         )?;
-        share_stock(conn, item_id, Some(listing_id))?;
     }
     conn.execute(
         "UPDATE \"order\" SET stock_applied = 1 WHERE id = ?1",
