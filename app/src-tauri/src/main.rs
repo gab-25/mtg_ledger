@@ -13,6 +13,7 @@ use ledger::orders::ship::ShipState;
 use ledger::sync::job::{CtConfig, SyncJobs, SyncState};
 use ledger::Db;
 mod fonts;
+mod launch;
 
 use percent_encoding::percent_decode_str;
 use tauri::webview::{NewWindowResponse, PermissionKind, PermissionResponse};
@@ -164,14 +165,11 @@ fn main() {
                 // browser; no new window is ever allowed.
                 .on_new_window(move |url, _features| {
                     if let Some(path) = attachment_path(&own_origin, &media_dir, url.as_str()) {
-                        if let Err(e) = std::process::Command::new("xdg-open").arg(&path).spawn() {
+                        if let Err(e) = launch::xdg_open(&path) {
                             eprintln!("mtg-ledger: cannot open {}: {e}", path.display());
                         }
                     } else if let Some(link) = market_link(url.as_str()) {
-                        if let Err(e) = std::process::Command::new("xdg-open")
-                            .arg(link.as_str())
-                            .spawn()
-                        {
+                        if let Err(e) = launch::xdg_open(link.as_str()) {
                             eprintln!(
                                 "mtg-ledger: cannot open {}: {e}",
                                 link.origin().ascii_serialization()
