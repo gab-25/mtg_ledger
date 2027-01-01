@@ -1,4 +1,4 @@
-//! A printing's market ids, and learning them from the markets' reports (`ledger/market_links.py`).
+//! A printing's CardTrader blueprint id, and learning it from CardTrader's reports (`ledger/market_links.py`).
 //!
 //! The catalog's id (`printing.ct_blueprint_id`) wins; only where the catalog has none is the id
 //! learned in `market_link` used; else there is none and the agent looks the product up. `market_link` only stores
@@ -118,7 +118,6 @@ pub fn learn(
     let mut stored = Vec::new();
     // whether the catalog has an id (it wins: nothing is learned); a different reported one is warned about
     let catalog_differs = |conn: &Connection,
-                           market_label: &str,
                            what: &str,
                            reported: i64,
                            catalog: Option<i64>|
@@ -130,50 +129,47 @@ pub fn learn(
             warn(
                 conn,
                 format!(
-                    "{market_label}: {what} {reported} reported for {label} differs from the catalog's {catalog}: kept the catalog's"
+                    "CardTrader: {what} {reported} reported for {label} differs from the catalog's {catalog}: kept the catalog's"
                 ),
             )?;
         }
         Ok(true)
     };
-    {
-        if let Some(id) = reported.ct_blueprint_id.filter(|id| *id > 0) {
-            if !catalog_differs(conn, "CardTrader", "blueprint", id, ct_catalog)? {
-                let held: Option<i64> = conn
-                    .query_row(
-                        "SELECT ct_blueprint_id FROM market_link WHERE printing_id = ?1",
-                        [printing_id],
-                        |r| r.get(0),
-                    )
-                    .optional()?
-                    .flatten();
-                if held.is_none() {
-                    let taken: bool = conn.query_row(
-                            "SELECT EXISTS(SELECT 1 FROM market_link WHERE ct_blueprint_id = ?1 AND printing_id != ?2)",
-                            params![id, printing_id],
-                            |r| r.get(0),
-                        )?;
-                    if taken {
-                        warn(
-                                conn,
-                                format!(
-                                    "CardTrader: blueprint {id} reported for {label} is already learned for another printing: not learned"
-                                ),
-                            )?;
-                        return Ok(stored);
-                    }
-                    if set_once(conn, printing_id, id, &now)? {
-                        stored.push("ct_blueprint_id");
-                    }
-                } else if let Some(held) = held.filter(|h| *h != id) {
+    if let Some(id) = reported.ct_blueprint_id.filter(|id| *id > 0) {
+        if !catalog_differs(conn, "blueprint", id, ct_catalog)? {
+            let held: Option<i64> = conn
+                .query_row(
+                    "SELECT ct_blueprint_id FROM market_link WHERE printing_id = ?1",
+                    [printing_id],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .flatten();
+            if held.is_none() {
+                let taken: bool = conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM market_link WHERE ct_blueprint_id = ?1 AND printing_id != ?2)",
+                    params![id, printing_id],
+                    |r| r.get(0),
+                )?;
+                if taken {
                     warn(
-                            conn,
-                            format!(
-                                "CardTrader: blueprint {id} reported for {label} differs from the learned {}: kept the learned one",
-                                held
-                            ),
-                        )?;
+                        conn,
+                        format!(
+                            "CardTrader: blueprint {id} reported for {label} is already learned for another printing: not learned"
+                        ),
+                    )?;
+                    return Ok(stored);
                 }
+                if set_once(conn, printing_id, id, &now)? {
+                    stored.push("ct_blueprint_id");
+                }
+            } else if let Some(held) = held.filter(|h| *h != id) {
+                warn(
+                    conn,
+                    format!(
+                        "CardTrader: blueprint {id} reported for {label} differs from the learned {held}: kept the learned one"
+                    ),
+                )?;
             }
         }
     }

@@ -50,7 +50,7 @@ fn attachment_path(origin: &str, media_dir: &Path, url: &str) -> Option<PathBuf>
     path.is_file().then_some(path)
 }
 
-/// The origins a link may open in the system browser from the main window (the token page, "Open on <market>").
+/// The origins a link may open in the system browser from the main window (the token page, "Open on CardTrader").
 const MARKET_ORIGINS: [&str; 1] = ["https://www.cardtrader.com"];
 
 /// The URL of a link to a market site, to open in the system browser: https on exactly one of `MARKET_ORIGINS`
@@ -83,10 +83,10 @@ fn data_dir() -> Result<PathBuf, Box<dyn Error>> {
 
 const CLOSE_WARNING: &str = "A sync or a shipment is running. Closing now can leave listings or orders on the market that the app doesn't know about. Close anyway?";
 
-/// Closing the app while a market sync or a shipment runs loses what the run confirmed but has not reported yet:
+/// Closing the app while a CardTrader sync or a shipment runs loses what the run confirmed but has not reported yet:
 /// the user is asked.
-fn close_needs_confirmation(ct: SyncState, ship: ShipState) -> bool {
-    ct == SyncState::Running || ship == ShipState::Running
+fn close_needs_confirmation(sync: SyncState, ship: ShipState) -> bool {
+    sync == SyncState::Running || ship == ShipState::Running
 }
 
 fn main() {

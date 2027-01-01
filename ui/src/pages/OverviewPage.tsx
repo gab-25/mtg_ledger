@@ -296,7 +296,7 @@ function clientAlerts(
       <Attention
         key="publish" href={link({ to: "/sale", search: { status: "to_publish" } })} tone="warn" cta="Review"
         title={`${intcomma(sale.to_publish)} listing${pluralize(sale.to_publish)} to publish`}
-        sub="Changes not on the markets yet: the next sync publishes them"
+        sub="Changes not on CardTrader yet: the next sync publishes them"
       />,
     );
   }

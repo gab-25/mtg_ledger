@@ -1,4 +1,4 @@
-//! Marking orders shipped on the market from the app: one agent (CardTrader's API), the market's API call for each
+//! Marking orders shipped on CardTrader from the app: one agent (CardTrader's API), its API call for each
 //! order, then the order is marked shipped here (`runShip` of the
 //! extension, `extension.mark_shipped` of CardLedger).
 //!
@@ -24,7 +24,7 @@ use crate::{Db, Error, Result};
 /// Longest tracking code stored on an order.
 const TRACKING_MAX: usize = 120;
 
-/// Records that the CardTrader order `market_order_id` was marked shipped on its market: its tracking code (when
+/// Records that the CardTrader order `market_order_id` was marked shipped on CardTrader: its tracking code (when
 /// given) and, if it was still to ship (`paid`, `hub_pending`), the state `sent` with `sent_at`; then the shipment.
 /// A shipped order only takes a tracking code that changed (the shipment follows it). The order's id, None when
 /// there is no such order.
@@ -149,7 +149,7 @@ impl From<Busy> for ShipStartError {
 }
 
 enum Action {
-    /// Still to ship: on the market, then here.
+    /// Still to ship: on CardTrader, then here.
     Ship,
     /// Shipped already: only a changed tracking code, here.
     TrackingOnly,

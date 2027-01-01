@@ -309,7 +309,6 @@ async fn stock_by_set() {
     fx.listing(sheoldred, "ct", 1000, 3, None);
     let counterspell = fx.item(COUNTERSPELL, 2, None);
     fx.listing(counterspell, "ct", 200, 1, None);
-    fx.listing(counterspell, "cm", 300, 2, None);
     fx.item(SOLITUDE, 5, None); // not on sale
     let stock = |d: &Value| -> Vec<(String, String)> {
         d["stock_by_set"]
@@ -329,7 +328,7 @@ async fn stock_by_set() {
         stock(&d),
         [
             ("DMU".into(), "30.00".into()),
-            ("DMR".into(), "4.00".into())
+            ("DMR".into(), "2.00".into())
         ]
     );
     assert!(d["stock_by_set"]

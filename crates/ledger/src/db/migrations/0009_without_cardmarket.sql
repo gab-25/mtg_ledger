@@ -2,6 +2,34 @@
 -- deleted (the user empties Cardmarket on the site before updating). Deleting orders does not restore stock and
 -- deleting listings does not delete collection items: both are only records of what happened on the site.
 -- The `market`/`cm_*` columns and their CHECKs stay (no table rebuilds); the code just always writes 'ct'.
+-- A run's stored totals counted the Cardmarket changes too: take those out before deleting them, with the
+-- repricer's definitions (`raised`/`lowered` count changes with an old price that went up/down; the value delta is
+-- (new - old) * the listing's quantity, a first price counting nothing). Only runs that had Cardmarket changes are
+-- touched. A run left with no change keeps its row, all zeros. `blocked` also counts proposals that produced no
+-- change row, which cannot be attributed to a market, so it only loses the Cardmarket rows the floor held up.
+UPDATE repricing_run
+SET changes = MAX(0, changes - (
+        SELECT COUNT(*) FROM repricing_change c WHERE c.run_id = repricing_run.id AND c.market = 'cm')),
+    raised = MAX(0, raised - (
+        SELECT COUNT(*) FROM repricing_change c
+        WHERE c.run_id = repricing_run.id AND c.market = 'cm'
+          AND c.old_price_cents IS NOT NULL AND c.new_price_cents > c.old_price_cents)),
+    lowered = MAX(0, lowered - (
+        SELECT COUNT(*) FROM repricing_change c
+        WHERE c.run_id = repricing_run.id AND c.market = 'cm'
+          AND c.old_price_cents IS NOT NULL AND c.new_price_cents < c.old_price_cents)),
+    value_delta_cents = value_delta_cents - COALESCE((
+        SELECT SUM((c.new_price_cents - c.old_price_cents) * l.quantity)
+        FROM repricing_change c JOIN listing l ON l.id = c.listing_id
+        WHERE c.run_id = repricing_run.id AND c.market = 'cm' AND c.old_price_cents IS NOT NULL), 0),
+    blocked = MAX(0, blocked - (
+        SELECT COUNT(*) FROM repricing_change c
+        WHERE c.run_id = repricing_run.id AND c.market = 'cm' AND c.blocked_by_floor = 1))
+WHERE EXISTS (SELECT 1 FROM repricing_change c WHERE c.run_id = repricing_run.id AND c.market = 'cm');
+UPDATE repricing_run
+SET changes = 0, raised = 0, lowered = 0, value_delta_cents = 0, blocked = 0
+WHERE EXISTS (SELECT 1 FROM repricing_change c WHERE c.run_id = repricing_run.id AND c.market = 'cm')
+  AND NOT EXISTS (SELECT 1 FROM repricing_change c WHERE c.run_id = repricing_run.id AND c.market <> 'cm');
 DELETE FROM repricing_change WHERE market = 'cm';
 DELETE FROM "order" WHERE market = 'cm';
 DELETE FROM listing WHERE market = 'cm';

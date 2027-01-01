@@ -1,7 +1,7 @@
-//! The shapes the market agents and the sync exchange (`src/types.ts` of the CardLedger extension): the field
+//! The shapes the CardTrader sync exchanges (`src/types.ts` of the CardLedger extension): the field
 //! names are the extension's, so the JSON an agent sends or receives deserializes as is.
 //!
-//! Money fields stay decimal strings ("3.10") as the agents read them off the markets; they are converted to cents
+//! Money fields stay decimal strings ("3.10") as CardTrader reports them; they are converted to cents
 //! where they are used.
 
 use serde::{Deserialize, Deserializer, Serialize};

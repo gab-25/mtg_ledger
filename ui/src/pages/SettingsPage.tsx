@@ -177,7 +177,7 @@ function CardTraderToken() {
   );
 }
 
-/* ---------------------------------------------------------------- markets */
+/* ---------------------------------------------------------------- CardTrader */
 
 const MARKET_STATE: Record<ConnectionStatus["status"], { tone: Tone; text: string; dot: string }> = {
   ok: { tone: "ok", text: "Synced", dot: "bg-ok" },
@@ -216,7 +216,7 @@ const useSettings = () => useQuery({ queryKey: ["settings"], queryFn: getSetting
 /** Saved at once, like the mockup's switches: the messages show here without scrolling the page to the top. */
 const useSaveSettings = () => useAction((data: Partial<SellerSettings>) => updateSettings(data), { navigates: true });
 
-/** The selling switches (mockup "Connected markets"), each saved when flipped. */
+/** The selling switches, each saved when flipped. */
 function SellingSettings() {
   const settings = useSettings();
   const save = useSaveSettings();

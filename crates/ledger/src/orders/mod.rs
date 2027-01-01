@@ -1,4 +1,4 @@
-//! Sale orders read from the markets: saving them with their lines, the commissions, the stock they take out of the
+//! Sale orders read from CardTrader: saving them with their lines, the commissions, the stock they take out of the
 //! collection and the shipments they create (`services.save_order`, `extension._save_order`).
 
 pub mod query;

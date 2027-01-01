@@ -6,6 +6,8 @@ use serde_json::{json, Value};
 
 const SHEOLDRED: &str = "mtg:dmu:107";
 const THOUGHTSEIZE: &str = "mtg:2xm:107";
+const COUNTERSPELL: &str = "mtg:dmr:45";
+const SOLITUDE: &str = "mtg:mh2:32";
 
 async fn me(h: &Harness) -> Value {
     let (status, body) = h.get_raw("/api/me/", true).await;
@@ -65,13 +67,15 @@ async fn me_defaults() {
 #[tokio::test]
 async fn me_counts_copies_and_listings() {
     let h = harness().await;
-    let (_, a) = h.add(SHEOLDRED, json!({"quantity": 3})).await;
-    let (_, b) = h.add(THOUGHTSEIZE, json!({"quantity": 2})).await;
-    let (a, b) = (a["id"].as_i64().unwrap(), b["id"].as_i64().unwrap());
+    let (_, a) = h.add(SHEOLDRED, json!({"quantity": 2})).await;
+    let (_, b) = h.add(THOUGHTSEIZE, json!({"quantity": 1})).await;
+    let (_, c) = h.add(COUNTERSPELL, json!({"quantity": 1})).await;
+    let (_, d) = h.add(SOLITUDE, json!({"quantity": 1})).await;
+    let [a, b, c, d] = [a, b, c, d].map(|x| x["id"].as_i64().unwrap());
     listing(&h, a, "ct", "published", Some(100), 0);
-    listing(&h, a, "cm", "published", Some(100), 1); // being deleted: not live
-    listing(&h, b, "ct", "to_publish", Some(150), 0); // pending
-    listing(&h, b, "cm", "to_publish", None, 0); // unpriced
+    listing(&h, b, "ct", "published", Some(100), 1); // being deleted: not live
+    listing(&h, c, "ct", "to_publish", Some(150), 0); // pending
+    listing(&h, d, "ct", "to_publish", None, 0); // unpriced
     lot(&h, 1, "in_post");
     lot(&h, 2, "received");
     lot(&h, 3, "grading");

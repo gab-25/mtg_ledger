@@ -419,3 +419,36 @@ fn both_markets_conditions_are_cleaned_from_the_rules() {
         1
     );
 }
+
+#[test]
+fn run_totals_lose_the_cardmarket_changes() {
+    let mut conn = at_v8();
+    conn.execute_batch(
+        "INSERT INTO collection_item(id, printing_id, quantity, created_at, updated_at)
+             VALUES (2, 'mtg:a:1', 1, 't', 't');
+         INSERT INTO listing(id, item_id, market, quantity, price_cents, status, updated_at)
+             VALUES (1, 1, 'cm', 2, 150, 'published', 't'), (2, 2, 'ct', 3, 150, 'published', 't');
+         INSERT INTO repricing_run(id, started_at, changes, raised, lowered, value_delta_cents, blocked) VALUES
+             (1, 't', 2, 1, 1, -50, 1), (2, 't', 1, 1, 0, 100, 2), (3, 't', 1, 0, 1, -150, 3);
+         INSERT INTO repricing_change(run_id, listing_id, market, old_price_cents, new_price_cents, blocked_by_floor)
+             VALUES (1, 1, 'cm', 100, 150, 0), (1, 2, 'ct', 200, 150, 1),
+                    (2, 1, 'cm', 100, 150, 1),
+                    (3, 2, 'ct', 200, 150, 0);",
+    )
+    .unwrap();
+    migrate(&mut conn);
+    let totals = |id: i64| -> (i64, i64, i64, i64, i64) {
+        conn.query_row(
+            "SELECT changes, raised, lowered, value_delta_cents, blocked FROM repricing_run WHERE id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .unwrap()
+    };
+    // the mixed run keeps what the CardTrader change alone made
+    assert_eq!(totals(1), (1, 0, 1, -150, 1));
+    // the Cardmarket-only run stays, all zeros
+    assert_eq!(totals(2), (0, 0, 0, 0, 0));
+    // the CardTrader-only run is untouched
+    assert_eq!(totals(3), (1, 0, 1, -150, 3));
+}

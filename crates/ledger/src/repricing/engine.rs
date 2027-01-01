@@ -1,8 +1,8 @@
 //! The repricing engine: what price the user's rules give one listing. Pure (no database).
 //!
 //! Order of evaluation of one listing ([`evaluate`]):
-//! 1. the first rule of kind price or over_time (in the order given) that applies to it (its markets and every
-//!    condition match, and its reference has a value) sets the candidate price; without one the price stays the
+//! 1. the first rule of kind price or over_time (in the order given) that applies to it (every condition
+//!    matches, and its reference has a value) sets the candidate price; without one the price stays the
 //!    current one (or the fallback when there is none: the listing's market price);
 //! 2. every floor rule that applies raises it to its floor (the highest wins);
 //! 3. hold_below_cost: never below the item's cost;

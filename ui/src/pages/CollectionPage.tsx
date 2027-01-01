@@ -378,7 +378,7 @@ function EmptyInventory({ openImport, onScan }: {
   );
 }
 
-/** The KPI strip: one bordered box split in cells. The stock as a warehouse: the prices on the markets are the Listings'. */
+/** The KPI strip: one bordered box split in cells. The stock as a warehouse: the prices on CardTrader are the Listings'. */
 function Kpis({ stats }: { stats: Collection["stats"] }) {
   const listed = stats.total ? `${((stats.for_sale / stats.total) * 100).toFixed(1)}%` : "—";
   return (

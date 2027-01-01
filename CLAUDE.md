@@ -16,8 +16,8 @@ same toolchains. From the host, wrap such commands:
 distrobox enter mtg-ledger -- bash -lc 'cd /var/home/gab25/Projects/mtg_ledger && cargo test --workspace'
 ```
 
-`cargo test -p ledger`, `cargo clippy -p ledger`, and everything under `ui/` work directly on the host. Run the built app on the host:
-`./target/release/mtg-ledger`. Stop only processes you started, by PID.
+`cargo test -p ledger`, `cargo clippy -p ledger`, and everything under `ui/` work directly on the host. Run the built
+app on the host: `./target/release/mtg-ledger`. Stop only processes you started, by PID.
 
 ## Checks (what CI runs, `.github/workflows/ci.yml`)
 
@@ -66,8 +66,8 @@ migration `0009_without_cardmarket.sql` deleted what the removed Cardmarket inte
 ### Card scan
 
 `ledger::vision` is pure-Rust recognition (no OpenCV): card detection, pHash, and an index built under
-`<data dir>/vision/` by the catalog update job (`catalog/job.rs`). `ledger::scan` holds scan sessions; the UI camera code
-lives in `ui/src/camera` and `ui/src/autoscan`. The main window grants only camera permission, and only to its own
+`<data dir>/vision/` by the catalog update job (`catalog/job.rs`). `ledger::scan` holds scan sessions; the UI camera
+code lives in `ui/src/camera` and `ui/src/autoscan`. The main window grants only camera permission, and only to its own
 origin.
 
 ## Porting from CardLedger

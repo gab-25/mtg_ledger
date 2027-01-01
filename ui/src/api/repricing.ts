@@ -1,4 +1,4 @@
-// /api/repricing/: rules that set listing prices in CardLedger (the next Sync pushes them to the markets).
+// /api/repricing/: rules that set listing prices in CardLedger (the next Sync pushes them to CardTrader).
 import type { Done } from "./account";
 import { request } from "./client";
 
