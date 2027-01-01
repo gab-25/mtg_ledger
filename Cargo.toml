@@ -4,7 +4,7 @@ members = ["crates/ledger", "app/src-tauri"]
 
 # The single version of the app: both crates inherit it and Tauri reads it from the app crate.
 [workspace.package]
-version = "1.2.0"
+version = "1.2.1"
 
 # The card recognition (ledger::vision) runs tight pixel loops: unoptimized, its tests take minutes. Tests build
 # the ledger crate optimized; `cargo build` and the app's dev builds keep the dev profile.
