@@ -445,10 +445,9 @@ async fn row_price_is_the_lowest_market_price() {
 }
 
 #[tokio::test]
-async fn order_market_min_across_markets() {
+async fn order_and_range_by_market_price() {
     let h = harness().await;
     let a = item(&h, SHEOLDRED);
-    live(&h, a, "cm", 600, Some(500));
     live(&h, a, "ct", 600, Some(200));
     let b = item(&h, COUNTERSPELL);
     live(&h, b, "ct", 600, Some(300));
@@ -466,10 +465,9 @@ async fn order_market_min_across_markets() {
 }
 
 #[tokio::test]
-async fn price_range_on_lowest_listing() {
+async fn price_range_on_the_listing() {
     let h = harness().await;
     let a = item(&h, SHEOLDRED);
-    live(&h, a, "cm", 1000, None);
     live(&h, a, "ct", 400, None);
     item(&h, COUNTERSPELL); // not listed: out of any price range
     assert_eq!(h.names("price_max=4").await, ["Sheoldred, the Apocalypse"]);
@@ -482,11 +480,10 @@ async fn price_range_on_lowest_listing() {
 }
 
 #[tokio::test]
-async fn vs_market_worst_gap() {
+async fn vs_market_gap() {
     let h = harness().await;
     let a = item(&h, SHEOLDRED);
-    live(&h, a, "cm", 900, Some(1000));
-    live(&h, a, "ct", 1200, Some(1000));
+    live(&h, a, "ct", 900, Some(1000));
     let b = item(&h, COUNTERSPELL);
     live(&h, b, "ct", 1200, Some(0)); // a market price of 0: no gap
     let data = h.collection("").await;

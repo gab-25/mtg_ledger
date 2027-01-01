@@ -442,7 +442,7 @@ fn listings_of(h: &Harness, id: i64) -> Vec<(String, String, i64, Option<i64>)> 
 }
 
 #[tokio::test]
-async fn list_on_creates_unpriced_listings_to_publish() {
+async fn list_flag_creates_unpriced_listings_to_publish() {
     let h = harness().await;
     let (status, body) = h.add(SHEOLDRED, json!({"quantity": 2, "list": true})).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
@@ -491,7 +491,7 @@ async fn list_flag_and_ignored_list_on() {
 }
 
 #[tokio::test]
-async fn list_on_reopens_a_paused_and_a_sold_listing() {
+async fn list_flag_reopens_a_paused_and_a_sold_listing() {
     let h = harness().await;
     let (_, body) = h.add(SHEOLDRED, json!({"list": true})).await;
     let id = body["id"].as_i64().unwrap();
@@ -630,7 +630,7 @@ async fn delete_is_refused_while_the_item_is_on_sale() {
         })
         .unwrap()
     };
-    add("cm", "published", "555", 0);
+    add("ct", "published", "555", 0);
     let (status, body) = h.send("DELETE", &url, None).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(
@@ -641,8 +641,7 @@ async fn delete_is_refused_while_the_item_is_on_sale() {
     // unpublished, sold and waiting-for-removal listings do not block the delete
     h.db.with(|c| Ok(c.execute("DELETE FROM listing", [])?))
         .unwrap();
-    add("cm", "to_publish", "", 0);
-    add("ct", "sold", "7", 0);
+    add("ct", "to_publish", "", 0);
     let (status, _) = h.send("DELETE", &url, None).await;
     assert_eq!(status, StatusCode::OK);
 }
@@ -655,7 +654,7 @@ async fn delete_is_allowed_once_the_listing_waits_for_removal() {
     h.db.with(|c| {
         c.execute(
             "INSERT INTO listing(item_id, market, status, market_listing_id, pending_delete, updated_at) \
-             VALUES (?1, 'cm', 'published', '5', 1, '2026-01-01T00:00:00+00:00')",
+             VALUES (?1, 'ct', 'published', '5', 1, '2026-01-01T00:00:00+00:00')",
             [id],
         )?;
         Ok(())

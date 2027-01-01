@@ -120,6 +120,14 @@ describe("SalePage", () => {
     expect(stats).not.toHaveTextContent(/Cardmarket/);
   });
 
+  it("?ordering=market is dropped: the list falls back to the default order", async () => {
+    vi.mocked(api.getListings).mockResolvedValue(listings());
+    renderPage("/sale?ordering=market", <Probe />);
+    await screen.findByRole("table");
+    expect(api.getListings).toHaveBeenLastCalledWith(new URLSearchParams());
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/sale$/));
+  });
+
   it("to publish tab: its own status, between Live and Paused", async () => {
     vi.mocked(api.getListings).mockResolvedValue(listings());
     renderPage("/sale?status=to_publish");

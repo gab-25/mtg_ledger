@@ -18,7 +18,7 @@ export const COLLECTION_ORDERING = [
   "name", "cond", "lang", "location", "lot", "qty", "cost", "margin", "listing", "added",
 ] as const;
 export const CATALOG_ORDERING = ["name", "year", "stock", "sold", "price"] as const;
-export const LISTING_ORDERING = ["name", "market", "qty", "price", "market_price", "vs_market", "listed", "status"] as const;
+export const LISTING_ORDERING = ["name", "qty", "price", "market_price", "vs_market", "listed", "status"] as const;
 export const ORDER_ORDERING = ["code", "buyer", "items", "value", "paid"] as const;
 export const SHIPMENT_ORDERING = ["code", "buyer", "shipped", "value", "expected"] as const;
 export const LOT_ORDERING = ["code", "seller", "bought", "cards", "paid"] as const;

@@ -252,9 +252,9 @@ async fn bulk_delete_keeps_items_still_on_sale() {
     let live = id(&h, SHEOLDRED, json!({})).await;
     let draft = id(&h, THOUGHTSEIZE, json!({})).await;
     let sold = id(&h, PLAYMAT, json!({})).await;
-    add_listing(&h, live, "cm", "published", "555", 0);
-    add_listing(&h, draft, "cm", "to_publish", "", 0);
-    add_listing(&h, sold, "cm", "sold", "777", 0);
+    add_listing(&h, live, "ct", "published", "555", 0);
+    add_listing(&h, draft, "ct", "to_publish", "", 0);
+    add_listing(&h, sold, "ct", "sold", "777", 0);
     let (status, body) = bulk(&h, json!([live, draft, sold]), "delete", json!({})).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["count"], 2);
@@ -289,7 +289,7 @@ async fn bulk_delete_of_only_items_on_sale_removes_nothing() {
 async fn bulk_delete_allows_a_listing_waiting_for_removal() {
     let h = harness().await;
     let a = id(&h, SHEOLDRED, json!({})).await;
-    add_listing(&h, a, "cm", "published", "555", 1);
+    add_listing(&h, a, "ct", "published", "555", 1);
     let (_, body) = bulk(&h, json!([a]), "delete", json!({})).await;
     assert_eq!(body["count"], 1);
     assert!(!exists(&h, a));
