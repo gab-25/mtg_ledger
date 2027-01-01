@@ -911,6 +911,99 @@ async fn reads_the_inventory_again_while_it_lags_behind_the_import() {
 }
 
 #[tokio::test]
+async fn trusts_the_edits_and_removals_cardtrader_accepted_over_an_export_that_still_shows_the_old_products(
+) {
+    // The export can answer the old products right after the work (seen live: 68 edits, all applied, all shown with
+    // their old price): an accepted edit or removal is done, and the stock reported carries what it set.
+    let update = change(|c| {
+        c.action = PlanAction::Update;
+        c.market_listing_id = "1".into();
+        c.quantity = 2;
+        c.price = "0.1".into();
+        c.item.ct_blueprint_id = Some(9001);
+    });
+    let delete = change(|c| {
+        c.action = PlanAction::Delete;
+        c.market_listing_id = "2".into();
+    });
+    let stale = [
+        row("1", |r| r.row.price = Some("0.05".into())),
+        plain("2"),
+        plain("3"),
+    ];
+    let mut agent = FakeAgent::new()
+        .queue("whoami", [whoami("S")])
+        .queue("updateProduct", [ok(Value::Null)])
+        .queue("deleteProduct", [ok(Value::Null)])
+        .func("readInventory", {
+            let stale = stale.clone();
+            move |_| rows(&stale)
+        })
+        .func("readProducts", {
+            let stale = stale.clone();
+            move |req| {
+                let mut out = serde_json::Map::new();
+                for id in req["productIds"].as_array().unwrap() {
+                    let id = id.as_str().unwrap();
+                    let row = stale.iter().find(|r| r.market_listing_id == id);
+                    out.insert(id.to_owned(), serde_json::to_value(row).unwrap());
+                }
+                ok(Value::Object(out))
+            }
+        })
+        .func("listOrders", no_orders());
+    let (result, out) = run_with(&mut agent, &plan(vec![update.clone(), delete.clone()])).await;
+    result.unwrap();
+    assert_eq!(
+        out.results,
+        vec![done(update.listing_id, "1"), done(delete.listing_id, "2")]
+    );
+    let stock: Vec<(String, Option<i64>, Option<String>)> = out
+        .stock
+        .unwrap()
+        .into_iter()
+        .map(|r| (r.market_listing_id, r.quantity, r.price))
+        .collect();
+    assert_eq!(
+        stock,
+        [
+            ("1".to_owned(), Some(2), Some("0.10".to_owned())),
+            ("3".to_owned(), Some(1), Some("10.00".to_owned())),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn an_edit_cardtrader_refused_still_fails_with_what_the_export_shows() {
+    let update = change(|c| {
+        c.action = PlanAction::Update;
+        c.market_listing_id = "1".into();
+        c.price = "0.1".into();
+    });
+    let stale = [row("1", |r| r.row.price = Some("0.05".into()))];
+    let mut agent = FakeAgent::new()
+        .queue("whoami", [whoami("S")])
+        .queue("updateProduct", [fail("refused")])
+        .func("readInventory", {
+            let stale = stale.clone();
+            move |_| rows(&stale)
+        })
+        .func("readProducts", {
+            let stale = stale.clone();
+            move |_| ok(json!({"1": stale[0]}))
+        })
+        .func("listOrders", no_orders());
+    let (result, out) = run_with(&mut agent, &plan(vec![update.clone()])).await;
+    result.unwrap();
+    assert!(!out.results[0].ok);
+    assert_eq!(
+        out.results[0].error.as_deref(),
+        Some("CardTrader shows 1 at 0.05 after the edit (refused)")
+    );
+    assert_eq!(out.stock.unwrap()[0].price.as_deref(), Some("0.05"));
+}
+
+#[tokio::test]
 async fn gives_up_after_a_bounded_number_of_rereads_and_fails_what_never_showed_up() {
     let a = create_of("5", 1, 9001);
     let b = create_of("6", 1, 9002);
