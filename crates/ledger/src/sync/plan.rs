@@ -1,4 +1,4 @@
-//! What the next sync must push: the plan, and the counts the Sync page shows
+//! What the next sync must push: the plan, and the counts the CardTrader page shows
 //! (`extension.plan`, `plan_item`, `_unpriced`, `pending_counts`, `status`).
 
 use rusqlite::Connection;

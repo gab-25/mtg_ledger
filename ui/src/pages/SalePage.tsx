@@ -277,7 +277,7 @@ function SyncBanner({ connection }: { connection: ConnectionStatus | undefined }
         {failed ? (
           <><b>CardTrader stopped syncing.</b> The last sync failed, so your listings there keep their old prices and stock until you reconnect.{since}</>
         ) : (
-          <><b>CardTrader is not connected.</b> Listings stay here and are not published until you sync it from the Sync page.</>
+          <><b>CardTrader is not connected.</b> Listings stay here and are not published until you sync it from the CardTrader page.</>
         )}
       </span>
       <PlainLink

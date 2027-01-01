@@ -36,7 +36,7 @@ export type Me = {
     /** Purchase lots in the post, received or grading. */
     lots_to_process: number;
   };
-  /** The CardTrader connection and its sync state; the Sync page syncs it. */
+  /** The CardTrader connection and its sync state; the CardTrader page syncs it. */
   connection: ConnectionStatus;
 };
 

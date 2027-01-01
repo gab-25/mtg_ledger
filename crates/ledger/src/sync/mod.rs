@@ -96,7 +96,7 @@ pub fn mark_synced(conn: &Connection, error: Option<&str>, handle: Option<&str>)
     Ok(())
 }
 
-/// `{connected, status, last_sync, handle}` of the connection (the sidebar, Settings and the Sync page).
+/// `{connected, status, last_sync, handle}` of the connection (the sidebar, Settings and the CardTrader page).
 pub fn connection_state(conn: &Connection) -> Result<Value> {
     let row: Option<(String, Option<String>, String)> = conn
         .query_row(

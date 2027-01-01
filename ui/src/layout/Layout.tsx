@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Outlet } from "@tanstack/react-router";
 import { PlainLink } from "@/router/PlainLink";
 import { useCommittedLocation } from "@/router/location";
-import { Archive, BarChart3, BookOpen, Boxes, LayoutDashboard, RefreshCw, ShoppingBag, Settings, ShoppingCart, Tag, TrendingUp, Truck } from "lucide-react";
+import { Archive, BarChart3, BookOpen, Boxes, LayoutDashboard, Link2, ShoppingBag, Settings, ShoppingCart, Tag, TrendingUp, Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ConnectionStatus, Me } from "../api/account";
@@ -12,7 +12,7 @@ import { intcomma } from "../format";
 import { useMe } from "../hooks/useMe";
 import { Messages } from "../notifications";
 
-type Section = "overview" | "collection" | "sale" | "catalog" | "orders" | "shipments" | "repricing" | "purchases" | "reports" | "locations" | "sync" | "settings" | null;
+type Section = "overview" | "collection" | "sale" | "catalog" | "orders" | "shipments" | "repricing" | "purchases" | "reports" | "locations" | "cardtrader" | "settings" | null;
 
 /** Which sidebar link a page belongs to (base.html's "nav"), from the path's first segment. */
 export function section(pathname: string): Section {
@@ -28,7 +28,7 @@ export function section(pathname: string): Section {
   if (first === "purchases") return "purchases";
   if (first === "reports") return "reports";
   if (first === "locations") return "locations";
-  if (first === "sync") return "sync";
+  if (first === "cardtrader" || first === "sync") return "cardtrader";
   if (first === "settings") return "settings";
   return null;
 }
@@ -113,7 +113,7 @@ function Sidebar({ me, nav }: NavProps) {
             {(counts.lots_to_process ?? 0) > 0 && <NavCount value={counts.lots_to_process} label="lots to process" variant="muted" />}
           </SideLink>
           <SideLink to="/locations" active={nav === "locations"} icon={<Archive size={18} aria-hidden="true" />} label="Locations" />
-          <SideLink to="/sync" active={nav === "sync"} icon={<RefreshCw size={18} aria-hidden="true" />} label="Sync">
+          <SideLink to="/cardtrader" active={nav === "cardtrader"} icon={<Link2 size={18} aria-hidden="true" />} label="CardTrader">
             {counts.pending_changes > 0 && <NavCount value={counts.pending_changes} label="changes to publish" variant="warn" />}
           </SideLink>
         </div>
@@ -132,7 +132,7 @@ function Sidebar({ me, nav }: NavProps) {
   );
 }
 
-/** CardTrader in the sidebar footer: its sync state (synced from the Sync page). */
+/** CardTrader in the sidebar footer: its sync state (synced from the CardTrader page). */
 function ConnectionRow({ connection: m }: { connection: ConnectionStatus }) {
   const text = `CardTrader ${CONNECTION_STATE[m.status].text}`;
   return (
@@ -151,7 +151,7 @@ function ConnectionRow({ connection: m }: { connection: ConnectionStatus }) {
 /** The sidebar's pages. */
 type SideTo =
   | "/overview" | "/inventory" | "/catalog" | "/sale" | "/orders" | "/shipments" | "/repricing" | "/purchases"
-  | "/locations" | "/reports" | "/sync" | "/settings";
+  | "/locations" | "/reports" | "/cardtrader" | "/settings";
 
 type SideLinkProps = {
   to: SideTo; active: boolean; icon: ReactNode; label: string;

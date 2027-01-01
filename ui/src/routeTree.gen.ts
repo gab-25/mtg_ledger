@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteRouteImport } from './routes/_app/route'
+import { Route as AppCardtraderRouteImport } from './routes/_app/cardtrader'
 import { Route as AppCatalogRouteImport } from './routes/_app/catalog'
 import { Route as AppInventoryRouteImport } from './routes/_app/inventory'
 import { Route as AppLocationsRouteImport } from './routes/_app/locations'
@@ -42,6 +43,11 @@ const IndexRoute = IndexRouteImport.update({
 const AppRouteRoute = AppRouteRouteImport.update({
   id: '/_app',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AppCardtraderRoute = AppCardtraderRouteImport.update({
+  id: '/cardtrader',
+  path: '/cardtrader',
+  getParentRoute: () => AppRouteRoute,
 } as any)
 const AppCatalogRoute = AppCatalogRouteImport.update({
   id: '/catalog',
@@ -157,6 +163,7 @@ const AppRepricingHistoryIdRoute = AppRepricingHistoryIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/cardtrader': typeof AppCardtraderRoute
   '/catalog': typeof AppCatalogRoute
   '/inventory': typeof AppInventoryRoute
   '/locations': typeof AppLocationsRoute
@@ -182,6 +189,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/cardtrader': typeof AppCardtraderRoute
   '/catalog': typeof AppCatalogRoute
   '/inventory': typeof AppInventoryRoute
   '/locations': typeof AppLocationsRoute
@@ -209,6 +217,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_app': typeof AppRouteRouteWithChildren
+  '/_app/cardtrader': typeof AppCardtraderRoute
   '/_app/catalog': typeof AppCatalogRoute
   '/_app/inventory': typeof AppInventoryRoute
   '/_app/locations': typeof AppLocationsRoute
@@ -236,6 +245,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/cardtrader'
     | '/catalog'
     | '/inventory'
     | '/locations'
@@ -261,6 +271,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/cardtrader'
     | '/catalog'
     | '/inventory'
     | '/locations'
@@ -287,6 +298,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/_app'
+    | '/_app/cardtrader'
     | '/_app/catalog'
     | '/_app/inventory'
     | '/_app/locations'
@@ -336,6 +348,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/'
       preLoaderRoute: typeof AppRouteRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_app/cardtrader': {
+      id: '/_app/cardtrader'
+      path: '/cardtrader'
+      fullPath: '/cardtrader'
+      preLoaderRoute: typeof AppCardtraderRouteImport
+      parentRoute: typeof AppRouteRoute
     }
     '/_app/catalog': {
       id: '/_app/catalog'
@@ -495,6 +514,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AppRouteRouteChildren {
+  AppCardtraderRoute: typeof AppCardtraderRoute
   AppCatalogRoute: typeof AppCatalogRoute
   AppInventoryRoute: typeof AppInventoryRoute
   AppLocationsRoute: typeof AppLocationsRoute
@@ -515,6 +535,7 @@ interface AppRouteRouteChildren {
 }
 
 const AppRouteRouteChildren: AppRouteRouteChildren = {
+  AppCardtraderRoute: AppCardtraderRoute,
   AppCatalogRoute: AppCatalogRoute,
   AppInventoryRoute: AppInventoryRoute,
   AppLocationsRoute: AppLocationsRoute,

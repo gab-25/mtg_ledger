@@ -4,6 +4,7 @@ import * as api from "../api/sync";
 import type { SyncData } from "../api/sync";
 import * as run from "../api/syncRun";
 import { me, mockMe, renderPage } from "../test/renderPage";
+import { useShownUrl } from "@/test/location";
 
 vi.mock("../api/account");
 vi.mock("../api/sync");
@@ -36,13 +37,27 @@ beforeEach(() => {
   });
 });
 
-describe("SyncPage", () => {
+function Probe() {
+  const { pathname, search } = useShownUrl();
+  return <output data-testid="location">{pathname + search}</output>;
+}
+
+describe("CardTraderPage", () => {
+  it("old sync links redirect, keeping the filters", async () => {
+    vi.mocked(api.getSync).mockResolvedValue(data({ conflicts: [] }));
+    renderPage("/sync?name=zzz", <Probe />);
+    expect(await screen.findByRole("heading", { name: "CardTrader", level: 1 })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/cardtrader\?name=zzz$/));
+    expect(screen.getByText("Card: zzz")).toBeInTheDocument();
+  });
+
+
   it("shows the connection, conflicts and log", async () => {
     vi.mocked(api.getSync).mockResolvedValue(data());
-    renderPage("/sync/");
-    expect(await screen.findByRole("heading", { name: "Sync" })).toBeInTheDocument();
+    renderPage("/cardtrader/");
+    expect(await screen.findByRole("heading", { name: "CardTrader", level: 1 })).toBeInTheDocument();
     expect(screen.getByText(/2 listing changes wait for the next sync/)).toBeInTheDocument();
-    const ct = screen.getByRole("article", { name: "CardTrader" });
+    const ct = screen.getByRole("article", { name: "Connection" });
     expect(within(ct).getByText("1 conflict")).toHaveAttribute("data-variant", "pending");
     expect(within(ct).getByText(/^Today, \d\d:\d\d$/)).toBeInTheDocument();
     expect(within(ct).getByText("northgate")).toBeInTheDocument();
@@ -61,13 +76,13 @@ describe("SyncPage", () => {
     expect(within(first).getByText("Warning")).toHaveClass("sr-only");
     const failed = screen.getByText("CardTrader: sync failed (401)").closest("li")!;
     expect(failed.querySelector("[data-slot=log-dot]")).toHaveAttribute("data-tone", "error");
-    expect(document.title).toBe("Sync · MTG Ledger");
+    expect(document.title).toBe("CardTrader · MTG Ledger");
   });
 
   it("not connected, no conflicts, no activity", async () => {
     mockMe();
     vi.mocked(api.getSync).mockResolvedValue(data({ pending_changes: 0, conflicts: [], log: [], connection: { connected: false, status: "off", handle: "", last_sync: null, orders_synced_at: null, open_conflicts: 0 } }));
-    renderPage("/sync/");
+    renderPage("/cardtrader/");
     expect(await screen.findByText("Not connected")).toBeInTheDocument();
     expect(screen.queryByText(/wait.* for the next sync/)).not.toBeInTheDocument();
     expect(screen.getByRole("cell", { name: "No conflicts — Ledger and CardTrader agree." })).toBeInTheDocument();
@@ -77,7 +92,7 @@ describe("SyncPage", () => {
   it("listings waiting for a price are told apart, with a link to Listings", async () => {
     mockMe();
     vi.mocked(api.getSync).mockResolvedValue(data({ pending_changes: 0, unpriced: 11, conflicts: [], log: [] }));
-    renderPage("/sync/");
+    renderPage("/cardtrader/");
     expect(await screen.findByText(/11 listings to publish have no price yet/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "See why in Listings" })).toHaveAttribute("href", "/sale");
     expect(screen.queryByText(/wait.* for the next sync/)).not.toBeInTheDocument();
@@ -86,7 +101,7 @@ describe("SyncPage", () => {
   it("resolves a conflict", async () => {
     vi.mocked(api.getSync).mockResolvedValue(data());
     vi.mocked(api.resolveConflict).mockResolvedValue({ messages: [{ level: "success", text: "Conflict on Counterspell resolved." }] });
-    renderPage("/sync/");
+    renderPage("/cardtrader/");
     await userEvent.click(await screen.findByRole("button", { name: "Keep remote" }));
     expect(api.resolveConflict).toHaveBeenCalledWith(4, "remote");
     expect(await screen.findByText("Conflict on Counterspell resolved.")).toBeInTheDocument();
@@ -97,7 +112,7 @@ describe("SyncPage", () => {
   it("sorts the conflicts by card from its header", async () => {
     vi.mocked(api.getSync).mockResolvedValue(data());
     const user = userEvent.setup();
-    renderPage("/sync");
+    renderPage("/cardtrader");
     await user.click(await screen.findByRole("button", { name: /^Card, / }));
     await user.click(await screen.findByRole("button", { name: "Ascending" }));
     await waitFor(() => expect(api.getSync).toHaveBeenLastCalledWith(new URLSearchParams("ordering=name")));
@@ -106,7 +121,7 @@ describe("SyncPage", () => {
   it("filters the conflicts by card and value from the headers", async () => {
     vi.mocked(api.getSync).mockResolvedValue(data());
     const user = userEvent.setup();
-    renderPage("/sync");
+    renderPage("/cardtrader");
     await user.click(await screen.findByRole("button", { name: /^Card, / }));
     await user.type(await screen.findByRole("textbox", { name: "Card" }), "counter");
     await user.click(screen.getByRole("button", { name: "Apply" }));
@@ -119,7 +134,7 @@ describe("SyncPage", () => {
 
   it("no conflicts for a filter keep the headers and the chips", async () => {
     vi.mocked(api.getSync).mockResolvedValue(data({ conflicts: [] }));
-    renderPage("/sync?name=zzz");
+    renderPage("/cardtrader?name=zzz");
     expect(await screen.findByText("No conflicts match the filters.")).toBeInTheDocument();
     expect(screen.getByText("Card: zzz")).toBeInTheDocument();
   });
@@ -129,8 +144,8 @@ describe("SyncPage", () => {
       conflicts: [],
       connection: { connected: true, status: "never", handle: "", last_sync: null, orders_synced_at: null, open_conflicts: 2 },
     }));
-    renderPage("/sync?name=zzz");
+    renderPage("/cardtrader?name=zzz");
     expect(await screen.findByText("No conflicts match the filters.")).toBeInTheDocument();
-    expect(within(screen.getByRole("article", { name: "CardTrader" })).getByText("2 conflicts")).toBeInTheDocument();
+    expect(within(screen.getByRole("article", { name: "Connection" })).getByText("2 conflicts")).toBeInTheDocument();
   });
 });

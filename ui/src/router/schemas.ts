@@ -340,7 +340,7 @@ export const locationsSearch = z.object({
 
 export type LocationsSearch = z.infer<typeof locationsSearch>;
 
-/** The Sync page's conflicts table: the search, the column filters and the ordering. */
+/** The CardTrader page's conflicts table: the search, the column filters and the ordering. */
 export const syncSearch = z.object({
   q: text,
   name: text,

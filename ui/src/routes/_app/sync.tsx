@@ -1,10 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
-import SyncPage from "@/pages/SyncPage";
-import { syncSearch } from "@/router/schemas";
-import { onlySchemaKeys } from "@/router/search";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
+/** The old address of the CardTrader page: saved links keep working, with their search. */
 export const Route = createFileRoute("/_app/sync")({
-  validateSearch: syncSearch,
-  search: { middlewares: [onlySchemaKeys(syncSearch)] },
-  component: SyncPage,
+  beforeLoad: ({ search }) => {
+    throw redirect({ to: "/cardtrader", search, replace: true });
+  },
 });

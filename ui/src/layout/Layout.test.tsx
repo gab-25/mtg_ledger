@@ -24,7 +24,7 @@ describe("Layout", () => {
     expect(links.slice(0, 12)).toEqual([
       "MTG Ledger", "Overview", "Inventory48,212 copies", "Catalog", "Listings20,246 live listings", "Reports",
       "Orders2 orders to pack", "Shipments4 shipment problems", "Repricing rules", "Purchases", "Locations",
-      "Sync3 changes to publish",
+      "CardTrader3 changes to publish",
     ]);
     const orders = within(nav).getByRole("link", { name: /Orders/ });
     expect(orders).toHaveAttribute("href", "/orders");
@@ -93,7 +93,7 @@ describe("Layout", () => {
     mockMe();
     renderPage("/overview");
     const nav = await screen.findByRole("navigation", { name: "Main navigation" });
-    for (const name of ["Overview", "Inventory", "Catalog", "Listings", "Orders", "Shipments", "Repricing rules", "Purchases", "Locations", "Reports", "Sync"]) {
+    for (const name of ["Overview", "Inventory", "Catalog", "Listings", "Orders", "Shipments", "Repricing rules", "Purchases", "Locations", "Reports", "CardTrader"]) {
       const link = within(nav).getByRole("link", { name: new RegExp(`^${name}`) });
       expect(link.querySelector("svg[aria-hidden='true']")).not.toBeNull();
     }
@@ -129,7 +129,7 @@ describe("Layout", () => {
     expect(within(nav).getByText("CardTrader never synced")).toBeInTheDocument();
   });
 
-  it("the CardTrader row has no Sync: it is synced from the Sync page", async () => {
+  it("the CardTrader row has no Sync: it is synced from the CardTrader page", async () => {
     mockMe(me());
     renderPage("/catalog");
     const nav = await screen.findByRole("navigation", { name: "Main navigation" });
@@ -140,9 +140,9 @@ describe("Layout", () => {
 
   it("hides zero counters and marks the current section", async () => {
     mockMe();
-    renderPage("/sync/");
+    renderPage("/cardtrader/");
     const nav = await screen.findByRole("navigation", { name: "Main navigation" });
-    expect(within(nav).getByRole("link", { name: "Sync" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByRole("link", { name: "CardTrader" })).toHaveAttribute("aria-current", "page");
     expect(within(nav).getByRole("link", { name: "Inventory" })).not.toHaveAttribute("aria-current");
     expect(within(nav).getByRole("link", { name: "Listings" })).toBeInTheDocument();
     expect(within(nav).queryByText(/changes to publish/)).toBeNull();
@@ -166,7 +166,8 @@ describe("Layout", () => {
     expect(section("/shipments")).toBe("shipments");
     expect(section("/orders")).toBe("orders");
     expect(section("/orders/4")).toBe("orders");
-    expect(section("/sync")).toBe("sync");
+    expect(section("/cardtrader")).toBe("cardtrader");
+    expect(section("/sync")).toBe("cardtrader");
     expect(section("/settings")).toBe("settings");
     expect(section("/account")).toBeNull();
     expect(section("/more")).toBeNull();
@@ -178,7 +179,7 @@ describe("Layout", () => {
     const nav = await screen.findByRole("navigation", { name: "Main navigation" });
     for (const [name, href] of [
       ["Overview", "/overview"], ["Inventory", "/inventory"], ["Catalog", "/catalog"], ["Listings", "/sale"],
-      ["Orders", "/orders"], ["Shipments", "/shipments"], ["Sync", "/sync"],
+      ["Orders", "/orders"], ["Shipments", "/shipments"], ["CardTrader", "/cardtrader"],
     ]) expect(within(nav).getByRole("link", { name })).toHaveAttribute("href", href);
     expect(within(nav).getByRole("link", { name: "MTG Ledger" })).toHaveAttribute("href", "/overview");
   });
