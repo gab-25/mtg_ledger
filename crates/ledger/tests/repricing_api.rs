@@ -1174,7 +1174,7 @@ async fn quote_with_rules() {
         )
     );
     assert_eq!(
-        quote(&h, &format!("printing={SHEOLDRED}")).await["ct"]["price"],
+        quote(&h, &format!("printing={SHEOLDRED}")).await["price"],
         Value::Null
     );
 }

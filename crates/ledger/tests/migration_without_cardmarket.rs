@@ -340,3 +340,82 @@ fn fresh_database_untouched() {
     migrate(&mut conn);
     assert_eq!(dump(&conn), before);
 }
+
+#[test]
+fn both_markets_conditions_are_cleaned_from_the_rules() {
+    let mut conn = at_v8();
+    let rules = [
+        // falsy eq: always held, dropped; the other condition survives
+        (
+            "false",
+            r#"[{"field":"both_markets","op":"eq","value":false},{"field":"foil","op":"eq","value":true}]"#,
+        ),
+        ("zero", r#"[{"field":"both_markets","op":"eq","value":0}]"#),
+        (
+            "empty",
+            r#"[{"field":"both_markets","op":"eq","value":""}]"#,
+        ),
+        // truthy: never held, the rule goes
+        (
+            "true",
+            r#"[{"field":"foil","op":"eq","value":true},{"field":"both_markets","op":"eq","value":true}]"#,
+        ),
+        ("one", r#"[{"field":"both_markets","op":"eq","value":1}]"#),
+        (
+            "text",
+            r#"[{"field":"both_markets","op":"eq","value":"false"}]"#,
+        ),
+        // untouched
+        ("plain", r#"[{"field":"foil","op":"eq","value":true}]"#),
+    ];
+    for (name, conditions) in rules {
+        conn.execute(
+            "INSERT INTO repricing_rule(name, conditions, created_at, updated_at) VALUES (?1, ?2, 't', 't')",
+            rusqlite::params![name, conditions],
+        )
+        .unwrap();
+    }
+    conn.execute(
+        "INSERT INTO repricing_run(started_at, trigger) VALUES ('t', 'manual')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO repricing_change(run_id, market, new_price_cents, rule_id, rule_name) \
+         VALUES (1, 'ct', 100, (SELECT id FROM repricing_rule WHERE name = 'true'), 'true')",
+        [],
+    )
+    .unwrap();
+    migrate(&mut conn);
+    let mut s = conn
+        .prepare("SELECT name, conditions FROM repricing_rule ORDER BY id")
+        .unwrap();
+    let left: Vec<(String, String)> = s
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        left,
+        vec![
+            (
+                "false".into(),
+                r#"[{"field":"foil","op":"eq","value":true}]"#.into()
+            ),
+            ("zero".into(), "[]".into()),
+            ("empty".into(), "[]".into()),
+            (
+                "plain".into(),
+                r#"[{"field":"foil","op":"eq","value":true}]"#.into()
+            ),
+        ]
+    );
+    // the deleted rule's history row keeps its price
+    assert_eq!(
+        count(
+            &conn,
+            "SELECT COUNT(*) FROM repricing_change WHERE rule_id IS NULL AND new_price_cents = 100"
+        ),
+        1
+    );
+}

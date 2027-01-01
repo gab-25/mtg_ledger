@@ -17,6 +17,42 @@ DELETE FROM expansion_market_link;
 DELETE FROM repricing_rule WHERE markets = 'cm' OR reference = 'other_market';
 UPDATE repricing_rule SET markets = 'all';
 
+-- `both_markets` (listed on both markets) is no condition field any more: with one market it is always false. An
+-- `eq` condition with a falsy value (null, false, 0, "", [] or {}, as the engine's `truthy` read it) always held, so
+-- it is dropped and the rule keeps its meaning; any other `both_markets` condition never held, so its rule never
+-- matched anything: that rule is deleted (its history rows keep their prices, the rule becomes NULL).
+DELETE FROM repricing_rule
+WHERE json_valid(conditions)
+  AND EXISTS (
+      SELECT 1 FROM json_each(repricing_rule.conditions) AS c
+      WHERE json_extract(c.value, '$.field') = 'both_markets'
+        AND NOT (
+            json_extract(c.value, '$.op') IS 'eq'
+            AND CASE json_type(c.value, '$.value')
+                WHEN 'null' THEN 1
+                WHEN 'false' THEN 1
+                WHEN 'integer' THEN json_extract(c.value, '$.value') = 0
+                WHEN 'real' THEN json_extract(c.value, '$.value') = 0
+                WHEN 'text' THEN json_extract(c.value, '$.value') = ''
+                WHEN 'array' THEN json_array_length(c.value, '$.value') = 0
+                WHEN 'object' THEN NOT EXISTS (SELECT 1 FROM json_each(c.value, '$.value'))
+                ELSE 0
+            END
+        )
+  );
+
+UPDATE repricing_rule
+SET conditions = (
+    SELECT json_group_array(json(c.value))
+    FROM json_each(repricing_rule.conditions) AS c
+    WHERE json_extract(c.value, '$.field') IS NOT 'both_markets'
+)
+WHERE json_valid(conditions)
+  AND EXISTS (
+      SELECT 1 FROM json_each(repricing_rule.conditions) AS c
+      WHERE json_extract(c.value, '$.field') = 'both_markets'
+  );
+
 -- Saved views no longer carry the `market` filter: drop that exact key (not `market_price` and the like) from each
 -- stored query string, splitting it on '&'.
 WITH RECURSIVE parts(view_id, idx, piece, rest) AS (
