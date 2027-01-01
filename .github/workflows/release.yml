@@ -3,8 +3,6 @@ name: Release
 on:
   push:
     tags: ["v*"]
-    # A tag can only read its own caches and main's: building on main keeps a warm cache for the next release.
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -12,43 +10,15 @@ permissions:
 
 concurrency:
   group: release-${{ github.ref }}
-  # A newer push to main makes an older cache build pointless; a release is never cancelled.
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # The tagged commit already went through ci.yml on main: wait for that run instead of repeating it.
   checks:
-    name: CI of the tagged commit
-    if: startsWith(github.ref, 'refs/tags/')
-    runs-on: ubuntu-24.04
-    permissions:
-      actions: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      SHA: ${{ github.sha }}
-    steps:
-      - name: Wait for the CI run on main
-        run: |
-          # The run may not exist yet when main and the tag are pushed together.
-          for _ in $(seq 20); do
-            id=$(gh run list --workflow ci.yml --event push --branch main --commit "$SHA" \
-              --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-            [ -n "$id" ] && break
-            sleep 15
-          done
-          if [ -z "$id" ]; then
-            echo "::error::No CI run on main for $SHA: push the commit to main before tagging it."
-            exit 1
-          fi
-          echo "Following CI run $id"
-          gh run watch "$id" --exit-status --interval 20 > /dev/null || {
-            echo "::error::CI run $id for $SHA did not succeed: https://github.com/$GH_REPO/actions/runs/$id"
-            exit 1
-          }
+    name: Checks
+    uses: ./.github/workflows/ci.yml
 
   # Builds while the checks run: only the publish job waits for both.
   appimage:
@@ -71,8 +41,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: appimage
-          # Only main's cache is readable by the next tag: a tag's own would be wasted space.
-          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - uses: actions/setup-node@v6
         with:
@@ -94,9 +62,8 @@ jobs:
           name: mtg-ledger-appimage
           path: target/release/bundle/appimage/*.AppImage
           if-no-files-found: error
-          retention-days: 7
 
-  # Only a tag push publishes, and only once the checks pass: main and manual runs just leave the artifact.
+  # Only a tag push publishes, and only once the checks pass: a manual run just leaves the artifact.
   publish:
     name: Publish
     needs: [checks, appimage]

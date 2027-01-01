@@ -5,11 +5,14 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # release.yml runs the same checks before building.
+  workflow_call:
 
 permissions:
   contents: read
 
-# Not shared with release.yml, which also runs on every push to main: a shared group would make the two cancel each other.
+# A literal prefix, not github.workflow: when release.yml calls this file, github.workflow is the caller's name, and a
+# shared group would make the two runs cancel each other.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true

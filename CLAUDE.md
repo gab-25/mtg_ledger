@@ -32,9 +32,7 @@ Single tests: `cargo test -p ledger --test sync_cardtrader <name_filter>` (integ
 The test profile builds `ledger` at `opt-level = 2` because `vision` runs tight pixel loops; the first test build is
 slow, plain `cargo build` stays in the dev profile.
 
-Release: pushing a `v*` tag runs `release.yml`, which waits for the `ci.yml` run of the same commit on main (so push
-main first) and publishes an AppImage. `release.yml` also builds the AppImage on every push to main, only to keep a
-Rust cache the tag can read (GitHub hides one tag's caches from the others). The version lives once in the
+Release: pushing a `v*` tag runs `release.yml`, which reruns CI and publishes an AppImage. The version lives once in the
 root `Cargo.toml` (`[workspace.package]`).
 
 ## Architecture
