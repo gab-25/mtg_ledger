@@ -179,7 +179,6 @@ export const DEFAULT_PERIOD = "30d";
 
 export const overviewSearch = z.object({
   period: z.enum(OVERVIEW_PERIODS).catch(DEFAULT_PERIOD).default(DEFAULT_PERIOD),
-  ...marketSearch,
 });
 
 export type OverviewSearch = z.infer<typeof overviewSearch>;
@@ -192,7 +191,6 @@ export const reportsSearch = z.object({
   range: z.enum(REPORT_RANGES).catch(DEFAULT_RANGE).default(DEFAULT_RANGE),
   from: ymd,
   to: ymd,
-  ...marketSearch,
   set: text,
   ...range("units"),
   ...range("sales"),

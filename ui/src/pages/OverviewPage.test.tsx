@@ -71,7 +71,7 @@ describe("OverviewPage", () => {
   it("asks the endpoints", async () => {
     renderOverview("/overview");
     await screen.findByRole("heading", { name: "Overview" });
-    expect(overview.getOverview).toHaveBeenCalledWith({ period: "", market: "" });
+    expect(overview.getOverview).toHaveBeenCalledWith({ period: "" });
     expect(collection.getCollection).toHaveBeenCalledWith(new URLSearchParams());
     expect(sale.getListings).toHaveBeenCalledWith(new URLSearchParams());
     expect(orders.getOrders).toHaveBeenCalledWith(new URLSearchParams());
@@ -200,35 +200,33 @@ describe("OverviewPage", () => {
     expect(within(attention).getByRole("link", { name: /3 orders to pack/ })).toHaveTextContent(/synced 3\shours ago/);
   });
 
-  it("reads the market and period from the URL", async () => {
+  it("reads the period from the URL and ignores a market", async () => {
     renderOverview("/overview?market=ct&period=qtd");
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
-    expect(overview.getOverview).toHaveBeenCalledWith({ period: "qtd", market: "ct" });
+    expect(overview.getOverview).toHaveBeenCalledWith({ period: "qtd" });
     expect(screen.getByRole("radio", { name: "QTD" })).toBeChecked();
-    expect(screen.getByRole("radio", { name: /CardTrader/ })).toBeChecked();
+    expect(screen.queryByRole("radio", { name: /CardTrader/ })).not.toBeInTheDocument();
     const kpis = screen.getByRole("region", { name: "Key figures" });
     expect(within(kpis).getByText("Revenue · QTD")).toBeInTheDocument();
     expect(within(kpis).getByText("▲ +11.8% vs previous period")).toBeInTheDocument();
   });
 
-  it("an invalid period or market is ignored: 30D, every market", async () => {
+  it("an invalid period is ignored: 30D", async () => {
     renderOverview("/overview?period=x&market=zz");
     await screen.findByRole("region", { name: "Key figures" });
-    expect(overview.getOverview).toHaveBeenLastCalledWith({ period: "", market: "" });
+    expect(overview.getOverview).toHaveBeenLastCalledWith({ period: "" });
     expect(screen.getByRole("radio", { name: "30D" })).toBeChecked();
-    expect(screen.getByRole("radio", { name: "All markets" })).toBeChecked();
+    expect(screen.queryByRole("radio", { name: "All markets" })).not.toBeInTheDocument();
   });
 
-  it("changes the period and the market", async () => {
+  it("changes the period", async () => {
     renderOverview();
     await screen.findByRole("region", { name: "Key figures" });
     await userEvent.click(screen.getByRole("radio", { name: "7D" }));
     expect(await screen.findByText("Revenue · 7d")).toBeInTheDocument();
-    expect(overview.getOverview).toHaveBeenLastCalledWith({ period: "7d", market: "" });
-    await userEvent.click(screen.getByRole("radio", { name: /CardTrader/ }));
-    await vi.waitFor(() => expect(overview.getOverview).toHaveBeenLastCalledWith({ period: "7d", market: "ct" }));
+    expect(overview.getOverview).toHaveBeenLastCalledWith({ period: "7d" });
     await userEvent.click(screen.getByRole("radio", { name: "30D" }));
-    await vi.waitFor(() => expect(overview.getOverview).toHaveBeenLastCalledWith({ period: "", market: "ct" }));
+    await vi.waitFor(() => expect(overview.getOverview).toHaveBeenLastCalledWith({ period: "" }));
   });
 
   describe("with the period figures, sell-through and alerts", () => {

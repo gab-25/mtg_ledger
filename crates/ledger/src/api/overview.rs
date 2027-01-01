@@ -37,16 +37,11 @@ fn invalid(field: &str, message: String) -> ApiError {
 }
 
 struct Filters {
-    market: Option<String>,
     period: String,
 }
 
 fn parse_filters(params: &HashMap<String, String>) -> std::result::Result<Filters, ApiError> {
     let get = |k: &str| params.get(k).map_or("", |v| v.trim());
-    let market = get("market");
-    if !market.is_empty() && market != "cm" && market != "ct" {
-        return Err(invalid("market", "cm, ct or empty.".into()));
-    }
     let period = if get("period").is_empty() {
         "30d"
     } else {
@@ -56,7 +51,6 @@ fn parse_filters(params: &HashMap<String, String>) -> std::result::Result<Filter
         return Err(invalid("period", format!("One of {}.", PERIODS.join(", "))));
     }
     Ok(Filters {
-        market: (!market.is_empty()).then(|| market.to_owned()),
         period: period.to_owned(),
     })
 }
@@ -124,8 +118,8 @@ struct Window {
 }
 
 impl Window {
-    fn load(conn: &Connection, bounds: Bounds, market: Option<&str>) -> Result<Window> {
-        let orders = counted_orders(conn, &stamp(bounds.0), &stamp(bounds.1), market)?;
+    fn load(conn: &Connection, bounds: Bounds) -> Result<Window> {
+        let orders = counted_orders(conn, &stamp(bounds.0), &stamp(bounds.1))?;
         Ok(Window { orders })
     }
 
@@ -157,7 +151,7 @@ fn money_opt(v: Option<Decimal>) -> Value {
     v.map_or(Value::Null, |v| Value::String(money(v)))
 }
 
-fn revenue_weeks(conn: &Connection, market: Option<&str>, today: NaiveDate) -> Result<Vec<Value>> {
+fn revenue_weeks(conn: &Connection, today: NaiveDate) -> Result<Vec<Value>> {
     let first =
         today - Duration::days(i64::from(today.weekday().num_days_from_monday()) + 7 * (WEEKS - 1));
     let mut weeks: BTreeMap<NaiveDate, [Decimal; 3]> = (0..WEEKS)
@@ -166,7 +160,7 @@ fn revenue_weeks(conn: &Connection, market: Option<&str>, today: NaiveDate) -> R
     let from = stamp(rome_start(first));
     let to = stamp(Utc::now().naive_utc() + Duration::days(1));
     let add = |a: &mut Decimal, b: Decimal| *a = a.checked_add(b).unwrap_or(Decimal::MAX);
-    for o in counted_orders(conn, &from, &to, market)? {
+    for o in counted_orders(conn, &from, &to)? {
         let monday = o.day - Duration::days(i64::from(o.day.weekday().num_days_from_monday()));
         let Some(week) = weeks.get_mut(&monday) else {
             continue;
@@ -220,16 +214,15 @@ fn sell_through(
     ))
 }
 
-fn stock_by_set(conn: &Connection, market: Option<&str>) -> Result<Vec<Value>> {
+fn stock_by_set(conn: &Connection) -> Result<Vec<Value>> {
     let sql = format!(
         "SELECT p.expansion_code, e.name, o.copies, o.price FROM ({}) o \
          JOIN collection_item ci ON ci.id = o.item_id JOIN printing p ON p.id = ci.printing_id \
          LEFT JOIN expansion e ON e.code = p.expansion_code",
-        on_sale_sql(market.is_some())
+        on_sale_sql()
     );
     let mut stmt = conn.prepare(&sql)?;
-    let args: Vec<&str> = market.into_iter().collect();
-    let rows = stmt.query_map(params_from_iter(args), |r| {
+    let rows = stmt.query_map([], |r| {
         Ok((
             r.get::<_, String>(0)?,
             r.get::<_, Option<String>>(1)?,
@@ -408,10 +401,9 @@ fn location_alert(conn: &Connection) -> Result<Option<Value>> {
 
 fn build(conn: &Connection, f: &Filters) -> Result<Value> {
     let now = Utc::now();
-    let market = f.market.as_deref();
     let (current, prev) = period_bounds(&f.period, now.naive_utc());
-    let window = Window::load(conn, current, market)?;
-    let before = Window::load(conn, prev, market)?;
+    let window = Window::load(conn, current)?;
+    let before = Window::load(conn, prev)?;
 
     let total = window.revenue();
     let orders = window.counted().count();
@@ -441,7 +433,7 @@ fn build(conn: &Connection, f: &Filters) -> Result<Value> {
         "net_sales": if lines.is_empty() { Value::Null } else { Value::String(money(net)) },
         "gross_profit": gross_json,
         "gross_margin_pct": gross.and_then(|g| pct(g, net)),
-        "revenue_weeks": revenue_weeks(conn, market, today)?,
+        "revenue_weeks": revenue_weeks(conn, today)?,
         "revenue_30d": revenue,
         "revenue_prev_30d": revenue_prev,
         "orders_30d": orders,
@@ -449,7 +441,7 @@ fn build(conn: &Connection, f: &Filters) -> Result<Value> {
         "gross_profit_30d": gross_json,
         "sell_through": st,
         "sell_through_prev": st_prev,
-        "stock_by_set": stock_by_set(conn, market)?,
+        "stock_by_set": stock_by_set(conn)?,
         "alerts": alerts,
     }))
 }

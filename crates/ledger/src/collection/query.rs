@@ -552,12 +552,11 @@ fn money_total(conn: &Connection, sql: &str) -> Result<i64> {
 }
 
 /// Per item with an active listing priced: `item_id`, its copies on sale (the largest active listing quantity) and
-/// the lowest active listing price (cents). With `by_market`, only the listings of the market bound to `?1`.
-pub(crate) fn on_sale_sql(by_market: bool) -> String {
+/// the lowest active listing price (cents).
+pub(crate) fn on_sale_sql() -> String {
     format!(
         "SELECT l.item_id AS item_id, MAX(l.quantity) AS copies, MIN(l.price_cents) AS price \
-         FROM listing l WHERE {ACTIVE}{} GROUP BY l.item_id HAVING MIN(l.price_cents) IS NOT NULL",
-        if by_market { " AND l.market = ?1" } else { "" }
+         FROM listing l WHERE {ACTIVE} GROUP BY l.item_id HAVING MIN(l.price_cents) IS NOT NULL"
     )
 }
 
@@ -583,7 +582,7 @@ fn stats(conn: &Connection, items: &str) -> Result<Value> {
     // per item: its copies on sale (the largest active listing quantity) x the lowest active listing price
     let on_sale = money_total(
         conn,
-        &format!("SELECT SUM(copies * price) FROM ({})", on_sale_sql(false)),
+        &format!("SELECT SUM(copies * price) FROM ({})", on_sale_sql()),
     )?;
     Ok(json!({
         "total": total,

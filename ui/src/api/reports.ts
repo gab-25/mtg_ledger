@@ -1,13 +1,10 @@
 // /api/reports/: sales, profit and costs over a date range (orders counted by payment date, canceled/merged left out).
 import { request } from "./client";
-import type { Market } from "./sale";
 
 export type ReportParams = {
   /** "YYYY-MM-DD"; both omitted = the last 30 days. */
   from?: string;
   to?: string;
-  /** "" (or omitted) for every market. */
-  market?: Market | "";
 };
 
 export type Report = {
@@ -31,7 +28,6 @@ export type Report = {
   };
   /** Monday-start weeks of the range, oldest first. */
   weeks: { week_start: string; net_sales: string; profit: string | null }[];
-  by_market: { market: Market; share_pct: string; net_sales: string; orders: number; fees: string; margin_pct: string | null }[];
   /** The top 50 sets by net sales. */
   by_set: {
     name: string; code: string; units: number; net_sales: string; profit: string | null;
@@ -41,15 +37,14 @@ export type Report = {
   by_country: { code: string; orders: number; share_pct: string }[];
 };
 
-function reportQuery({ from, to, market }: ReportParams): string {
+function reportQuery({ from, to }: ReportParams): string {
   const query = new URLSearchParams();
   if (from) query.set("from", from);
   if (to) query.set("to", to);
-  if (market) query.set("market", market);
   return `?${query}`;
 }
 
-/** `table`: the "Profit by set" table's own params (`ordering`, column filters), beside the page's period and market. */
+/** `table`: the "Profit by set" table's own params (`ordering`, column filters), beside the page's period. */
 export function getReport(params: ReportParams, table?: URLSearchParams) {
   const query = new URLSearchParams(reportQuery(params));
   table?.forEach((value, key) => query.set(key, value));

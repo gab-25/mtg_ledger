@@ -7,18 +7,16 @@ import { DEFAULT_RANGE, isYmd, REPORT_RANGES, reportsSearch, type ReportsSearch 
 import { toParams, withFilter } from "@/router/search";
 import { getReport, setsCsvUrl, type Report, type ReportParams } from "../api/reports";
 import DataTable from "../components/DataTable";
-import MarketBadge, { marketName } from "../components/MarketBadge";
 import PageState from "../components/PageState";
 import { TIME_ZONE, euro, intcomma, pluralize } from "../format";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
-import MarketFilter from "./MarketFilter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EMPTY, NUM } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 
-// Reports.dc.html, at `/reports`: the period and market live in the URL: `?range=quarter|ytd|12m|custom` (none = last 30
-// days), `from`/`to` for custom, `market=cm|ct`.
+// Reports.dc.html, at `/reports`: the period lives in the URL: `?range=quarter|ytd|12m|custom` (none = last 30
+// days), `from`/`to` for custom.
 
 const CARD = "rounded-lg border border-line bg-card";
 const H2 = "m-0 text-sm font-semibold";
@@ -116,22 +114,22 @@ function countryName(code: string): string {
   }
 }
 
-/** The "Profit by set" table's params of the URL (its ordering and column filters), beside the page's period and market. */
+/** The "Profit by set" table's params of the URL (its ordering and column filters), beside the page's period. */
 function setTableParams(search: ReportsSearch): URLSearchParams {
-  const { range: _range, from: _from, to: _to, market: _market, ...table } = search;
+  const { range: _range, from: _from, to: _to, ...table } = search;
   return toParams(table);
 }
 
-/** The range and market of the URL, resolved to what the API needs. */
+/** The range of the URL, resolved to what the API needs. */
 function useReportParams() {
   const search = reportsSearch.parse(useSearch({ strict: false }));
-  const { range, from, to, market = "" } = search;
+  const { range, from, to } = search;
   const today = todayYmd();
   let dates = rangeDates(range === "custom" ? "30d" : range, today);
   if (range === "custom") {
     if (from && to) dates = from <= to ? { from, to } : { from: to, to: from };
   }
-  return { range, market, api: { ...dates, market } satisfies ReportParams, table: setTableParams(search) };
+  return { range, api: { ...dates } satisfies ReportParams, table: setTableParams(search) };
 }
 
 // ---------------------------------------------------------------------------------------------------- the chart
@@ -327,62 +325,6 @@ function Kpis({ kpis }: { kpis: Report["kpis"] }) {
   );
 }
 
-/** The thin split of the net sales between the markets: one whole, a 2px gap between the parts. */
-function MarketSplit({ markets }: { markets: Report["by_market"] }) {
-  const parts = markets.filter((m) => Number(m.share_pct) > 0);
-  const label = `Net sales split: ${markets.map((m) => `${marketName(m.market)} ${Math.round(Number(m.share_pct))}%`).join(", ")}`;
-  return (
-    <div role="img" aria-label={label} className="flex h-2.5 gap-[2px]">
-      {parts.map((m) => (
-        <div
-          key={m.market}
-          data-market={m.market}
-          title={`${marketName(m.market)}: ${Math.round(Number(m.share_pct))}%`}
-          className={cn("rounded-full", m.market === "cm" ? "bg-market-cm" : "bg-market-ct")}
-          style={{ width: `${m.share_pct}%` }}
-        />
-      ))}
-    </div>
-  );
-}
-
-function ByMarket({ markets }: { markets: Report["by_market"] }) {
-  return (
-    <section aria-labelledby="reports-markets" className={cn(CARD, "flex min-w-0 flex-[1_1_320px] flex-col gap-3.5 p-4")}>
-      <h2 id="reports-markets" className={H2}>By market</h2>
-      {markets.length ? (
-        <>
-          <MarketSplit markets={markets} />
-          {markets.map((m) => (
-            <div key={m.market} className="flex flex-col gap-2 border-t border-line pt-2.5">
-              <div className="flex items-center gap-2">
-                <MarketBadge market={m.market} />
-                <span className="flex-grow text-[13.5px] font-semibold">{marketName(m.market)}</span>
-                <span className="font-mono text-[12.5px] text-muted-foreground">{Math.round(Number(m.share_pct))}% of sales</span>
-              </div>
-              <dl className="m-0 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[12.5px]">
-                {[
-                  ["Net sales", euro(m.net_sales, 0)],
-                  ["Orders", intcomma(m.orders)],
-                  ["Fees", euro(m.fees, 2)],
-                  ["Margin", pct(m.margin_pct)],
-                ].map(([term, value]) => (
-                  <div key={term} className="flex justify-between gap-2">
-                    <dt className="text-muted-foreground">{term}</dt>
-                    <dd className="m-0 font-mono">{value}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          ))}
-        </>
-      ) : (
-        <p className={EMPTY}>No sales.</p>
-      )}
-    </section>
-  );
-}
-
 type SetRow = Report["by_set"][number];
 
 const SET_COLUMNS: ColumnDef<SetRow, any>[] = [
@@ -439,7 +381,7 @@ function Empty() {
   return (
     <section className={cn(CARD, "flex flex-col items-center gap-1.5 px-5 py-12 text-center")}>
       <h2 className={H2}>No orders in this period</h2>
-      <p className="m-0 text-[13px] text-muted-foreground">Pick a longer range, or another market.</p>
+      <p className="m-0 text-[13px] text-muted-foreground">Pick a longer range.</p>
     </section>
   );
 }
@@ -497,9 +439,9 @@ function CustomDates({ from, to }: { from: string; to: string }) {
 
 function useReport() {
   const params = useReportParams();
-  const { from, to, market } = params.api;
+  const { from, to } = params.api;
   const query = useQuery({
-    queryKey: ["report", from, to, market, params.table.toString()],
+    queryKey: ["report", from, to, params.table.toString()],
     queryFn: () => getReport(params.api, params.table),
     placeholderData: keepPreviousData,
   });
@@ -519,7 +461,6 @@ function DesktopReports() {
           <span className="text-[13px] text-muted-foreground">Sales, profit and costs over time, ready to hand to your accountant.</span>
         </div>
         <div className="flex flex-wrap items-center gap-2 print:hidden">
-          <MarketFilter />
           <Button variant="primary" className="min-h-[38px]" onClick={() => window.print()}>Export PDF</Button>
         </div>
       </header>
@@ -553,7 +494,6 @@ function DesktopReports() {
                 <WeeklyChart weeks={data.weeks} withProfit />
               </figure>
             </section>
-            <ByMarket markets={data.by_market} />
           </div>
           <div className="flex flex-wrap gap-3">
             <section aria-labelledby="reports-sets" className={cn(CARD, "min-w-0 flex-[3_1_560px] overflow-x-auto")}>

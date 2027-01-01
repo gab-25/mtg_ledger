@@ -212,12 +212,20 @@ async fn revenue() {
         .map(|w| w["total"].as_str().unwrap().parse::<f64>().unwrap())
         .sum();
     assert_eq!(sum, 37.5);
-    // a market filter leaves the other market out
-    let cm = fx.overview("market=cm").await;
-    assert_eq!(
-        (&cm["revenue_30d"], &cm["orders_30d"]),
-        (&Value::Null, &json!(0))
-    );
+}
+
+#[tokio::test]
+async fn overview_ignores_market_param() {
+    let mut fx = Fx::new().await;
+    let item = fx.item(SHEOLDRED, 3, None);
+    fx.listing(item, "ct", 1000, 3, None);
+    let o = fx.order("ct", at(2), 3000, "paid");
+    fx.line(o, item, 3000, 1);
+    let plain = fx.overview("").await;
+    assert_eq!(plain["orders"], 1);
+    for q in ["market=xx", "market=cm", "market=ct"] {
+        assert_eq!(fx.overview(q).await, plain, "{q}");
+    }
 }
 
 #[tokio::test]
@@ -329,10 +337,6 @@ async fn stock_by_set() {
         .unwrap()
         .iter()
         .all(|s| !s["name"].as_str().unwrap().is_empty()));
-    assert_eq!(
-        stock(&fx.overview("market=cm").await),
-        [("DMR".to_owned(), "6.00".to_owned())]
-    );
 }
 
 #[tokio::test]
@@ -388,7 +392,7 @@ async fn periods() {
 #[tokio::test]
 async fn bad_filters_are_400() {
     let fx = Fx::new().await;
-    for q in ["market=zz", "period=90d"] {
+    for q in ["period=90d"] {
         let (status, body) = fx.h.get_raw(&format!("/api/overview/?{q}"), true).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{q}");
         assert!(body.is_object());

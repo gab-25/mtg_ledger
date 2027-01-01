@@ -1,6 +1,5 @@
 // /api/overview/: the dashboard.
 import { queryString, request } from "./client";
-import type { Market } from "./sale";
 
 /** The period of the sales figures: the last 7 or 30 days, the quarter or the year to date. */
 export type Period = "7d" | "30d" | "qtd" | "ytd";
@@ -45,12 +44,11 @@ export type Overview = {
 };
 
 /**
- * The dashboard, the sales of `period` (default 30d) on `market` ("" every market).
+ * The dashboard, the sales of `period` (default 30d) .
  * Only the params given are sent.
  */
-export function getOverview(options: { period?: Period | ""; market?: Market | "" } = {}) {
+export function getOverview(options: { period?: Period | "" } = {}) {
   const params = new URLSearchParams();
   if (options.period) params.set("period", options.period);
-  if (options.market) params.set("market", options.market);
   return request<Overview>("GET", `overview/${queryString(params)}`);
 }

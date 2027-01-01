@@ -12,7 +12,6 @@ import { getListings, type Listings } from "../api/sale";
 import PageState from "../components/PageState";
 import { TIME_ZONE, euro, intcomma, naturaltime, pluralize } from "../format";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
-import MarketFilter, { useMarketParam } from "./MarketFilter";
 import { RadioChip, RadioGroup } from "@/components/ui/radio-group";
 import { EMPTY } from "@/lib/styles";
 import { cn } from "@/lib/utils";
@@ -323,19 +322,18 @@ function clientAlerts(
 }
 
 /**
- * The dashboard: sales of the period (one market or all), value on sale by set, and what is
- * waiting. Market and period are in the URL (`?market=`, `?period=`).
+ * The dashboard: sales of the period (all markets), value on sale by set, and what is
+ * waiting. The period is in the URL (`?period=`).
  */
 export default function OverviewPage() {
   useDocumentTitle("Overview");
   const period = usePeriod();
-  const market = useMarketParam();
   const router = useRouter();
   /** The href of a route (canonical: the route's search middlewares apply), for the rows built here. */
   const link = (to: ToOptions) => router.buildLocation(to).href;
   const overview = useQuery({
-    queryKey: ["overview", period, market],
-    queryFn: () => getOverview({ period: period === DEFAULT_PERIOD ? "" : period, market }),
+    queryKey: ["overview", period],
+    queryFn: () => getOverview({ period: period === DEFAULT_PERIOD ? "" : period }),
   });
   const data = overview.data;
   // Only an older backend needs the counters: for the "Needs attention" rows (no `alerts`) and the stock value tile
@@ -378,7 +376,6 @@ export default function OverviewPage() {
             <span className="text-[13px] text-muted-foreground"><span>{today()} · </span>EUR</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <MarketFilter />
             <PeriodGroup />
           </div>
         </header>
