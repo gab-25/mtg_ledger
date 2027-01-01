@@ -11,7 +11,6 @@ import { Alert } from "@/components/ui/alert";
 import { Dialog, DialogClose, DialogContent } from "@/components/ui/dialog";
 import Field from "../components/Field";
 import FoilTag from "../components/FoilTag";
-import MarketBadge, { marketName } from "../components/MarketBadge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -27,10 +26,10 @@ import { useNotify } from "../notifications";
 /** Small uppercase grey heading inside the order panel (mockup's "Pick list"). */
 export const PANEL_H2 = "m-0 text-xs font-semibold tracking-[.05em] text-text-3 uppercase";
 
-/** The buyer as the lists show it: the real name when the market gives it, else the username. */
+/** The buyer as the lists show it: the real name when CardTrader gives it, else the username. */
 export const buyerOf = (o: Pick<OrderRow, "buyer_name" | "buyer_username">) => o.buyer_name || o.buyer_username || "—";
 
-/** The money of an order: articles, shipping and the market's fee when the market gives them, then "Net to you"
+/** The money of an order: articles, shipping and CardTrader's fee when it gives them, then "Net to you"
  * (or the total, "Total to you", when there is no net); nothing without any of them. */
 export function OrderTotals({ order, className }: { order: OrderRow; className?: string }) {
   const line = "flex items-center justify-between gap-3";
@@ -38,7 +37,7 @@ export function OrderTotals({ order, className }: { order: OrderRow; className?:
   const rows = ([
     ["Articles", order.items_total],
     ["Shipping", order.shipping_cost],
-    [`${marketName(order.market)} fee`, order.market_fee, true],
+    ["CardTrader fee", order.market_fee, true],
   ] as [string, string | null, boolean?][]).filter(([, value]) => value !== null);
   const [lastLabel, last] = order.net !== null ? ["Net to you", order.net] : ["Total to you", order.total];
   if (rows.length === 0) {
@@ -234,7 +233,7 @@ function Order({ order }: { order: OrderDetail }) {
   useDocumentTitle(`Order #${order.code}`);
   const [tracking, setTracking] = useState(order.tracking_code);
   const [picked, toggle] = usePicked(order);
-  // Orders of both markets are marked shipped by the backend, in the market's window.
+  // The order is marked shipped on CardTrader by the backend.
   const shipJob = useShipJob();
   const navigate = useNavigate();
   const notify = useNotify();
@@ -242,7 +241,6 @@ function Order({ order }: { order: OrderDetail }) {
   const pack = useAction((force: boolean) => packOrder(order.id, force));
   const unpack = useAction(() => unpackOrder(order.id));
   const clearIssue = useAction(() => reportIssue(order.id, ""));
-  const name = marketName(order.market);
   const required = order.via_cardtrader_zero || order.tracked;
   const { copies, done } = pickedCopies(order.items, picked);
   const canPack = order.can_ship && order.packed_at === null && order.stage !== "shipped";
@@ -271,17 +269,17 @@ function Order({ order }: { order: OrderDetail }) {
       notify([{ level: "error", text: "Tracked orders need a tracking code before shipping." }]);
       return;
     }
-    const outcome = await shipJob.run([{ id: order.id, tracking_code: tracking.trim() }], [order.market]);
+    const outcome = await shipJob.run([{ id: order.id, tracking_code: tracking.trim() }]);
     if (outcome.aborted) return;
     const result = outcome.status?.results.find((r) => r.id === order.id);
     if (outcome.problem && !result?.ok) {
       notify([{ level: "error", text: outcome.problem }]);
     } else if (result?.ok) {
-      notify([{ level: "success", text: `Order marked as shipped on ${name}.` }], { afterNavigation: true });
+      notify([{ level: "success", text: `Order marked as shipped on CardTrader.` }], { afterNavigation: true });
       void navigate({ to: "/orders" });
     } else {
       const error = result?.error ?? outcome.status?.error;
-      notify([{ level: "error", text: `The order could not be marked as shipped on ${name}${error ? `: ${error}` : "."}` }]);
+      notify([{ level: "error", text: `The order could not be marked as shipped on CardTrader${error ? `: ${error}` : "."}` }]);
     }
   }
 
@@ -341,12 +339,7 @@ function Order({ order }: { order: OrderDetail }) {
                 {order.buyer_name && order.buyer_username && <span className="text-muted-foreground"> ({order.buyer_username})</span>}
                 {where && ` · ${where}`}
               </span>
-              <span className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-muted-foreground">
-                <MarketBadge market={order.market} />
-                <span>
-                  {marketName(order.market)} · {shipping}
-                </span>
-              </span>
+              <span className="text-[12.5px] text-muted-foreground">{shipping}</span>
             </header>
 
             <div className="flex items-center justify-between gap-3 px-4 pt-3 pb-1">
@@ -425,13 +418,13 @@ function Order({ order }: { order: OrderDetail }) {
                       <Input type="text" name="tracking_code" id="id_tracking_code" maxLength={120} value={tracking}
                         onChange={(e) => setTracking(e.target.value)} />
                     </Field>
-                    {/* The markets only take "shipped": there is no "save the code only". */}
+                    {/* CardTrader only takes "shipped": there is no "save the code only". */}
                     <Button type="submit" variant="primary" disabled={shipJob.running}>
                       {shipJob.running ? "Marking as shipped…" : "Mark as shipped"}
                     </Button>
                   </form>
                   <p className={cn(HINT, "m-0")}>
-                    {`“Mark as shipped” marks the order shipped on ${name} (with the tracking code), then moves it to Shipped.`}
+                    {`“Mark as shipped” marks the order shipped on CardTrader (with the tracking code), then moves it to Shipped.`}
                     {order.via_cardtrader_zero && " CardTrader Zero orders must have a tracking code before shipping."}
                   </p>
                 </>

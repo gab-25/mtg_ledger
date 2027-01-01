@@ -44,7 +44,7 @@ jobs:
       - name: Format
         run: cargo fmt --all --check
 
-      # ui/dist and market-agents/dist are not needed: app/src-tauri/build.rs writes placeholders.
+      # ui/dist is not needed: app/src-tauri/build.rs writes a placeholder.
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
@@ -57,7 +57,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [ui, market-agents]
+        package: [ui]
     defaults:
       run:
         working-directory: ${{ matrix.package }}

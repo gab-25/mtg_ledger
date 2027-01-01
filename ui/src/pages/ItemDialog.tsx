@@ -82,7 +82,7 @@ function ItemContent({ pk, close }: ContentProps) {
 type FormProps = { item: Item; choices: Choices; close: () => void };
 
 /** ledger/item_form.html, copies only: condition and foil for cards, language, quantity, purchase cost and storage
- * location; above them, the market price read on each market its copies are listed on. */
+ * location; above them, the market price read for its listing. */
 function ItemForm({ item, choices, close }: FormProps) {
   const [fields, setFields] = useState<ItemFields>(fieldsOf(item));
   // A product's condition and foil are hidden but still sent: the server's form needs them and keeps NM/non-foil.
@@ -117,10 +117,10 @@ function ItemForm({ item, choices, close }: FormProps) {
   return (
     <form method="post" className="flex flex-col gap-5" onSubmit={submit}>
       <Errors errors={failureOf(save.error) ?? failureOf(remove.error) ?? errors("non_field_errors")} />
-      {(item.has_listing || item.market.length > 0) && (
+      {(item.has_listing || item.market_reading !== null) && (
         <div role="group" aria-labelledby="edit_market" className="flex flex-wrap items-start gap-x-4 gap-y-1 text-[13px]">
           <span id="edit_market" className="font-medium text-muted-foreground">Market price</span>
-          <MarketPrices readings={item.market} />
+          <MarketPrices reading={item.market_reading} />
         </div>
       )}
       <div className={FORM_GRID}>

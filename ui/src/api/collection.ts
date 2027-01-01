@@ -4,7 +4,7 @@ import type { BadgeData } from "./types";
 import type { Done } from "./account";
 import type { PrintingFields } from "./catalog";
 import { queryString, request } from "./client";
-import type { ListingStatus, Market } from "./sale";
+import type { ListingStatus } from "./sale";
 
 export type Choice = [string, string];
 export type Choices = { conditions: Choice[]; languages: Choice[]; listing_statuses: Choice[] };
@@ -21,23 +21,23 @@ export type CollectionRow = PrintingFields & {
   condition_label: string;
   language: string;
   quantity: number;
-  /** The item's market price: the lowest of its active listings' (read from the market windows), null without one. */
+  /** The item's market price, as read for its active listing, null without one. */
   market_price: string | null;
-  /** The market price read for each active listing of the item, at least once (price null: no offer there). */
-  market: MarketReading[];
+  /** The market price read for the item's active listing, at least once (price null: no offer); null when never read. */
+  market_reading: MarketReading | null;
   badge: BadgeData;
   /** Purchase price per copy, null when not entered. */
   cost: string | null;
   /** Storage location ("" when unset), e.g. "A3·12". */
   location: string;
-  /** The lowest price of the item's active listings (any market), null with none. */
+  /** The price of the item's active listing, null with none. */
   listing_price: string | null;
-  /** The worst gap (%, one decimal, "-10.0") of an active listing's price from its own market price; null with none. */
+  /** The gap (%, one decimal, "-10.0") of the active listing's price from its market price; null with none. */
   vs_market: string | null;
   /** The margin (%, rounded, "50") of `listing_price` on the cost; null without either. */
   margin: string | null;
-  /** The item's listings, one per market it is listed on. */
-  listings: { market: Market; status: ListingStatus; price: string | null }[];
+  /** The item's active listing (not sold nor removed), null when it has none. */
+  listing: { status: ListingStatus; price: string | null } | null;
   /** The code of the purchase lot the copies came from ("PL-0412"), null when none. */
   lot: string | null;
   added_at: string;
@@ -87,8 +87,8 @@ export type CatalogItemFields = {
   location?: string;
   /** The purchase lot's code ("PL-0412"). */
   lot?: string;
-  /** Create listings (to publish) on these markets at the price the repricing rules quote. */
-  list_on?: ("cm" | "ct")[];
+  /** Create the listing (to publish) at the price the repricing rules quote. */
+  list?: boolean;
   condition?: string;
   language?: string;
   foil?: boolean;
@@ -102,7 +102,7 @@ export type Item = Omit<ItemFields, "quantity" | "cost" | "location" | "lot"> & 
   quantity: number;
   /** As on the collection rows. */
   market_price: string | null;
-  market: MarketReading[];
+  market_reading: MarketReading | null;
   has_listing: boolean;
   cost: string | null;
   location: string;
@@ -113,8 +113,6 @@ export type Item = Omit<ItemFields, "quantity" | "cost" | "location" | "lot"> & 
  * unpriced (priced at the next sync from the market). */
 export type BulkFields = {
   action: "set_location" | "delete" | "list"; ids: number[]; location?: string;
-  /** list: the markets to list on (the server's default is ["ct"]). */
-  markets?: Market[];
 };
 
 export const exportUrl = () => "/api/collection/export/";

@@ -33,7 +33,6 @@ fn exec(h: &Harness, sql: &str, args: impl rusqlite::Params) {
 struct Ship<'a> {
     tracked: bool,
     tracking: &'a str,
-    market: &'a str,
     total: i64,
     delivered: Option<String>,
     returned: Option<String>,
@@ -43,14 +42,12 @@ struct Ship<'a> {
 
 /// A sent order shipped `days_ago` days back with its shipment (through `record_shipment`); returns the shipment id.
 fn ship(h: &Harness, n: i64, days_ago: i64, s: Ship) -> i64 {
-    let market = if s.market.is_empty() { "ct" } else { s.market };
     let state = if s.state.is_empty() { "sent" } else { s.state };
     exec(
         h,
-        "INSERT INTO \"order\"(market, market_order_id, code, state, sent_at, tracked, tracking_code, \
-         total_cents, buyer_username, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 't')",
+        "INSERT INTO \"order\"(market_order_id, code, state, sent_at, tracked, tracking_code, \
+         total_cents, buyer_username, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 't')",
         params![
-            market,
             n.to_string(),
             format!("o{n}"),
             state,
@@ -175,7 +172,6 @@ fn scenario(h: &Harness) -> Scenario {
             3,
             d(16),
             Ship {
-                market: "cm",
                 total: 1000,
                 ..Ship::default()
             },
@@ -306,7 +302,7 @@ async fn statuses_tabs_and_kpis() {
         .find(|r| r["id"] == s.on_way)
         .unwrap();
     assert_eq!(row["order_code"], "o1");
-    assert_eq!(row["market"], "ct");
+    assert!(row.get("market").is_none(), "{row}");
     assert_eq!(row["buyer_username"], "buyer1");
     assert_eq!(row["expected_by"], day(19 - 16 - 5));
     assert_eq!(row["days_since_shipped"], 3);
@@ -326,7 +322,7 @@ async fn statuses_tabs_and_kpis() {
     assert_eq!(
         data["kpis"],
         json!({
-            "in_transit": 4, "in_transit_by_market": {"cm": 1, "ct": 3}, "delivered_30d": 3,
+            "in_transit": 4, "delivered_30d": 3,
             "on_time_pct": "66.7", "problems": 2, "value_at_risk": "35.00", "postage_30d": "6.50",
             "postage_per_order": "3.25",
         })
@@ -338,13 +334,6 @@ async fn statuses_tabs_and_kpis() {
             data["num_pages"].clone()
         ),
         (json!(4), json!(1), json!(1))
-    );
-    let cm = get(&h, "market=cm").await;
-    assert_eq!(cm["market"], "cm");
-    assert_eq!(cm["kpis"]["in_transit"], 1);
-    assert_eq!(
-        cm["kpis"]["in_transit_by_market"],
-        json!({"cm": 1, "ct": 3})
     );
     assert_eq!(get(&h, "tab=nope").await["tab"], "in_transit");
     // the sidebar counter agrees with the problems tab
@@ -359,7 +348,7 @@ async fn empty_kpis() {
     assert_eq!(kpis["value_at_risk"], Value::Null);
     assert_eq!(kpis["postage_30d"], Value::Null);
     assert_eq!(kpis["postage_per_order"], Value::Null);
-    assert_eq!(kpis["in_transit_by_market"], json!({"cm": 0, "ct": 0}));
+    assert!(kpis.get("in_transit_by_market").is_none(), "{kpis}");
 }
 
 #[tokio::test]
@@ -381,7 +370,6 @@ async fn column_filters_and_ordering() {
         2,
         3,
         Ship {
-            market: "cm",
             total: 5000,
             tracked: true,
             tracking: "ZZ9",
@@ -390,7 +378,8 @@ async fn column_filters_and_ordering() {
     );
     exec(&h, "UPDATE shipment SET carrier = 'DHL' WHERE id = ?1", [b]);
     assert_eq!(ids(&get(&h, "code=O2").await), vec![b]);
-    assert_eq!(ids(&get(&h, "market=cm").await), vec![b]);
+    // a market parameter is ignored
+    assert_eq!(ids(&get(&h, "market=cm").await).len(), 2);
     assert_eq!(ids(&get(&h, "buyer=YER1").await), vec![a]);
     assert_eq!(ids(&get(&h, "carrier=dhl").await), vec![b]);
     assert_eq!(ids(&get(&h, "carrier=ab12").await), vec![a]);
@@ -420,7 +409,7 @@ async fn column_filters_and_ordering() {
     assert_eq!(ids(&get(&h, "ordering=-code").await), vec![b, a]);
     assert_eq!(ids(&get(&h, "ordering=carrier").await), vec![b, a]); // not sortable: the default order
                                                                      // the filters narrow the tab counts too
-    let tabs = get(&h, "market=cm").await["tabs"].clone();
+    let tabs = get(&h, "code=O2").await["tabs"].clone();
     assert_eq!(tabs[0]["count"], 1);
 }
 

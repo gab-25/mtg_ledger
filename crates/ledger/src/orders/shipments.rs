@@ -130,7 +130,7 @@ type ShipmentRow = (
     Option<String>,
 );
 
-/// Creates or updates the shipment of an order once it is shipped (sent, arrived or done on its market); nothing
+/// Creates or updates the shipment of an order once it is shipped (sent, arrived or done on CardTrader); nothing
 /// before. Created with `shipped_at` (the order's `sent_at`, else now), the order's tracking code, the carrier its
 /// shipping method names and `expected_by`; later calls fill only what is still blank (the seller's edits stay) and
 /// set `delivered_at` the first time the order is seen arrived/done. Returns the shipment id, None when not shipped.
@@ -249,7 +249,6 @@ use super::query::codes;
 use crate::collection::query::{
     add_range, day, enum_values, like_contains, marks, param, range, rome_midnight, text, Where,
 };
-use crate::domain::Market;
 use crate::money;
 use crate::search::{page_of, PAGE_SIZE};
 
@@ -260,7 +259,6 @@ pub const SHIPMENT_TABS: [(&str, &str); 4] = [
     ("returned", "Returned"),
 ];
 const STATUSES: [&str; 5] = ["in_transit", "delivered", "late", "no_tracking", "returned"];
-const MARKETS: [&str; 2] = ["cm", "ct"];
 
 fn day_sql(d: Day) -> String {
     d.format("%Y-%m-%d").to_string()
@@ -277,7 +275,7 @@ fn base_sql(today: Day) -> String {
          FROM (SELECT s.id AS id, s.order_id AS order_id, s.carrier AS carrier, s.tracking_code AS tracking_code, \
            s.shipped_at AS shipped_at, s.expected_by AS expected_by, s.delivered_at AS delivered_at, \
            s.returned_at AS returned_at, s.postage_cost_cents AS postage_cost_cents, s.note AS note, \
-           o.code AS code, o.market AS market, o.buyer_username AS buyer_username, o.buyer_name AS buyer_name, \
+           o.code AS code, o.buyer_username AS buyer_username, o.buyer_name AS buyer_name, \
            o.buyer_email AS buyer_email, o.ship_city AS ship_city, o.ship_country_code AS ship_country_code, \
            o.shipping_method AS shipping_method, o.total_cents AS total_cents, o.tracked AS order_tracked, \
            CASE WHEN s.returned_at IS NOT NULL THEN 'returned' \
@@ -311,20 +309,13 @@ fn tab_filter(tab: &str) -> &'static str {
     }
 }
 
-/// The column filters (the market one is applied by the caller to the whole page, KPIs included).
+/// The column filters.
 fn filters(params: &HashMap<String, String>) -> Where {
     let mut w = Where::default();
     let like = |name: &str| format!("t.{name} LIKE ? ESCAPE '\\'");
     let code = param(params, "code");
     if !code.is_empty() {
         w.add(like("code"), [text(&like_contains(code))]);
-    }
-    let markets = enum_values(params, "market", |v| MARKETS.contains(&v));
-    if !markets.is_empty() {
-        w.add(
-            format!("t.market IN ({})", marks(markets.len())),
-            markets.iter().map(|v| text(v)),
-        );
     }
     let buyer = param(params, "buyer");
     if !buyer.is_empty() {
@@ -375,7 +366,6 @@ fn order_sql(params: &HashMap<String, String>) -> Option<String> {
     };
     let expr = match name {
         "code" => "t.code",
-        "market" => "t.market",
         "buyer" => "t.buyer_username",
         "shipped" => "datetime(t.shipped_at)",
         "value" => "t.total_cents",
@@ -401,14 +391,11 @@ fn fixed(value: Decimal, places: u32) -> String {
     format!("{:.*}", places as usize, value.round_dp(places))
 }
 
-fn kpis(conn: &Connection, market: Option<&str>, today: Day) -> Result<Value> {
+fn kpis(conn: &Connection, today: Day) -> Result<Value> {
     let month_ago = (Utc::now() - Duration::days(30))
         .format("%Y-%m-%d %H:%M:%S")
         .to_string();
-    let mut w = Where::default();
-    if let Some(m) = market {
-        w.add("t.market = ?", [text(m)]);
-    }
+    let w = Where::default();
     let base = base_sql(today);
     let on = |extra: &str| format!("SELECT {{}} FROM ({base}) t{}", w.sql(Some(extra)));
     let arg = |n: usize| -> Vec<Sql> {
@@ -451,26 +438,6 @@ fn kpis(conn: &Connection, market: Option<&str>, today: Day) -> Result<Value> {
         rusqlite::params_from_iter(arg(1).iter()),
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    let by_market: HashMap<String, i64> = {
-        let sql = format!(
-            "SELECT t.market, COUNT(*) FROM ({base}) t WHERE {} GROUP BY t.market",
-            tab_filter("in_transit")
-        );
-        let mut stmt = conn.prepare(&sql)?;
-        let rows = stmt
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<std::result::Result<_, _>>()?;
-        rows
-    };
-    let by_market: serde_json::Map<String, Value> = MARKETS
-        .iter()
-        .map(|m| {
-            (
-                (*m).to_owned(),
-                json!(by_market.get(*m).copied().unwrap_or(0)),
-            )
-        })
-        .collect();
     let on_time_pct = (delivered_30d > 0).then(|| {
         fixed(
             Decimal::from(on_time * 100) / Decimal::from(delivered_30d),
@@ -485,7 +452,6 @@ fn kpis(conn: &Connection, market: Option<&str>, today: Day) -> Result<Value> {
     });
     Ok(json!({
         "in_transit": in_transit,
-        "in_transit_by_market": by_market,
         "delivered_30d": delivered_30d,
         "on_time_pct": on_time_pct,
         "problems": problems,
@@ -504,7 +470,6 @@ fn row_json(r: &rusqlite::Row, today: Day) -> rusqlite::Result<Value> {
         "id": r.get::<_, i64>("id")?,
         "order_id": r.get::<_, i64>("order_id")?,
         "order_code": r.get::<_, String>("code")?,
-        "market": r.get::<_, String>("market")?,
         "buyer_username": r.get::<_, String>("buyer_username")?,
         "buyer_name": r.get::<_, String>("buyer_name")?,
         "buyer_email": r.get::<_, String>("buyer_email")?,
@@ -534,7 +499,6 @@ pub fn list(conn: &Connection, params: &HashMap<String, String>) -> Result<Value
         .map(|(key, _)| *key)
         .find(|key| *key == tab)
         .unwrap_or("in_transit");
-    let market = Some(param(params, "market")).filter(|m| Market::from_code(m).is_some());
     let today = today();
     let w = filters(params);
     let base = base_sql(today);
@@ -566,9 +530,8 @@ pub fn list(conn: &Connection, params: &HashMap<String, String>) -> Result<Value
         .collect::<std::result::Result<Vec<_>, _>>()?;
     Ok(json!({
         "tab": tab,
-        "market": market.unwrap_or(""),
         "tabs": tabs,
-        "kpis": kpis(conn, market, today)?,
+        "kpis": kpis(conn, today)?,
         "results": results,
         "count": total,
         "page": page,

@@ -1,4 +1,4 @@
-//! `/api/orders/`: the sale orders of every market, picking and packing them, pick lists and packing slips
+//! `/api/orders/`: the sale orders, picking and packing them, pick lists and packing slips
 //! (`ledger/api/orders.py`).
 
 use std::collections::HashMap;

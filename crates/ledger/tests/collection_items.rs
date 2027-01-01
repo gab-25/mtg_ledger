@@ -442,49 +442,45 @@ fn listings_of(h: &Harness, id: i64) -> Vec<(String, String, i64, Option<i64>)> 
 }
 
 #[tokio::test]
-async fn list_on_creates_unpriced_listings_to_publish() {
+async fn list_flag_creates_unpriced_listings_to_publish() {
     let h = harness().await;
-    let (status, body) = h
-        .add(SHEOLDRED, json!({"quantity": 2, "list_on": ["cm", "ct"]}))
-        .await;
+    let (status, body) = h.add(SHEOLDRED, json!({"quantity": 2, "list": true})).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     assert_eq!(
         text(&body),
-        "Added 2× Sheoldred, the Apocalypse. Listed on Cardmarket and CardTrader: priced at the next sync."
+        "Added 2× Sheoldred, the Apocalypse. Listed on CardTrader: priced at the next sync."
     );
     let id = body["id"].as_i64().unwrap();
     assert_eq!(
         listings_of(&h, id),
-        [
-            ("cm".to_string(), "to_publish".to_string(), 2, None),
-            ("ct".to_string(), "to_publish".to_string(), 2, None)
-        ]
+        [("ct".to_string(), "to_publish".to_string(), 2, None)]
     );
     // more copies of the same stack: the active listings grow, capped to the copies owned
-    let (status, body) = h
-        .add(SHEOLDRED, json!({"quantity": 1, "list_on": ["ct"]}))
-        .await;
+    let (status, body) = h.add(SHEOLDRED, json!({"quantity": 1, "list": true})).await;
     assert_eq!(status, StatusCode::OK);
     assert!(text(&body).ends_with(" Listed on CardTrader: priced at the next sync."));
     let rows = listings_of(&h, id);
-    assert_eq!((rows[0].2, rows[1].2), (2, 3));
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].2, 3);
 }
 
 #[tokio::test]
-async fn list_on_validation_and_blank_values() {
+async fn list_flag_and_ignored_list_on() {
     let h = harness().await;
-    let (status, body) = h.add(SHEOLDRED, json!({"list_on": ["xx"]})).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(
-        body["list_on"],
-        json!(["Select a valid choice. xx is not one of the available choices."])
-    );
-    let (status, body) = h.add(SHEOLDRED, json!({"list_on": "ct"})).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(body["list_on"], json!(["Enter a list of values."]));
-    assert_eq!(count(&h), 0);
-    for blank in [json!([]), json!(""), Value::Null] {
-        let (status, body) = h.add(SHEOLDRED, json!({"list_on": blank})).await;
+    // `list_on` from an old client is ignored: nothing is listed
+    for ignored in [
+        json!(["xx"]),
+        json!("ct"),
+        json!([]),
+        json!(""),
+        Value::Null,
+    ] {
+        let (status, body) = h.add(SHEOLDRED, json!({"list_on": ignored})).await;
+        assert!(status.is_success(), "{body}");
+        assert!(!text(&body).contains("Listed on"), "{body}");
+    }
+    for unset in [json!(false), Value::Null] {
+        let (status, body) = h.add(SHEOLDRED, json!({"list": unset})).await;
         assert!(status.is_success(), "{body}");
         assert!(!text(&body).contains("Listed on"), "{body}");
     }
@@ -495,34 +491,33 @@ async fn list_on_validation_and_blank_values() {
 }
 
 #[tokio::test]
-async fn list_on_reopens_a_paused_and_a_sold_listing() {
+async fn list_flag_reopens_a_paused_and_a_sold_listing() {
     let h = harness().await;
-    let (_, body) = h.add(SHEOLDRED, json!({"list_on": ["ct", "cm"]})).await;
+    let (_, body) = h.add(SHEOLDRED, json!({"list": true})).await;
     let id = body["id"].as_i64().unwrap();
+    h.db.with(|c| Ok(c.execute("UPDATE listing SET status = 'paused'", [])?))
+        .unwrap();
+    h.add(SHEOLDRED, json!({"list": true})).await;
+    // paused stays paused (more copies)
+    let rows = listings_of(&h, id);
+    assert_eq!((rows[0].1.as_str(), rows[0].2), ("paused", 2));
     h.db.with(|c| {
-        c.execute("UPDATE listing SET status = 'paused' WHERE market = 'ct'", [])?;
         c.execute(
-            "UPDATE listing SET status = 'sold', market_listing_id = '5', sold_at = '2026-01-01T00:00:00+00:00' \
-             WHERE market = 'cm'",
+            "UPDATE listing SET status = 'sold', market_listing_id = '5', sold_at = '2026-01-01T00:00:00+00:00'",
             [],
         )?;
         Ok(())
     })
     .unwrap();
-    h.add(SHEOLDRED, json!({"list_on": ["ct", "cm"]})).await;
+    h.add(SHEOLDRED, json!({"list": true})).await;
+    // sold is a new listing
     let rows = listings_of(&h, id);
-    // paused stays paused (more copies); sold is a new listing
-    assert_eq!(
-        rows[0],
-        ("cm".to_string(), "to_publish".to_string(), 1, None)
-    );
-    assert_eq!(rows[1].1, "paused");
-    assert_eq!(rows[1].2, 2);
+    assert_eq!((rows[0].1.as_str(), rows[0].3), ("to_publish", None));
     let reset: (String, Option<String>) =
         h.db.with(|c| {
             Ok(c.query_row(
-                "SELECT market_listing_id, sold_at FROM listing WHERE market = 'cm'",
-                [],
+                "SELECT market_listing_id, sold_at FROM listing WHERE item_id = ?1",
+                [id],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )?)
         })
@@ -562,7 +557,7 @@ async fn editing_condition_clears_market_prices() {
         json!({"condition": "NM", "language": "IT", "quantity": 1}),
         json!({"condition": "NM", "language": "EN", "quantity": 1, "foil": true}),
     ] {
-        let (_, body) = h.add(SHEOLDRED, json!({"list_on": ["ct", "cm"]})).await;
+        let (_, body) = h.add(SHEOLDRED, json!({"list": true})).await;
         let id = body["id"].as_i64().unwrap();
         read_market_price(&h, id);
         assert_eq!(market_price(&h, id).0, Some(150));
@@ -583,7 +578,7 @@ async fn editing_condition_clears_market_prices() {
 #[tokio::test]
 async fn editing_cost_keeps_market_prices() {
     let h = harness().await;
-    let (_, body) = h.add(SHEOLDRED, json!({"list_on": ["ct"]})).await;
+    let (_, body) = h.add(SHEOLDRED, json!({"list": true})).await;
     let id = body["id"].as_i64().unwrap();
     read_market_price(&h, id);
     let (status, _) = h
@@ -635,7 +630,7 @@ async fn delete_is_refused_while_the_item_is_on_sale() {
         })
         .unwrap()
     };
-    add("cm", "published", "555", 0);
+    add("ct", "published", "555", 0);
     let (status, body) = h.send("DELETE", &url, None).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(
@@ -643,11 +638,10 @@ async fn delete_is_refused_while_the_item_is_on_sale() {
         json!({"detail": "Remove this card from sale and sync before deleting it.", "code": "on_sale"})
     );
     assert!(h.get_raw(&url, true).await.0.is_success());
-    // unpublished, sold and waiting-for-removal listings do not block the delete
+    // an unpublished listing does not block the delete
     h.db.with(|c| Ok(c.execute("DELETE FROM listing", [])?))
         .unwrap();
-    add("cm", "to_publish", "", 0);
-    add("ct", "sold", "7", 0);
+    add("ct", "to_publish", "", 0);
     let (status, _) = h.send("DELETE", &url, None).await;
     assert_eq!(status, StatusCode::OK);
 }
@@ -660,7 +654,7 @@ async fn delete_is_allowed_once_the_listing_waits_for_removal() {
     h.db.with(|c| {
         c.execute(
             "INSERT INTO listing(item_id, market, status, market_listing_id, pending_delete, updated_at) \
-             VALUES (?1, 'cm', 'published', '5', 1, '2026-01-01T00:00:00+00:00')",
+             VALUES (?1, 'ct', 'published', '5', 1, '2026-01-01T00:00:00+00:00')",
             [id],
         )?;
         Ok(())

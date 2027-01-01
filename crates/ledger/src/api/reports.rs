@@ -35,11 +35,10 @@ fn date_of(
         .ok_or_else(|| invalid(name, "A date as YYYY-MM-DD.".into()))
 }
 
-/// `(from, to, market)` of the query, validated.
+/// `(from, to)` of the query, validated.
 struct Filters {
     start: NaiveDate,
     to: NaiveDate,
-    market: Option<String>,
 }
 
 fn parse_filters(params: &HashMap<String, String>) -> Result<Filters, ApiError> {
@@ -51,15 +50,7 @@ fn parse_filters(params: &HashMap<String, String>) -> Result<Filters, ApiError> 
     if start > to {
         return Err(invalid("from", "The first day is after the last.".into()));
     }
-    let market = params.get("market").map(|m| m.trim()).unwrap_or("");
-    if !market.is_empty() && market != "cm" && market != "ct" {
-        return Err(invalid("market", "cm, ct or empty.".into()));
-    }
-    Ok(Filters {
-        start,
-        to,
-        market: (!market.is_empty()).then(|| market.to_owned()),
-    })
+    Ok(Filters { start, to })
 }
 
 /// `GET /api/reports/`.
@@ -69,13 +60,7 @@ pub async fn report(
 ) -> Result<Json<Value>, ApiError> {
     let f = parse_filters(&params)?;
     let body = blocking(&state, move |conn| {
-        Ok(reports::report(
-            conn,
-            f.start,
-            f.to,
-            f.market.as_deref(),
-            &params,
-        )?)
+        Ok(reports::report(conn, f.start, f.to, &params)?)
     })
     .await?;
     Ok(Json(body))
@@ -89,12 +74,7 @@ pub async fn sets_csv(
     let f = parse_filters(&params)?;
     let (start, to) = (f.start, f.to);
     let rows = blocking(&state, move |conn| {
-        Ok(reports::sets_csv_rows(
-            conn,
-            start,
-            to,
-            f.market.as_deref(),
-        )?)
+        Ok(reports::sets_csv_rows(conn, start, to)?)
     })
     .await?;
     let mut w = ::csv::WriterBuilder::new()

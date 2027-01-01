@@ -10,7 +10,6 @@ import { hasColumnFilters, useTableSearch } from "@/table/useTableSearch";
 import { getRun, getRuns, type PriceChange, type Run } from "../api/repricing";
 import DataTable, { TableFoot, type FilterSpec } from "../components/DataTable";
 import { PageHead } from "../components/Header";
-import MarketBadge, { marketName } from "../components/MarketBadge";
 import PageState from "../components/PageState";
 import Pager from "../components/Pager";
 import StatusPill from "../components/StatusPill";
@@ -18,7 +17,6 @@ import { NUM } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import { dateTime, euro, intcomma } from "../format";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
-import { MARKETS } from "./MarketFilter";
 
 const TRIGGER: Record<Run["trigger"], string> = { manual: "Run now", sync: "Before sync", adhoc: "Bulk reprice" };
 
@@ -160,11 +158,8 @@ function Figure({ label, value, tone }: { label: string; value: string; tone?: "
   );
 }
 
-/** The market, set and rule filters' fixed options and the Card column's. */
+/** The set and rule filters' fixed options and the Card column's. */
 const choices = (values: readonly string[]) => values.map((value) => ({ value, label: value }));
-const MARKET_FILTER: FilterSpec = {
-  kind: "enum", param: "market", label: "Market", options: MARKETS.map((value) => ({ value, label: marketName(value) })),
-};
 const cardFilters = (sets: string[]): FilterSpec[] => [
   { kind: "text", param: "q", label: "Card" },
   { kind: "enum", param: "set", label: "Set", options: choices(sets) },
@@ -191,10 +186,6 @@ const changeColumns = (sets: string[]): ColumnDef<PriceChange>[] => [
     ),
   },
   {
-    id: "market", header: "Market", meta: { sort: "market", filters: [MARKET_FILTER], className: cell },
-    cell: ({ row: { original: c } }) => <MarketBadge market={c.market} />,
-  },
-  {
     id: "from", header: "From", meta: { sort: "old", filters: [range("old", "From")], align: "right", className: cn(cell, NUM, "text-muted-foreground line-through") },
     cell: ({ row: { original: c } }) => euro(c.from, 2),
   },
@@ -217,7 +208,7 @@ const changeColumns = (sets: string[]): ColumnDef<PriceChange>[] => [
 ];
 
 /**
- * The price changes of a run or of the preview: card, market, from → to, the rule that set it and the floor, with
+ * The price changes of a run or of the preview: card, from → to, the rule that set it and the floor, with
  * the column sort and filters of the URL (the sets offered are the ones on screen and the selected).
  */
 export function ChangesTable({ label, changes }: { label: string; changes: PriceChange[] }) {
@@ -232,7 +223,7 @@ export function ChangesTable({ label, changes }: { label: string; changes: Price
   return (
     <section aria-label={label} className="overflow-auto rounded-lg border border-line bg-card">
       <DataTable className="min-w-[760px]" framed={false} columns={columns} data={changes}
-        getRowId={(c) => `${c.listing_id}-${c.market}`} empty={filtered ? "No price changes match the filters." : "No price changes."} />
+        getRowId={(c) => String(c.listing_id)} empty={filtered ? "No price changes match the filters." : "No price changes."} />
     </section>
   );
 }

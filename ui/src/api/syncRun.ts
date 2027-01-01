@@ -1,13 +1,11 @@
-// /api/sync/run/: the sync of a market (Cardmarket, CardTrader) as a backend job, one per market.
+// /api/sync/run/: the sync of the market (CardTrader) as a backend job.
 import { ApiError, request } from "./client";
 
-export type SyncMarket = "cm" | "ct";
 export type SyncState = "idle" | "running" | "done" | "failed";
 export type SyncPhase = "prices" | "plan" | "apply" | "report";
 
 export type RunSummary = {
   run_id: string;
-  market: SyncMarket;
   started_at: string;
   finished_at: string;
   /** The run completed and its report was applied. */
@@ -30,10 +28,9 @@ export type RunSummary = {
 };
 
 export type SyncStatus = {
-  market: SyncMarket;
   state: SyncState;
   phase: SyncPhase | null;
-  /** The market's window waits for the user (log in, a check that needs a human). */
+  /** The user must act: fix the CardTrader token in Settings. */
   needs_user: boolean;
   started_at: string | null;
   finished_at: string | null;
@@ -41,22 +38,19 @@ export type SyncStatus = {
   error: string | null;
 };
 
-export type SyncRuns = Record<SyncMarket, SyncStatus>;
-
-export const getSyncRuns = () => request<SyncRuns>("GET", "sync/run/");
+export const getSyncRun = () => request<SyncStatus>("GET", "sync/run/");
 
 /**
- * Starts the sync of a market; when its sync is already running (409 busy) answers the status of both instead of
- * failing. A busy market whose sync is not running is held by a shipment: that fails with the server's explanation.
+ * Starts the sync; when one is already running (409 busy) answers its status instead of failing. A busy answer
+ * while no sync runs means a shipment holds the lock: that fails with the server's explanation.
  */
-export async function startSyncRun(market: SyncMarket): Promise<SyncRuns> {
+export async function startSyncRun(): Promise<SyncStatus> {
   try {
-    const status = await request<SyncStatus>("POST", `sync/run/?market=${market}`);
-    return { ...(await getSyncRuns()), [market]: status };
+    return await request<SyncStatus>("POST", "sync/run/");
   } catch (err) {
     if (err instanceof ApiError && err.status === 409 && err.code === "busy") {
-      const runs = await getSyncRuns();
-      if (runs[market].state === "running") return runs;
+      const status = await getSyncRun();
+      if (status.state === "running") return status;
     }
     throw err;
   }

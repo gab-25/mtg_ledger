@@ -5,7 +5,6 @@ import { getChoices } from "../api/collection";
 import {
   createRule, getRules, previewRule, updateRule,
   type ConditionField, type ConditionOp, type Reference, type Rule, type RuleCondition, type RuleFields, type RuleKind,
-  type RuleMarkets,
 } from "../api/repricing";
 import { ChoiceSelect, Errors } from "../components/Field";
 import { Button } from "@/components/ui/button";
@@ -28,14 +27,12 @@ export const KIND_LABEL: Record<RuleKind, string> = { price: "Price", floor: "Fl
 export const REFERENCE_LABEL: Record<Reference, string> = {
   market: "Market price (lowest offer)",
   cost: "Cost",
-  other_market: "Other market",
   current: "Current price",
 };
 
 /** The reference as the rule cards' "then" chip says it. */
 const REFERENCE_SHORT: Record<Reference, string> = {
-  market: "market", cost: "cost",
-  other_market: "other market's price", current: "current price",
+  market: "market", cost: "cost", current: "current price",
 };
 
 type FieldMeta = { label: string; ops: ConditionOp[]; value: "choices" | "list" | "bool" | "number" };
@@ -50,7 +47,6 @@ export const FIELDS: Record<ConditionField, FieldMeta> = {
   is_product: { label: "Sealed", ops: ["eq"], value: "bool" },
   market: { label: "Market price (€)", ops: ["gte", "lte", "between"], value: "number" },
   listed_days: { label: "Days listed", ops: ["gte", "lte"], value: "number" },
-  both_markets: { label: "Listed on both markets", ops: ["eq"], value: "bool" },
   cost_known: { label: "Cost known", ops: ["eq"], value: "bool" },
 };
 
@@ -61,7 +57,7 @@ const trim = (n: string) => String(Number(n));
 const euroText = (n: string) => `€${trim(n)}`;
 const list = (value: RuleCondition["value"]) => (Array.isArray(value) ? value : []);
 
-/** A condition as a chip of the rule cards: "NM or EX", "market ≥ €20", "Foil", "listed on both markets". */
+/** A condition as a chip of the rule cards: "NM or EX", "market ≥ €20", "Foil". */
 export function conditionText(c: RuleCondition): string {
   const yes = c.value === true;
   switch (c.field) {
@@ -75,8 +71,6 @@ export function conditionText(c: RuleCondition): string {
       return yes ? "Foil" : "Not foil";
     case "is_product":
       return yes ? "Sealed" : "Single cards";
-    case "both_markets":
-      return yes ? "listed on both markets" : "listed on one market";
     case "cost_known":
       return yes ? "cost known" : "cost unknown";
     case "market":
@@ -108,7 +102,6 @@ export function thenText(r: Pick<RuleFields, "kind" | "reference" | "adjust_pct"
 
 /* ---------------------------------------------------------------- the dialog */
 
-const MARKET_OPTIONS: [RuleMarkets, string][] = [["all", "Cardmarket and CardTrader"], ["cm", "Cardmarket"], ["ct", "CardTrader"]];
 const ROUND_OPTIONS: [string, string][] = [
   [ALL, "Account setting"], ["0.01", "€0.01"], ["0.05", "€0.05"], ["0.10", "€0.10"], ["0.50", "€0.50"], ["1.00", "€1.00"],
 ];
@@ -149,7 +142,7 @@ function conditionOf(row: Row): RuleCondition {
 
 type Form = {
   name: string; kind: RuleKind; rows: Row[]; reference: Reference; adjust_pct: string; adjust_abs: string;
-  round_to: RuleFields["round_to"]; interval_days: string; markets: RuleMarkets; position: number;
+  round_to: RuleFields["round_to"]; interval_days: string; position: number;
 };
 
 function formOf(rule: Rule | undefined, last: number): Form {
@@ -157,12 +150,12 @@ function formOf(rule: Rule | undefined, last: number): Form {
     ? {
         name: rule.name, kind: rule.kind, rows: rule.conditions.map(rowOf), reference: rule.reference,
         adjust_pct: trimOrEmpty(rule.adjust_pct), adjust_abs: trimOrEmpty(rule.adjust_abs), round_to: rule.round_to,
-        interval_days: rule.interval_days === null ? "" : String(rule.interval_days), markets: rule.markets,
+        interval_days: rule.interval_days === null ? "" : String(rule.interval_days),
         position: rule.position,
       }
     : {
         name: "", kind: "price", rows: [], reference: "market", adjust_pct: "", adjust_abs: "", round_to: "",
-        interval_days: "30", markets: "all", position: last,
+        interval_days: "30", position: last,
       };
 }
 const trimOrEmpty = (n: string) => (Number(n) ? trim(n) : "");
@@ -172,7 +165,6 @@ function fieldsOf(f: Form): Omit<RuleFields, "enabled" | "draft"> {
   return {
     name: f.name.trim(),
     kind: f.kind,
-    markets: f.markets,
     conditions: f.rows.map(conditionOf),
     reference: f.kind === "over_time" ? "current" : f.reference,
     adjust_pct: f.adjust_pct.trim() || "0",
@@ -301,16 +293,10 @@ function RuleForm({ rule, rules, close }: { rule: Rule | undefined; rules: Rule[
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 min-[560px]:grid-cols-2">
-        <Block label="Markets" id="rule-markets" errors={errors("markets")}>
-          <ChoiceSelect id="rule-markets" value={form.markets} options={MARKET_OPTIONS}
-            onChange={(v) => set("markets", v as RuleMarkets)} />
-        </Block>
-        <Block label="Position in the list" id="rule-position" errors={errors("position")}>
-          <ChoiceSelect id="rule-position" value={String(form.position)} options={positions}
-            onChange={(v) => set("position", Number(v))} />
-        </Block>
-      </div>
+      <Block label="Position in the list" id="rule-position" errors={errors("position")}>
+        <ChoiceSelect id="rule-position" value={String(form.position)} options={positions}
+          onChange={(v) => set("position", Number(v))} />
+      </Block>
 
       <p role="status" aria-label="Impact" className="m-0 rounded-lg bg-muted px-3.5 py-3 text-[13px]">
         {impact === "loading" ? (

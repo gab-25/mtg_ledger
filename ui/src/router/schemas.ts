@@ -18,14 +18,14 @@ export const COLLECTION_ORDERING = [
   "name", "cond", "lang", "location", "lot", "qty", "cost", "margin", "listing", "added",
 ] as const;
 export const CATALOG_ORDERING = ["name", "year", "stock", "sold", "price"] as const;
-export const LISTING_ORDERING = ["name", "market", "qty", "price", "market_price", "vs_market", "listed", "status"] as const;
-export const ORDER_ORDERING = ["code", "market", "buyer", "items", "value", "paid"] as const;
-export const SHIPMENT_ORDERING = ["code", "market", "buyer", "shipped", "value", "expected"] as const;
+export const LISTING_ORDERING = ["name", "qty", "price", "market_price", "vs_market", "listed", "status"] as const;
+export const ORDER_ORDERING = ["code", "buyer", "items", "value", "paid"] as const;
+export const SHIPMENT_ORDERING = ["code", "buyer", "shipped", "value", "expected"] as const;
 export const LOT_ORDERING = ["code", "seller", "bought", "cards", "paid"] as const;
 export const LOCATION_ORDERING = ["code", "capacity", "used", "free"] as const;
-export const SYNC_ORDERING = ["name", "service"] as const;
+export const SYNC_ORDERING = ["name"] as const;
 export const RUN_ORDERING = ["started", "changes", "raised", "lowered", "delta", "blocked"] as const;
-export const CHANGE_ORDERING = ["name", "market", "old", "new", "rule"] as const;
+export const CHANGE_ORDERING = ["name", "old", "new", "rule"] as const;
 export const REPORT_SET_ORDERING = ["set", "units", "sales", "profit", "margin", "days"] as const;
 
 const text = z.string().optional().catch(undefined);
@@ -120,15 +120,6 @@ export const collectionSearch = z.object({
 
 export type CollectionSearch = z.infer<typeof collectionSearch>;
 
-/** The markets of the `?market=` filter. */
-export const MARKET_CODES = ["cm", "ct"] as const;
-
-/** `?market=`: composed into the schemas of the pages with the market filter (an unknown market is none). */
-export const marketSearch = { market: z.enum(MARKET_CODES).optional().catch(undefined) };
-
-/** `?market=cm,ct`: the markets of a table's Market column (a list; none: every market). */
-export const marketListSearch = { market: enumList(MARKET_CODES) };
-
 /** The Catalog's query: the search, its filters, the ordering, the page and the printing selected for the aside (`p`, its id). */
 export const catalogSearch = z.object({
   q: text,
@@ -156,7 +147,6 @@ export const saleSearch = z.object({
   status: enumList(LISTING_STATUSES),
   /** The Underpriced tab: the active listings priced under their market price. */
   below_market: z.enum(["1"]).optional().catch(undefined),
-  ...marketListSearch,
   q: text,
   set: openList,
   cond: enumList(CONDITIONS),
@@ -179,7 +169,6 @@ export const DEFAULT_PERIOD = "30d";
 
 export const overviewSearch = z.object({
   period: z.enum(OVERVIEW_PERIODS).catch(DEFAULT_PERIOD).default(DEFAULT_PERIOD),
-  ...marketSearch,
 });
 
 export type OverviewSearch = z.infer<typeof overviewSearch>;
@@ -192,7 +181,6 @@ export const reportsSearch = z.object({
   range: z.enum(REPORT_RANGES).catch(DEFAULT_RANGE).default(DEFAULT_RANGE),
   from: ymd,
   to: ymd,
-  ...marketSearch,
   set: text,
   ...range("units"),
   ...range("sales"),
@@ -208,10 +196,9 @@ export type ReportsSearch = z.infer<typeof reportsSearch>;
 export const ORDER_TABS = ["to_pack", "packed", "shipped", "issues"] as const;
 export const DEFAULT_ORDER_TAB = "to_pack";
 
-/** The Orders' query: the tab, the market and the order shown in the aside (`order`, its pk). */
+/** The Orders' query: the tab and the order shown in the aside (`order`, its pk). */
 export const ordersSearch = z.object({
   tab: z.enum(ORDER_TABS).catch(DEFAULT_ORDER_TAB).default(DEFAULT_ORDER_TAB),
-  ...marketListSearch,
   code: text,
   buyer: text,
   country: openList,
@@ -230,10 +217,9 @@ export type OrdersSearch = z.infer<typeof ordersSearch>;
 export const SHIPMENT_TABS = ["in_transit", "delivered", "problems", "returned"] as const;
 export const DEFAULT_SHIPMENT_TAB = "in_transit";
 
-/** The Shipments' query: the tab, the market, the page and the shipment shown in the aside (`shipment`, its pk). */
+/** The Shipments' query: the tab, the page and the shipment shown in the aside (`shipment`, its pk). */
 export const shipmentsSearch = z.object({
   tab: z.enum(SHIPMENT_TABS).catch(DEFAULT_SHIPMENT_TAB).default(DEFAULT_SHIPMENT_TAB),
-  ...marketListSearch,
   code: text,
   buyer: text,
   carrier: text,
@@ -279,7 +265,7 @@ export const repricingHistorySearch = z.object({
 
 export type RepricingHistorySearch = z.infer<typeof repricingHistorySearch>;
 
-/** The filters of a change table (the preview, a run), around its Market column: before it, and after it. */
+/** The filters of a change table (the preview, a run), split in two groups: before the price columns, and after them. */
 const changeFiltersBefore = {
   q: text,
   name: text,
@@ -296,9 +282,8 @@ const changeFiltersAfter = {
   ordering: ordering(CHANGE_ORDERING),
 };
 
-/** The full preview's query: the market, the column filters, the ordering and the page. */
+/** The full preview's query: the column filters, the ordering and the page. */
 export const repricingPreviewSearch = z.object({
-  ...marketListSearch,
   ...changeFiltersBefore,
   ...changeFiltersAfter,
   page: id,
@@ -309,7 +294,6 @@ export type RepricingPreviewSearch = z.infer<typeof repricingPreviewSearch>;
 /** A run's query: the column filters and ordering of its changes, and their page. */
 export const repricingRunSearch = z.object({
   ...changeFiltersBefore,
-  ...marketListSearch,
   ...changeFiltersAfter,
   page: id,
 });
@@ -360,7 +344,6 @@ export type LocationsSearch = z.infer<typeof locationsSearch>;
 export const syncSearch = z.object({
   q: text,
   name: text,
-  service: enumList(MARKET_CODES),
   ledger: text,
   remote: text,
   ordering: ordering(SYNC_ORDERING),

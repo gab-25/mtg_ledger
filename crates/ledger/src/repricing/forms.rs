@@ -13,7 +13,7 @@ use serde_json::{json, Map, Value};
 use super::engine::CONDITION_OPS;
 use super::store::StoredRule;
 use crate::collection::items::{checkbox, fail, field, keep, stringify, FieldErrors, REQUIRED};
-use crate::domain::{Market, RuleKind, RuleMarkets, RuleReference};
+use crate::domain::{RuleKind, RuleReference};
 use crate::money;
 
 const ROUND_TO: [&str; 5] = ["0.01", "0.05", "0.10", "0.50", "1.00"];
@@ -23,7 +23,6 @@ const ROUND_TO: [&str; 5] = ["0.01", "0.05", "0.10", "0.50", "1.00"];
 pub struct RuleValues {
     pub name: String,
     pub kind: RuleKind,
-    pub markets: RuleMarkets,
     pub conditions: Vec<Value>,
     pub reference: RuleReference,
     /// Hundredths of a percent.
@@ -296,14 +295,14 @@ fn merged(body: &Value, instance: Option<&StoredRule>) -> Value {
     let mut out: Map<String, Value> = body.as_object().cloned().unwrap_or_default();
     let current = match instance {
         Some(r) => json!({
-            "name": r.values.name, "kind": r.values.kind.code(), "markets": r.values.markets.code(),
+            "name": r.values.name, "kind": r.values.kind.code(),
             "conditions": r.values.conditions, "reference": r.values.reference.code(),
             "adjust_pct": money::to_api(Some(r.values.adjust_pct)), "adjust_abs": money::to_api(Some(r.values.adjust_abs)),
             "round_to": r.values.round_to, "interval_days": r.values.interval_days.map_or(json!(""), |n| json!(n)),
             "enabled": r.values.enabled, "draft": r.values.draft,
         }),
         None => json!({
-            "name": "", "kind": "price", "markets": "all", "conditions": [], "reference": "market",
+            "name": "", "kind": "price", "conditions": [], "reference": "market",
             "adjust_pct": "0.00", "adjust_abs": "0.00", "round_to": "", "interval_days": "",
             "enabled": true, "draft": false,
         }),
@@ -338,11 +337,6 @@ pub fn rule_form(body: &Value, instance: Option<&StoredRule>) -> Result<RuleForm
         &mut errors,
         "kind",
         required_choice(body, "kind", RuleKind::from_code),
-    );
-    let markets = keep(
-        &mut errors,
-        "markets",
-        required_choice(body, "markets", RuleMarkets::from_code),
     );
     let reference = keep(
         &mut errors,
@@ -401,7 +395,6 @@ pub fn rule_form(body: &Value, instance: Option<&StoredRule>) -> Result<RuleForm
         values: RuleValues {
             name,
             kind: kind.unwrap(),
-            markets: markets.unwrap(),
             conditions: conditions.unwrap(),
             reference: reference.unwrap(),
             adjust_pct: adjust_pct.unwrap(),
@@ -424,7 +417,6 @@ pub struct AdhocForm {
     pub value: i64,
     pub unit: String,
     pub basis: String,
-    pub markets: Vec<Market>,
     pub dry_run: bool,
 }
 
@@ -453,36 +445,11 @@ pub fn adhoc_form(body: &Value) -> Result<AdhocForm, FieldErrors> {
         Some(_) => decimal(body, "value", 10, 2, -100_000, 100_000)
             .and_then(|d| d.ok_or_else(|| vec![REQUIRED.to_owned()])),
     };
-    let markets: Result<Vec<Market>, String> = match body.get("markets") {
-        None | Some(Value::Null) => Err(REQUIRED.into()),
-        Some(Value::Array(a)) if a.is_empty() => Err(REQUIRED.into()),
-        Some(Value::Array(a)) => {
-            let mut out = Vec::new();
-            let mut result = Ok(());
-            for v in a {
-                let s = stringify(v);
-                match Market::from_code(&s) {
-                    Some(m) => {
-                        if !out.contains(&m) {
-                            out.push(m);
-                        }
-                    }
-                    None => {
-                        result = Err(choice_error(&s));
-                        break;
-                    }
-                }
-            }
-            result.map(|()| out)
-        }
-        Some(_) => Err("Enter a list of values.".into()),
-    };
     let dry_run = checkbox(body, "dry_run");
 
     let mode = keep(&mut errors, "mode", mode);
     let unit = keep(&mut errors, "unit", unit);
     let basis = keep(&mut errors, "basis", basis);
-    let markets = keep(&mut errors, "markets", markets);
     let value = match value {
         Ok(v) => Some(v),
         Err(messages) => {
@@ -509,7 +476,6 @@ pub fn adhoc_form(body: &Value) -> Result<AdhocForm, FieldErrors> {
         value: hundredths(value.unwrap()),
         unit: default(unit, "pct"),
         basis: default(basis, "market"),
-        markets: markets.unwrap(),
         dry_run,
     })
 }

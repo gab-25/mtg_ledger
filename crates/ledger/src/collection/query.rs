@@ -366,7 +366,6 @@ struct Item {
 }
 
 struct ListingRow {
-    market: String,
     status: String,
     price: Option<i64>,
     market_price: Option<i64>,
@@ -394,28 +393,27 @@ fn read_item(r: &rusqlite::Row) -> rusqlite::Result<Item> {
     })
 }
 
-/// The listings of `ids`, by item, in market order.
+/// The listings of `ids`, by item.
 fn listings_of(conn: &Connection, ids: &[i64]) -> Result<HashMap<i64, Vec<ListingRow>>> {
     let mut by_item: HashMap<i64, Vec<ListingRow>> = HashMap::new();
     if ids.is_empty() {
         return Ok(by_item);
     }
     let mut stmt = conn.prepare(&format!(
-        "SELECT item_id, market, status, price_cents, market_price_cents, market_offers, market_price_at, \
-         pending_delete FROM listing WHERE item_id IN ({}) ORDER BY item_id, market",
+        "SELECT item_id, status, price_cents, market_price_cents, market_offers, market_price_at, \
+         pending_delete FROM listing WHERE item_id IN ({}) ORDER BY item_id",
         marks(ids.len())
     ))?;
     let rows = stmt.query_map(rusqlite::params_from_iter(ids.iter()), |r| {
         Ok((
             r.get::<_, i64>(0)?,
             ListingRow {
-                market: r.get(1)?,
-                status: r.get(2)?,
-                price: r.get(3)?,
-                market_price: r.get(4)?,
-                offers: r.get(5)?,
-                price_at: r.get(6)?,
-                pending_delete: r.get::<_, i64>(7)? != 0,
+                status: r.get(1)?,
+                price: r.get(2)?,
+                market_price: r.get(3)?,
+                offers: r.get(4)?,
+                price_at: r.get(5)?,
+                pending_delete: r.get::<_, i64>(6)? != 0,
             },
         ))
     })?;
@@ -476,23 +474,20 @@ fn build_rows(conn: &Connection, items: Vec<Item>) -> Result<Vec<Value>> {
             .unwrap_or_default()
             .to_uppercase();
         let condition_label = Condition::from_code(&item.condition).map_or("", |c| c.label());
-        let active_listings: Vec<Value> = listings
+        let active_listing = listings
             .iter()
-            .filter(|l| l.status != "sold" && !l.pending_delete)
-            .map(|l| json!({"market": l.market, "status": l.status, "price": money::to_api(l.price)}))
-            .collect();
-        let market: Vec<Value> = listings
+            .find(|l| l.status != "sold" && !l.pending_delete)
+            .map(|l| json!({"status": l.status, "price": money::to_api(l.price)}));
+        let market_reading = listings
             .iter()
-            .filter(|l| {
+            .find(|l| {
                 l.price_at.is_some()
                     && ["to_publish", "published", "paused"].contains(&l.status.as_str())
                     && !l.pending_delete
             })
             .map(|l| {
-                json!({"market": l.market, "price": money::to_api(l.market_price),
-                       "offers": l.offers, "at": l.price_at})
-            })
-            .collect();
+                json!({"price": money::to_api(l.market_price), "offers": l.offers, "at": l.price_at})
+            });
         row.insert("id".into(), json!(item.id));
         row.insert("printing".into(), json!(item.printing_id));
         row.insert("set_code".into(), json!(set_code));
@@ -506,7 +501,7 @@ fn build_rows(conn: &Connection, items: Vec<Item>) -> Result<Vec<Value>> {
             json!(money::to_api(item.market_price)),
         );
         row.insert("badge".into(), badge(&listings));
-        row.insert("market".into(), json!(market));
+        row.insert("market_reading".into(), json!(market_reading));
         row.insert("cost".into(), json!(money::to_api(item.cost)));
         row.insert("location".into(), json!(item.location));
         row.insert(
@@ -523,7 +518,7 @@ fn build_rows(conn: &Connection, items: Vec<Item>) -> Result<Vec<Value>> {
             "margin".into(),
             json!(item.margin.map(|m| money::percent(Decimal::from(m), 0))),
         );
-        row.insert("listings".into(), json!(active_listings));
+        row.insert("listing".into(), json!(active_listing));
         row.insert("added_at".into(), json!(item.created_at));
         row.insert("lot".into(), json!(item.lot));
         out.push(Value::Object(row));
@@ -557,12 +552,11 @@ fn money_total(conn: &Connection, sql: &str) -> Result<i64> {
 }
 
 /// Per item with an active listing priced: `item_id`, its copies on sale (the largest active listing quantity) and
-/// the lowest active listing price (cents). With `by_market`, only the listings of the market bound to `?1`.
-pub(crate) fn on_sale_sql(by_market: bool) -> String {
+/// the lowest active listing price (cents).
+pub(crate) fn on_sale_sql() -> String {
     format!(
         "SELECT l.item_id AS item_id, MAX(l.quantity) AS copies, MIN(l.price_cents) AS price \
-         FROM listing l WHERE {ACTIVE}{} GROUP BY l.item_id HAVING MIN(l.price_cents) IS NOT NULL",
-        if by_market { " AND l.market = ?1" } else { "" }
+         FROM listing l WHERE {ACTIVE} GROUP BY l.item_id HAVING MIN(l.price_cents) IS NOT NULL"
     )
 }
 
@@ -577,7 +571,7 @@ fn stats(conn: &Connection, items: &str) -> Result<Value> {
             [],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
         )?;
-    // the copies listed: each item once, its largest listing not sold nor removed (the markets share its copies)
+    // the copies listed: each item once, its largest listing not sold nor removed
     let for_sale = money_total(
         conn,
         &format!(
@@ -588,7 +582,7 @@ fn stats(conn: &Connection, items: &str) -> Result<Value> {
     // per item: its copies on sale (the largest active listing quantity) x the lowest active listing price
     let on_sale = money_total(
         conn,
-        &format!("SELECT SUM(copies * price) FROM ({})", on_sale_sql(false)),
+        &format!("SELECT SUM(copies * price) FROM ({})", on_sale_sql()),
     )?;
     Ok(json!({
         "total": total,

@@ -8,7 +8,7 @@ cardledger_core serves the built app (same origin, same login: `index.html` for 
 
 ### Scanning
 
-Hold a card up to the computer's webcam: it is recognised, matched against the card catalog (Cardmarket + Scryfall) and added to a draft you
+Hold a card up to the computer's webcam: it is recognised, matched against the card catalog (CardTrader + Scryfall) and added to a draft you
 review and save into the collection.
 
 - **No page reloads**: start, camera, confirm/search and review all happen in one page.

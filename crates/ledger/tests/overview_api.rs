@@ -212,12 +212,20 @@ async fn revenue() {
         .map(|w| w["total"].as_str().unwrap().parse::<f64>().unwrap())
         .sum();
     assert_eq!(sum, 37.5);
-    // a market filter leaves the other market out
-    let cm = fx.overview("market=cm").await;
-    assert_eq!(
-        (&cm["revenue_30d"], &cm["orders_30d"]),
-        (&Value::Null, &json!(0))
-    );
+}
+
+#[tokio::test]
+async fn overview_ignores_market_param() {
+    let mut fx = Fx::new().await;
+    let item = fx.item(SHEOLDRED, 3, None);
+    fx.listing(item, "ct", 1000, 3, None);
+    let o = fx.order("ct", at(2), 3000, "paid");
+    fx.line(o, item, 3000, 1);
+    let plain = fx.overview("").await;
+    assert_eq!(plain["orders"], 1);
+    for q in ["market=xx", "market=cm", "market=ct"] {
+        assert_eq!(fx.overview(q).await, plain, "{q}");
+    }
 }
 
 #[tokio::test]
@@ -301,7 +309,6 @@ async fn stock_by_set() {
     fx.listing(sheoldred, "ct", 1000, 3, None);
     let counterspell = fx.item(COUNTERSPELL, 2, None);
     fx.listing(counterspell, "ct", 200, 1, None);
-    fx.listing(counterspell, "cm", 300, 2, None);
     fx.item(SOLITUDE, 5, None); // not on sale
     let stock = |d: &Value| -> Vec<(String, String)> {
         d["stock_by_set"]
@@ -321,7 +328,7 @@ async fn stock_by_set() {
         stock(&d),
         [
             ("DMU".into(), "30.00".into()),
-            ("DMR".into(), "4.00".into())
+            ("DMR".into(), "2.00".into())
         ]
     );
     assert!(d["stock_by_set"]
@@ -329,10 +336,6 @@ async fn stock_by_set() {
         .unwrap()
         .iter()
         .all(|s| !s["name"].as_str().unwrap().is_empty()));
-    assert_eq!(
-        stock(&fx.overview("market=cm").await),
-        [("DMR".to_owned(), "6.00".to_owned())]
-    );
 }
 
 #[tokio::test]
@@ -388,7 +391,7 @@ async fn periods() {
 #[tokio::test]
 async fn bad_filters_are_400() {
     let fx = Fx::new().await;
-    for q in ["market=zz", "period=90d"] {
+    for q in ["period=90d"] {
         let (status, body) = fx.h.get_raw(&format!("/api/overview/?{q}"), true).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{q}");
         assert!(body.is_object());
@@ -454,13 +457,6 @@ async fn alerts() {
         json!({"kind": "locations_full", "title": "1 location almost full", "sub": "A1 10/10",
                "href": "/inventory?location=A1", "tone": "warn"})
     );
-    // the order alert follows the market filter
-    let cm = fx.overview("market=cm").await;
-    assert!(cm["alerts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .all(|a| a["kind"] != "orders_to_pack"));
 }
 
 #[tokio::test]
@@ -472,7 +468,7 @@ async fn overview_with_deleted_items_and_no_costs() {
     let gone = fx.order("ct", at(2), 500, "paid");
     fx.orphan(gone, Some(500), 1); // its article was deleted
     fx.orphan(gone, None, 3);
-    let free = fx.order("cm", at(2), 800, "paid");
+    let free = fx.order("ct", at(2), 800, "paid");
     let cheap = fx.item(COUNTERSPELL, 1, None);
     fx.line(free, cheap, 800, 1); // no cost: 0
     let d = fx.overview("").await;

@@ -1,19 +1,17 @@
-// /api/orders/: the sale orders from Cardmarket and CardTrader, their packing list (the sync imports them; the app marks them shipped on the markets).
+// /api/orders/: the sale orders from CardTrader, their packing list (the sync imports them; the app marks them shipped on CardTrader).
 import type { BadgeData } from "./types";
 import type { Done } from "./account";
 import { request } from "./client";
-import type { Market } from "./sale";
 
 export type OrderRow = {
   id: number;
   code: string;
-  market: Market;
-  /** The order's id on its market (what the app uses to mark it shipped there). */
+  /** The order's id on CardTrader (what the app uses to mark it shipped there). */
   market_order_id: string;
   packing_number: number | null;
   can_ship: boolean;
   buyer_username: string;
-  /** The buyer's real name, "" when the market doesn't give it. */
+  /** The buyer's real name, "" when CardTrader doesn't give it. */
   buyer_name: string;
   via_cardtrader_zero: boolean;
   ship_city: string;
@@ -49,7 +47,6 @@ export type OrdersTab = "to_pack" | "packed" | "shipped" | "issues";
 
 export type Orders = {
   tab: string;
-  market: string;
   stats: { to_ship: number; items_to_ship: number; shipped_month: number; revenue_month: string; shipped_today: number };
   tabs: { key: string; label: string; count: number }[];
   orders_synced_at: string | null;
@@ -89,7 +86,7 @@ export type PickListLine = {
   location: string; name: string; expansion: string; condition: string; language: string; foil: boolean;
   quantity: number; orders: string[]; picked: boolean;
 };
-export type PickList = { orders: { id: number; code: string; market: Market }[]; lines: PickListLine[] };
+export type PickList = { orders: { id: number; code: string }[]; lines: PickListLine[] };
 /** Packing slips: the sender (the profile's shop name, "" when unset) and the orders. */
 export type Slips = { business: { shop_name: string }; orders: OrderDetail[] };
 

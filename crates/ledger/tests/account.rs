@@ -6,6 +6,8 @@ use serde_json::{json, Value};
 
 const SHEOLDRED: &str = "mtg:dmu:107";
 const THOUGHTSEIZE: &str = "mtg:2xm:107";
+const COUNTERSPELL: &str = "mtg:dmr:45";
+const SOLITUDE: &str = "mtg:mh2:32";
 
 async fn me(h: &Harness) -> Value {
     let (status, body) = h.get_raw("/api/me/", true).await;
@@ -65,13 +67,15 @@ async fn me_defaults() {
 #[tokio::test]
 async fn me_counts_copies_and_listings() {
     let h = harness().await;
-    let (_, a) = h.add(SHEOLDRED, json!({"quantity": 3})).await;
-    let (_, b) = h.add(THOUGHTSEIZE, json!({"quantity": 2})).await;
-    let (a, b) = (a["id"].as_i64().unwrap(), b["id"].as_i64().unwrap());
+    let (_, a) = h.add(SHEOLDRED, json!({"quantity": 2})).await;
+    let (_, b) = h.add(THOUGHTSEIZE, json!({"quantity": 1})).await;
+    let (_, c) = h.add(COUNTERSPELL, json!({"quantity": 1})).await;
+    let (_, d) = h.add(SOLITUDE, json!({"quantity": 1})).await;
+    let [a, b, c, d] = [a, b, c, d].map(|x| x["id"].as_i64().unwrap());
     listing(&h, a, "ct", "published", Some(100), 0);
-    listing(&h, a, "cm", "published", Some(100), 1); // being deleted: not live
-    listing(&h, b, "ct", "to_publish", Some(150), 0); // pending
-    listing(&h, b, "cm", "to_publish", None, 0); // unpriced
+    listing(&h, b, "ct", "published", Some(100), 1); // being deleted: not live
+    listing(&h, c, "ct", "to_publish", Some(150), 0); // pending
+    listing(&h, d, "ct", "to_publish", None, 0); // unpriced
     lot(&h, 1, "in_post");
     lot(&h, 2, "received");
     lot(&h, 3, "grading");
@@ -276,51 +280,33 @@ async fn settings_validation() {
 }
 
 #[tokio::test]
-async fn me_markets_reflect_connections() {
+async fn me_returns_single_connection() {
     let h = harness().await;
     let body = me(&h).await;
-    assert_eq!(body["markets"][0]["status"], "never");
+    assert!(body.get("markets").is_none());
+    assert_eq!(body["connection"]["status"], "never");
     assert_eq!(
         body["extension"],
         json!({"paired": true, "last_seen_at": null})
     );
     h.db.with(|c| {
-        ledger::sync::mark_synced(c, ledger::domain::Market::CardTrader, None, Some("seller1"))?;
-        ledger::sync::mark_synced(
-            c,
-            ledger::domain::Market::Cardmarket,
-            Some("login needed"),
-            None,
-        )?;
+        ledger::sync::mark_synced(c, None, Some("seller1"))?;
         Ok(())
     })
     .unwrap();
     let body = me(&h).await;
-    let (cm, ct) = (&body["markets"][0], &body["markets"][1]);
+    let ct = &body["connection"];
     assert_eq!(
         (
-            cm["code"].as_str(),
-            cm["status"].as_str(),
-            cm["connected"].as_bool()
+            ct["status"].as_str(),
+            ct["connected"].as_bool(),
+            ct["handle"].as_str()
         ),
-        (Some("cm"), Some("error"), Some(true))
-    );
-    assert_eq!(
-        (ct["status"].as_str(), ct["handle"].as_str()),
-        (Some("ok"), Some("seller1"))
+        (Some("ok"), Some(true), Some("seller1"))
     );
     assert!(ct["last_sync"].is_string());
     assert_eq!(body["extension"]["paired"], true);
-    assert_eq!(
-        body["extension"]["last_seen_at"],
-        body["markets"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|m| m["last_sync"].as_str())
-            .max()
-            .unwrap()
-    );
+    assert_eq!(body["extension"]["last_seen_at"], ct["last_sync"]);
 }
 
 fn order(h: &Harness, n: i64, state: &str, extra: &str) -> i64 {

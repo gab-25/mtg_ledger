@@ -32,7 +32,6 @@ fn row(id: &str, f: impl FnOnce(&mut CtStockRow)) -> CtStockRow {
         row: StockRow {
             market_listing_id: id.into(),
             ct_blueprint_id: Some(9001),
-            cm_product_id: Some(576041),
             name: "Ragavan, Nimble Pilferer".into(),
             set_code: "MH2".into(),
             collector_number: "138".into(),
@@ -63,13 +62,11 @@ fn ids(set: HashSet<i64>) -> Vec<i64> {
 
 #[test]
 fn split_plan_keeps_creates_refuses_variants_and_skips_never_published_deletes() {
-    let by_cm = change(|_| {});
+    let by_card = change(|_| {});
     let by_set = change(|c| {
-        c.item.cm_product_id = None;
         c.item.set_code = "DMU".into();
     });
     let no_set = change(|c| {
-        c.item.cm_product_id = None;
         c.item.set_code = String::new();
     });
     let variant = change(|c| c.item.variant = "etched".into());
@@ -78,13 +75,11 @@ fn split_plan_keeps_creates_refuses_variants_and_skips_never_published_deletes()
         c.item.ct_blueprint_id = Some(6);
     });
     let by_blueprint = change(|c| {
-        c.item.cm_product_id = None;
         c.item.ct_blueprint_id = Some(5);
     });
     let update = change(|c| {
         c.action = PlanAction::Update;
         c.market_listing_id = "7".into();
-        c.item.cm_product_id = None;
         c.item.set_code = String::new();
     });
     let never_published = change(|c| c.action = PlanAction::Delete);
@@ -93,7 +88,7 @@ fn split_plan_keeps_creates_refuses_variants_and_skips_never_published_deletes()
         c.market_listing_id = "5".into();
     });
     let out = split_plan(&[
-        by_cm.clone(),
+        by_card.clone(),
         by_set.clone(),
         no_set.clone(),
         variant.clone(),
@@ -107,7 +102,7 @@ fn split_plan_keeps_creates_refuses_variants_and_skips_never_published_deletes()
     assert_eq!(
         creates,
         vec![
-            by_cm.listing_id,
+            by_card.listing_id,
             by_set.listing_id,
             no_set.listing_id,
             variant_known.listing_id,
@@ -236,7 +231,6 @@ fn reconcile_falls_back_to_a_new_product_of_the_same_card_when_the_export_has_no
     let pika = change(|c| {
         c.quantity = 1;
         c.price = "1.5".into();
-        c.item.cm_product_id = None;
         c.item.set_code = "SV1".into();
         c.item.collector_number = "025".into();
         c.item.name = "Pikachu".into();
@@ -246,7 +240,6 @@ fn reconcile_falls_back_to_a_new_product_of_the_same_card_when_the_export_has_no
     let boxed = change(|c| {
         c.quantity = 3;
         c.price = "265".into();
-        c.item.cm_product_id = None;
         c.item.collector_number = String::new();
         c.item.name = "MH2 Box".into();
         c.item.kind = "sealed".into();
@@ -255,7 +248,6 @@ fn reconcile_falls_back_to_a_new_product_of_the_same_card_when_the_export_has_no
     let pikachu = |id: &str, foil: bool| {
         row(id, |r| {
             r.row.ct_blueprint_id = Some(7001);
-            r.row.cm_product_id = None;
             r.row.set_code = "SV1".into();
             r.row.collector_number = "25".into();
             r.row.name = "Pikachu".into();
@@ -269,7 +261,6 @@ fn reconcile_falls_back_to_a_new_product_of_the_same_card_when_the_export_has_no
     after.push(pikachu("11", true));
     after.push(row("12", |r| {
         r.row.ct_blueprint_id = Some(8800);
-        r.row.cm_product_id = None;
         r.row.collector_number = String::new();
         r.row.name = "mh2 box".into();
         r.row.condition = String::new();
@@ -498,11 +489,9 @@ fn reads_the_new_products_a_single_create_could_be_when_several_fit_it() {
 
 fn plan(changes: Vec<PlanChange>) -> Plan {
     Plan {
-        market: MarketCode::Ct,
         has_listings: false,
         changes,
         unpriced: None,
-        fees_wanted: None,
     }
 }
 
@@ -571,7 +560,6 @@ async fn reads_the_inventory_imports_creates_edits_and_deletes_verifies_then_rea
     let poke = change(|c| {
         c.quantity = 1;
         c.price = "2".into();
-        c.item.cm_product_id = None;
         c.item.name = "Pikachu".into();
         c.item.set_code = "ssh".into();
         c.item.collector_number = "65".into();
@@ -1010,7 +998,6 @@ async fn reads_no_inventory_without_listings_nor_changes_and_keeps_an_actions_er
 async fn lists_nothing_on_a_doubtful_blueprint_and_fails_the_creates_when_the_blueprints_cant_be_read(
 ) {
     let boxed = change(|c| {
-        c.item.cm_product_id = None;
         c.item.kind = "sealed".into();
         c.item.name = "Evolving Skies Booster Box".into();
         c.item.set_code = "evs".into();
@@ -1036,7 +1023,6 @@ async fn lists_nothing_on_a_doubtful_blueprint_and_fails_the_creates_when_the_bl
     assert!(!cmds_of(&doubtful).contains(&"createProducts".to_owned()));
 
     let pika = change(|c| {
-        c.item.cm_product_id = None;
         c.item.name = "Pikachu".into();
         c.item.set_code = "ssh".into();
         c.item.collector_number = "65".into();
@@ -1062,7 +1048,6 @@ async fn lists_nothing_on_a_doubtful_blueprint_and_fails_the_creates_when_the_bl
 #[tokio::test]
 async fn variants_fail_before_any_lookup() {
     let v = change(|c| {
-        c.item.cm_product_id = None;
         c.item.name = "Pikachu".into();
         c.item.variant = "reverse".into();
     });
@@ -1127,7 +1112,6 @@ async fn marks_shipped_on_the_order_page() {
 
 fn no_ids(f: impl FnOnce(&mut PlanItem)) -> PlanItem {
     item(|i| {
-        i.cm_product_id = None;
         f(i);
     })
 }
@@ -1676,15 +1660,13 @@ fn with_learned_adds_fields_to_ok_results_only_never_overwriting() {
         (
             1,
             Learned {
-                cm_product_id: Some(5),
-                ..Default::default()
+                ct_blueprint_id: Some(5),
             },
         ),
         (
             2,
             Learned {
-                cm_product_id: Some(6),
-                ..Default::default()
+                ct_blueprint_id: Some(6),
             },
         ),
     ]);
@@ -1703,14 +1685,14 @@ fn with_learned_adds_fields_to_ok_results_only_never_overwriting() {
         with_learned(vec![ok_result(1), failed.clone()], &learned),
         vec![
             ChangeResult {
-                cm_product_id: Some(5),
+                ct_blueprint_id: Some(5),
                 ..ok_result(1)
             },
             failed
         ]
     );
     let has = ChangeResult {
-        cm_product_id: Some(9),
+        ct_blueprint_id: Some(9),
         ..ok_result(1)
     };
     assert_eq!(with_learned(vec![has.clone()], &learned), vec![has]);
@@ -1788,10 +1770,7 @@ fn price_item(listing_id: i64, f: impl FnOnce(&mut PriceItem)) -> PriceItem {
 }
 
 fn needed(items: Vec<PriceItem>) -> PricesNeeded {
-    PricesNeeded {
-        market: MarketCode::Ct,
-        items,
-    }
+    PricesNeeded { items }
 }
 
 fn offer_json(seller: &str, price: &str, foil: bool) -> Value {
@@ -1803,12 +1782,12 @@ fn row_of(listing_id: i64, price: Option<&str>, offers: i64) -> PriceRow {
         listing_id,
         price: price.map(str::to_owned),
         offers: Some(offers),
-        cm_product_id: None,
         ct_blueprint_id: None,
     }
 }
 
-const CHALLENGE: &str = "Cardmarket asks you to confirm you're human: complete the check in the Cardmarket tab, then sync again.";
+const CHALLENGE: &str =
+    "CardTrader asks you to confirm you're human: complete the check, then sync again.";
 
 #[tokio::test]
 async fn reads_a_blueprint_once_for_every_condition_language_and_foil_of_it() {
@@ -1825,14 +1804,9 @@ async fn reads_a_blueprint_once_for_every_condition_language_and_foil_of_it() {
             offer_json("other", "2.50", true)
         ]))],
     );
-    let out = read_prices(
-        MarketCode::Ct,
-        &mut agent,
-        &needed(vec![nm, foil]),
-        Some("CtShop"),
-    )
-    .await
-    .unwrap();
+    let out = read_prices(&mut agent, &needed(vec![nm, foil]), Some("CtShop"))
+        .await
+        .unwrap();
     assert_eq!(
         agent.seen,
         [json!({
@@ -1870,7 +1844,6 @@ async fn finds_a_missing_blueprint_and_leaves_out_failed_reads_and_unfound_items
             }
         });
     let out = read_prices(
-        MarketCode::Ct,
         &mut agent,
         &needed(vec![learned, failing, unfound]),
         Some("CtShop"),
@@ -1913,7 +1886,6 @@ async fn finds_a_missing_blueprint_and_leaves_out_failed_reads_and_unfound_items
 async fn prices_stop_on_cloudflares_check() {
     let mut agent = FakeAgent::new().queue("readOffers", [fail(CHALLENGE)]);
     let out = read_prices(
-        MarketCode::Ct,
         &mut agent,
         &needed(vec![price_item(1, |p| p.item.ct_blueprint_id = Some(1))]),
         Some("x"),
@@ -1940,7 +1912,7 @@ async fn prices_stop_when_the_market_says_not_logged_in_handing_back_the_rows_al
             ok(json!([offer_json("other", "1.00", false)]))
         }
     });
-    let out = read_prices(MarketCode::Ct, &mut agent, &needed(items), Some("Shop"))
+    let out = read_prices(&mut agent, &needed(items), Some("Shop"))
         .await
         .unwrap();
     assert_eq!(agent.seen.len(), 2);
@@ -1971,7 +1943,7 @@ async fn prices_stop_when_the_api_rejects_the_token_or_stays_busy() {
                 ok(json!([offer_json("other", "1.00", false)]))
             }
         });
-        let out = read_prices(MarketCode::Ct, &mut agent, &needed(items), Some("Shop"))
+        let out = read_prices(&mut agent, &needed(items), Some("Shop"))
             .await
             .unwrap();
         // the first read succeeded (no breaker), yet the third one is never asked
@@ -1988,7 +1960,7 @@ async fn prices_stop_after_the_first_3_group_reads_all_fail_with_the_last_error(
     let mut agent = FakeAgent::new().func("readOffers", |req| {
         fail(&format!("broke {}", req["blueprintId"]))
     });
-    let out = read_prices(MarketCode::Ct, &mut agent, &needed(items), Some("Shop"))
+    let out = read_prices(&mut agent, &needed(items), Some("Shop"))
         .await
         .unwrap();
     assert_eq!(agent.seen.len(), 3);
@@ -2008,7 +1980,7 @@ async fn prices_have_no_breaker_once_a_read_succeeded() {
             ok(json!([offer_json("other", "1.00", false)]))
         }
     });
-    let out = read_prices(MarketCode::Ct, &mut agent, &needed(items), Some("Shop"))
+    let out = read_prices(&mut agent, &needed(items), Some("Shop"))
         .await
         .unwrap();
     assert_eq!(out.rows.len(), 1);
@@ -2026,7 +1998,6 @@ async fn prices_read_the_sellers_name_when_it_is_not_given() {
         ]))],
     );
     let out = read_prices(
-        MarketCode::Ct,
         &mut agent,
         &needed(vec![price_item(1, |p| p.item.ct_blueprint_id = Some(7))]),
         None,
@@ -2041,18 +2012,13 @@ async fn prices_read_the_sellers_name_when_it_is_not_given() {
 #[tokio::test]
 async fn seller_name_is_whoamis_username_and_not_logged_in_is_the_markets_error() {
     let mut shop = FakeAgent::new().queue("whoami", [whoami("Shop")]);
-    assert_eq!(
-        seller_name(MarketCode::Cm, &mut shop).await.unwrap(),
-        "Shop"
+    assert_eq!(seller_name(&mut shop).await.unwrap(), "Shop");
+    let mut none = FakeAgent::new().queue("whoami", [ok(json!({"username": null}))]);
+    let err = seller_name(&mut none).await.unwrap_err();
+    assert!(
+        err.to_string().starts_with("Not logged in to CardTrader"),
+        "{err}"
     );
-    for (market, text) in [
-        (MarketCode::Cm, "Not logged in to Cardmarket"),
-        (MarketCode::Ct, "Not logged in to CardTrader"),
-    ] {
-        let mut none = FakeAgent::new().queue("whoami", [ok(json!({"username": null}))]);
-        let err = seller_name(market, &mut none).await.unwrap_err();
-        assert!(err.to_string().starts_with(text), "{err}");
-    }
 }
 
 // ---- creates rejected by CardTrader ---------------------------------------------------------------------------------

@@ -17,7 +17,7 @@ function Probe() {
 }
 
 const rule = (over: Partial<Rule> = {}): Rule => ({
-  id: 1, name: "High value: match trend", kind: "price", markets: "all",
+  id: 1, name: "High value: match trend", kind: "price",
   conditions: [{ field: "condition", op: "in", value: ["NM", "EX"] }, { field: "market", op: "gte", value: "20.00" }],
   reference: "market", adjust_pct: "-2.00", adjust_abs: "0.00", round_to: "", interval_days: null, enabled: true, draft: false,
   position: 1, created_at: "2026-11-01T10:00:00Z", updated_at: "2026-11-01T10:00:00Z",
@@ -26,8 +26,8 @@ const rule = (over: Partial<Rule> = {}): Rule => ({
 
 const RULES: Rule[] = [
   rule(),
-  rule({ id: 2, name: "Same net as Cardmarket", markets: "ct", position: 2, conditions: [{ field: "both_markets", op: "eq", value: true }],
-    reference: "other_market", adjust_pct: "0.00", adjust_abs: "0.30", stats: { matched: 7820, last_moved: null, last_blocked: null } }),
+  rule({ id: 2, name: "Cost plus", position: 2, conditions: [{ field: "cost_known", op: "eq", value: true }],
+    reference: "cost", adjust_pct: "0.00", adjust_abs: "0.30", stats: { matched: 7820, last_moved: null, last_blocked: null } }),
   rule({ id: 3, name: "Stale stock discount", kind: "over_time", position: 3, enabled: false,
     conditions: [{ field: "listed_days", op: "gte", value: "90" }], reference: "current", adjust_pct: "-10.00", interval_days: 30,
     stats: { matched: 2031, last_moved: 0, last_blocked: null } }),
@@ -38,10 +38,10 @@ const RULES: Rule[] = [
 ];
 
 const preview = (over: Partial<RepricingPreview> = {}): RepricingPreview => ({
-  totals: { changes: 486, raised: 173, lowered: 313, value_delta: "1212.40", blocked: 37, by_market: { cm: 312, ct: 174 } },
+  totals: { changes: 486, raised: 173, lowered: 313, value_delta: "1212.40", blocked: 37 },
   biggest: [
-    { listing_id: 9, name: "Mana Crypt", set_code: "EMA", condition: "NM", foil: false, market: "cm", from: "159.00", to: "164.60" },
-    { listing_id: 8, name: "Sheoldred", set_code: "DMU", condition: "EX", foil: true, market: "ct", from: "61.00", to: "57.00" },
+    { listing_id: 9, name: "Mana Crypt", set_code: "EMA", condition: "NM", foil: false, from: "159.00", to: "164.60" },
+    { listing_id: 8, name: "Sheoldred", set_code: "DMU", condition: "EX", foil: true, from: "61.00", to: "57.00" },
   ],
   results: [], count: 486, page: 1, num_pages: 10, ...over,
 });
@@ -69,7 +69,7 @@ describe("RepricingPage", () => {
     const cards = within(screen.getByRole("region", { name: "Rules" })).getAllByRole("listitem");
     expect(cards.map((c) => c.getAttribute("aria-label"))).toEqual(RULES.map((r) => r.name));
     const first = cards[0];
-    expect(first).toHaveTextContent(/^1High value: match trendAll marketsPrice/);
+    expect(first).toHaveTextContent(/^1High value: match trendPrice/);
     expect(within(first).getByText("Price")).toHaveAttribute("data-tone", "info");
     expect(within(first).getAllByText(/./, { selector: "[data-slot=condition]" }).map((e) => e.textContent)).toEqual(["NM or EX", "market ≥ €20"]);
     expect(within(first).getByText("market −2%", { selector: "[data-slot=then]" })).toBeInTheDocument();
@@ -78,9 +78,8 @@ describe("RepricingPage", () => {
     expect(within(first).getByRole("link", { name: "Edit High value: match trend" })).toHaveAttribute("href", "/repricing?rule=1");
     expect(within(first).getByRole("button", { name: /up/ })).toBeDisabled();
 
-    expect(within(cards[1]).getByText("CardTrader")).toHaveAttribute("data-market", "ct");
-    expect(within(cards[1]).getByText("listed on both markets")).toBeInTheDocument();
-    expect(within(cards[1]).getByText("other market's price +€0.30")).toBeInTheDocument();
+    expect(within(cards[1]).getByText("cost known")).toBeInTheDocument();
+    expect(within(cards[1]).getByText("cost +€0.30")).toBeInTheDocument();
     expect(cards[1]).toHaveTextContent("7,820 listings");
     expect(within(cards[2]).getByText("Over time")).toHaveAttribute("data-tone", "off");
     expect(within(cards[2]).getByText("listed ≥ 90 days")).toBeInTheDocument();
@@ -110,9 +109,9 @@ describe("RepricingPage", () => {
 
   it("moves a rule up or down and deletes one after confirming", async () => {
     renderPage("/repricing");
-    await userEvent.click(await screen.findByRole("button", { name: "Move Same net as Cardmarket up" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Move Cost plus up" }));
     await waitFor(() => expect(api.reorderRules).toHaveBeenCalledWith([2, 1, 3, 4, 5]));
-    await userEvent.click(screen.getByRole("button", { name: "Move Same net as Cardmarket down" }));
+    await userEvent.click(screen.getByRole("button", { name: "Move Cost plus down" }));
     await waitFor(() => expect(api.reorderRules).toHaveBeenLastCalledWith([1, 3, 2, 4, 5]));
 
     const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
@@ -127,7 +126,7 @@ describe("RepricingPage", () => {
   it("the preview shows the totals and the biggest changes; Run now runs the rules and reloads", async () => {
     renderPage("/repricing");
     const aside = await screen.findByRole("complementary", { name: "Preview" });
-    expect(aside).toHaveTextContent("Runs when you press Run now, and on each market at every sync, once its prices are read.");
+    expect(aside).toHaveTextContent("Runs when you press Run now, and at every sync, once its prices are read.");
     expect(within(aside).queryByRole("link", { name: "Account" })).toBeNull();
     const dl = await within(aside).findByLabelText("Preview totals");
     expect(dl).toHaveTextContent("Prices to change486");
@@ -136,7 +135,7 @@ describe("RepricingPage", () => {
     expect(dl).toHaveTextContent("Stock value+€1,212.40");
     expect(within(dl).getByText("+€1,212.40")).toHaveAttribute("data-tone", "ok");
     expect(within(dl).getByText("313")).toHaveAttribute("data-tone", "bad");
-    expect(dl).toHaveTextContent("312 on Cardmarket, 174 on CardTrader · 37 price drops held by floors");
+    expect(dl).toHaveTextContent("37 price drops held by floors");
 
     const biggest = within(within(aside).getByRole("list", { name: "Biggest changes" })).getAllByRole("listitem");
     expect(biggest[0]).toHaveTextContent("Mana Crypt · EMA NM€159.00€164.60");
@@ -155,36 +154,36 @@ describe("RepricingPage", () => {
 
   it("without rules or changes it says so", async () => {
     vi.mocked(api.getRules).mockResolvedValue({ results: [] });
-    vi.mocked(api.getPreview).mockResolvedValue(preview({ biggest: [], totals: { changes: 0, raised: 0, lowered: 0, value_delta: "0.00", blocked: 0, by_market: { cm: 0, ct: 0 } } }));
+    vi.mocked(api.getPreview).mockResolvedValue(preview({ biggest: [], totals: { changes: 0, raised: 0, lowered: 0, value_delta: "0.00", blocked: 0 } }));
     renderPage("/repricing");
     expect(await screen.findByText("No rules yet: prices change only when you edit them.")).toBeInTheDocument();
     expect(await screen.findByText("No price would change now.")).toBeInTheDocument();
     expect(screen.getByLabelText("Preview totals")).toHaveTextContent("Stock value€0.00");
   });
 
-  it("the full preview lists every change, by market and page", async () => {
+  it("the full preview lists every change, by page", async () => {
     vi.mocked(api.getPreview).mockResolvedValue(preview({
-      results: [{ listing_id: 9, item_id: 90, name: "Mana Crypt", set_code: "EMA", condition: "NM", language: "EN", foil: false, market: "cm",
+      results: [{ listing_id: 9, item_id: 90, name: "Mana Crypt", set_code: "EMA", condition: "NM", language: "EN", foil: false,
         from: "159.00", to: "164.60", rule: "High value: match trend", floor_rule: null, blocked_by_floor: false },
-      { listing_id: 7, item_id: 70, name: "Llanowar Elves", set_code: "M19", condition: "EX", language: "IT", foil: true, market: "ct",
+      { listing_id: 7, item_id: 70, name: "Llanowar Elves", set_code: "M19", condition: "EX", language: "IT", foil: true,
         from: "0.40", to: "0.25", rule: null, floor_rule: "Bulk floor", blocked_by_floor: true }],
       page: 2,
     }));
-    renderPage("/repricing/preview?market=ct&page=2");
+    renderPage("/repricing/preview?page=2");
     expect(await screen.findByRole("heading", { level: 1, name: "Full preview" })).toBeInTheDocument();
-    expect(api.getPreview).toHaveBeenCalledWith(new URLSearchParams("market=ct&page=2"));
+    expect(api.getPreview).toHaveBeenCalledWith(new URLSearchParams("page=2"));
     expect(screen.getByText(/What Run now would change: 486 prices \(173 up, 313 down, stock value \+€1,212.40\)/)).toBeInTheDocument();
     const rows = within(screen.getByRole("region", { name: "Price changes" })).getAllByRole("row");
-    expect(rows[1]).toHaveTextContent("Mana CryptEMA · NM · ENCM€159.00€164.60High value: match trend");
-    expect(rows[2]).toHaveTextContent("Llanowar ElvesM19 · EX · ITfoilCT€0.40€0.25No price rule· floor: Bulk floorHeld by floor");
+    expect(rows[1]).toHaveTextContent("Mana CryptEMA · NM · EN€159.00€164.60High value: match trend");
+    expect(rows[2]).toHaveTextContent("Llanowar ElvesM19 · EX · ITfoil€0.40€0.25No price rule· floor: Bulk floorHeld by floor");
     expect(within(rows[2]).getByText("Held by floor")).toHaveAttribute("data-tone", "warn");
     expect(screen.getByText("Showing 2 of 486")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Next" })).toHaveAttribute("href", "/repricing/preview?market=ct&page=3");
+    expect(screen.getByRole("link", { name: "Next" })).toHaveAttribute("href", "/repricing/preview?page=3");
   });
 
-  it("the full preview sorts and filters from the headers (market, set, card search), back to the first page", async () => {
+  it("the full preview sorts and filters from the headers (set, card search), back to the first page", async () => {
     vi.mocked(api.getPreview).mockResolvedValue(preview({
-      results: [{ listing_id: 9, item_id: 90, name: "Mana Crypt", set_code: "EMA", condition: "NM", language: "EN", foil: false, market: "cm",
+      results: [{ listing_id: 9, item_id: 90, name: "Mana Crypt", set_code: "EMA", condition: "NM", language: "EN", foil: false,
         from: "159.00", to: "164.60", rule: null, floor_rule: null, blocked_by_floor: false }],
       page: 2,
     }));
@@ -193,24 +192,20 @@ describe("RepricingPage", () => {
     await user.click(await screen.findByRole("button", { name: /^From, / }));
     await user.click(await screen.findByRole("button", { name: "Ascending" }));
     await waitFor(() => expect(api.getPreview).toHaveBeenLastCalledWith(new URLSearchParams("ordering=old")));
-    await user.click(screen.getByRole("button", { name: /^Market, / }));
-    await user.click(await screen.findByRole("checkbox", { name: "CardTrader" }));
-    await user.click(screen.getByRole("button", { name: "Apply" }));
-    await waitFor(() => expect(api.getPreview).toHaveBeenLastCalledWith(new URLSearchParams("market=ct&ordering=old")));
     await user.click(screen.getByRole("button", { name: /^Card, / }));
     await user.click(await screen.findByRole("checkbox", { name: "EMA" }));
     await user.type(screen.getByRole("textbox", { name: "Card" }), "crypt");
     await user.click(screen.getByRole("button", { name: "Apply" }));
-    await waitFor(() => expect(api.getPreview).toHaveBeenLastCalledWith(new URLSearchParams("market=ct&q=crypt&set=EMA&ordering=old")));
+    await waitFor(() => expect(api.getPreview).toHaveBeenLastCalledWith(new URLSearchParams("q=crypt&set=EMA&ordering=old")));
     expect(screen.getByText("Card: crypt")).toBeInTheDocument();
   });
 
   it("no preview changes for a filter keep the headers and the chips", async () => {
     vi.mocked(api.getPreview).mockResolvedValue(preview({ results: [], count: 0, num_pages: 1 }));
-    renderPage("/repricing/preview?market=ct");
+    renderPage("/repricing/preview?set=EMA");
     expect(await screen.findByText("No price changes match the filters.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Market, / })).toBeInTheDocument();
-    expect(screen.getByText("Market: CardTrader")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Card, / })).toBeInTheDocument();
+    expect(screen.getByText("Set: EMA")).toBeInTheDocument();
   });
 });
 

@@ -11,13 +11,13 @@ vi.mock("../api/account");
 vi.mock("../api/orders");
 vi.mock("../api/ship");
 
-function shipped(id: number, market: "cm" | "ct", ok = true, error: string | null = null) {
-  return { state: "done" as const, done: 1, total: 1, results: [{ id, market, ok, error }], needs_user: false, started_at: null, finished_at: null, error: null };
+function shipped(id: number, ok = true, error: string | null = null) {
+  return { state: "done" as const, done: 1, total: 1, results: [{ id, ok, error }], needs_user: false, started_at: null, finished_at: null, error: null };
 }
 
 function detail(over: Partial<OrderDetail> = {}): OrderDetail {
   return {
-    id: 5, code: "c5", market: "ct", market_order_id: "ct-555", packing_number: 3, can_ship: true, buyer_username: "ada", buyer_name: "", via_cardtrader_zero: false,
+    id: 5, code: "c5", market_order_id: "ct-555", packing_number: 3, can_ship: true, buyer_username: "ada", buyer_name: "", via_cardtrader_zero: false,
     ship_city: "Torino", ship_country_code: "IT", shipping_method: "Letter", tracked: false, size: 2, sent_at: null,
     paid_at: "2026-11-09T09:05:00Z", total: "12.34", items_total: null, shipping_cost: null, market_fee: null, net: null, badge: { label: "To ship", tone: "pending" },
     stage: "to_pack", due: "ok", due_by: "2026-11-11", picked_count: 0, items_count: 2, packed_at: null, issue_note: "", next_id: null,
@@ -39,7 +39,7 @@ beforeEach(() => {
   vi.mocked(api.unpackOrder).mockResolvedValue({ messages: [{ level: "success", text: "Order #c5 unpacked." }] });
   vi.mocked(api.reportIssue).mockResolvedValue({ messages: [{ level: "success", text: "Problem noted." }] });
   vi.mocked(api.getOrders).mockResolvedValue({
-    tab: "to_pack", market: "", stats: { to_ship: 0, items_to_ship: 0, shipped_month: 0, revenue_month: "0", shipped_today: 0 }, tabs: [],
+    tab: "to_pack", stats: { to_ship: 0, items_to_ship: 0, shipped_month: 0, revenue_month: "0", shipped_today: 0 }, tabs: [],
     orders_synced_at: null, results: [],
   });
 });
@@ -53,8 +53,7 @@ describe("OrderDetailPage", () => {
     expect(within(panel).getByText("Pack 3")).toBeInTheDocument();
     expect(within(panel).getByText("To pack")).toHaveAttribute("data-tone", "off");
     expect(within(panel).getByText("ada · Torino, IT")).toBeInTheDocument();
-    expect(within(panel).getByText(/^CardTrader · Letter · tracked · paid .+ ago$/)).toBeInTheDocument();
-    expect(within(panel).getByText("CT")).toHaveAttribute("data-market", "ct");
+    expect(within(panel).getByText(/^Letter · tracked · paid .+ ago$/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to orders" })).toHaveAttribute("href", "/orders");
     expect(within(screen.getByRole("region", { name: "Ship to" })).getByText("Ada")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "ada@example.com" })).toHaveAttribute("href", "mailto:ada@example.com");
@@ -100,7 +99,7 @@ describe("OrderDetailPage", () => {
   });
 
   it("marks the order shipped through the app, then goes back to the list", async () => {
-    vi.mocked(shipApi.startShip).mockResolvedValue(shipped(5, "ct"));
+    vi.mocked(shipApi.startShip).mockResolvedValue(shipped(5));
     vi.mocked(api.getOrder).mockResolvedValue(detail({ tracked: true }));
     renderPage("/orders/5");
     await userEvent.type(await screen.findByLabelText("Tracking code (required)"), "RR1IT");
@@ -124,8 +123,8 @@ describe("OrderDetailPage", () => {
   });
 
   it("leaving the page mid-shipment shows no failure", async () => {
-    vi.mocked(shipApi.startShip).mockResolvedValue({ ...shipped(5, "ct"), state: "running", results: [] });
-    vi.mocked(shipApi.getShip).mockResolvedValue({ ...shipped(5, "ct"), state: "running", results: [] });
+    vi.mocked(shipApi.startShip).mockResolvedValue({ ...shipped(5), state: "running", results: [] });
+    vi.mocked(shipApi.getShip).mockResolvedValue({ ...shipped(5), state: "running", results: [] });
     vi.mocked(api.getOrder).mockResolvedValue(detail());
     const { unmount } = renderPage("/orders/5");
     await userEvent.click(await screen.findByRole("button", { name: "Mark as shipped" }));
@@ -137,35 +136,35 @@ describe("OrderDetailPage", () => {
     other.unmount();
   });
 
-  describe("a Cardmarket order", () => {
-    it("stays on the order when the market fails", async () => {
-      vi.mocked(shipApi.startShip).mockResolvedValue(shipped(5, "cm", false, "Not logged in"));
-      vi.mocked(api.getOrder).mockResolvedValue(detail({ market: "cm", market_order_id: "1234567" }));
+  describe("shipping an order", () => {
+    it("stays on the order when CardTrader fails", async () => {
+      vi.mocked(shipApi.startShip).mockResolvedValue(shipped(5, false, "Not logged in"));
+      vi.mocked(api.getOrder).mockResolvedValue(detail({ market_order_id: "1234567" }));
       renderPage("/orders/5");
       await userEvent.click(await screen.findByRole("button", { name: "Mark as shipped" }));
-      expect(await screen.findByText("The order could not be marked as shipped on Cardmarket: Not logged in")).toBeInTheDocument();
+      expect(await screen.findByText("The order could not be marked as shipped on CardTrader: Not logged in")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Mark as shipped" })).toBeEnabled();
       expect(screen.getByLabelText("Tracking code (optional)")).toBeInTheDocument();
     });
 
-    it("busy says a sync of the market is running", async () => {
-      vi.mocked(shipApi.startShip).mockRejectedValue(new ApiError("A sync or shipment is running for this market.", 409, "busy"));
-      vi.mocked(api.getOrder).mockResolvedValue(detail({ market: "cm", market_order_id: "1234567" }));
+    it("busy says a sync is running", async () => {
+      vi.mocked(shipApi.startShip).mockRejectedValue(new ApiError("A sync or shipment is running.", 409, "busy"));
+      vi.mocked(api.getOrder).mockResolvedValue(detail({ market_order_id: "1234567" }));
       renderPage("/orders/5");
       await userEvent.click(await screen.findByRole("button", { name: "Mark as shipped" }));
-      expect(await screen.findByText("A sync of Cardmarket is running: try again when it ends.")).toBeInTheDocument();
+      expect(await screen.findByText("A sync is running: try again when it ends.")).toBeInTheDocument();
     });
 
-    it("asks to log in when the window needs the user", async () => {
-      vi.mocked(shipApi.startShip).mockResolvedValue({ ...shipped(5, "cm", false, "Not logged in"), needs_user: true });
-      vi.mocked(api.getOrder).mockResolvedValue(detail({ market: "cm", market_order_id: "1234567" }));
+    it("asks to fix the token when the sync needs the user", async () => {
+      vi.mocked(shipApi.startShip).mockResolvedValue({ ...shipped(5, false, "Not logged in"), needs_user: true });
+      vi.mocked(api.getOrder).mockResolvedValue(detail({ market_order_id: "1234567" }));
       renderPage("/orders/5");
       await userEvent.click(await screen.findByRole("button", { name: "Mark as shipped" }));
-      expect(await screen.findByText("Log in or confirm you're human in the Cardmarket window, then try again.")).toBeInTheDocument();
+      expect(await screen.findByText("Fix the CardTrader token in Settings, then try again.")).toBeInTheDocument();
     });
 
     it("a tracked order needs the code before shipping", async () => {
-      vi.mocked(api.getOrder).mockResolvedValue(detail({ market: "cm", market_order_id: "1234567", tracked: true }));
+      vi.mocked(api.getOrder).mockResolvedValue(detail({ market_order_id: "1234567", tracked: true }));
       renderPage("/orders/5");
       await userEvent.click(await screen.findByRole("button", { name: "Mark as shipped" }));
       expect(await screen.findByText("Tracked orders need a tracking code before shipping.")).toHaveAttribute("data-variant", "error");
@@ -195,18 +194,18 @@ describe("OrderDetailPage", () => {
     expect(slip).toHaveAttribute("target", "_blank");
   });
 
-  it("a Cardmarket order: badge, buyer's name, articles, shipping, fee and net to you", async () => {
+  it("buyer's name, articles, shipping, fee and net to you", async () => {
     vi.mocked(api.getOrder).mockResolvedValue(detail({
-      market: "cm", buyer_name: "Jonas Weber", buyer_username: "jweber", items_total: "194.40", shipping_cost: "4.95",
+      buyer_name: "Jonas Weber", buyer_username: "jweber", items_total: "194.40", shipping_cost: "4.95",
       market_fee: "9.72", net: "189.63",
     }));
     renderPage("/orders/5");
     const panel = await screen.findByRole("region", { name: "Order #c5" });
-    expect(within(panel).getByText("CM")).toHaveAttribute("data-market", "cm");
-    expect(within(panel).getByText(/^Cardmarket · Letter · paid .+ ago$/)).toBeInTheDocument();
+    expect(within(panel).queryByText("CM")).not.toBeInTheDocument();
+    expect(within(panel).getByText(/^Letter · paid .+ ago$/)).toBeInTheDocument();
     expect(within(panel).getByText("Jonas Weber", { exact: false })).toHaveTextContent("Jonas Weber (jweber) · Torino, IT");
     const totals = within(panel).getByLabelText("Order totals");
-    expect(totals).toHaveTextContent("Articles€194.40Shipping€4.95Cardmarket fee−€9.72Net to you€189.63");
+    expect(totals).toHaveTextContent("Articles€194.40Shipping€4.95CardTrader fee−€9.72Net to you€189.63");
     expect(within(panel).queryByText("Total to you")).not.toBeInTheDocument();
   });
   it("ticks start from the saved picks and each tick is saved", async () => {

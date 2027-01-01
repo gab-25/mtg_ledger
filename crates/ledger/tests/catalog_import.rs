@@ -25,7 +25,6 @@ fn row(set: &str, number: &str, name: &str) -> Row {
         image_url: "u".into(),
         image_large_url: "l".into(),
         source_key: String::new(),
-        source_cardmarket_id: None,
         price_eur_cents: None,
         price_eur_foil_cents: None,
     }
@@ -83,9 +82,10 @@ fn seed(db: &Db, n: usize) {
 #[test]
 fn first_import_writes_sets_and_printings() {
     let db = Db::open_in_memory().unwrap();
-    let mut r1 = row("snc", "012a", "Jötun Grunt");
-    r1.source_cardmarket_id = Some(77);
-    let rows = vec![r1, row("snc", "2", "Urza's Saga")];
+    let rows = vec![
+        row("snc", "012a", "Jötun Grunt"),
+        row("snc", "2", "Urza's Saga"),
+    ];
     let report = import(
         &db,
         &[set("snc", Some((2022, 4, 29))), set("unused", None)],
@@ -110,7 +110,7 @@ fn first_import_writes_sets_and_printings() {
         .unwrap();
     assert_eq!(
         (st.as_str(), nk.as_str(), cm, inc),
-        ("jotun grunt", "12A", Some(77), 1)
+        ("jotun grunt", "12A", None, 1)
     );
     assert_eq!(ct(&db, "mtg:snc:012a"), Some(5));
     let imported: Option<String> = db
@@ -132,27 +132,6 @@ fn reimport_keeps_existing_cardtrader_id_and_reports_conflict() {
         report.conflicts,
         vec!["mtg:snc:12 cardtrader: stored 10, found 11"]
     );
-}
-
-#[test]
-fn cardmarket_id_is_kept_when_source_has_none() {
-    let db = Db::open_in_memory().unwrap();
-    let sets = vec![set("a", None)];
-    let mut r = row("a", "1", "X");
-    r.source_cardmarket_id = Some(9);
-    import(&db, &sets, &[r], &MatchResult::default(), today()).unwrap();
-    import(
-        &db,
-        &sets,
-        &[row("a", "1", "X")],
-        &MatchResult::default(),
-        today(),
-    )
-    .unwrap();
-    let cm: Option<i64> = db
-        .with(|c| Ok(c.query_row("SELECT cm_product_id FROM printing", [], |r| r.get(0))?))
-        .unwrap();
-    assert_eq!(cm, Some(9));
 }
 
 #[test]

@@ -219,7 +219,8 @@ async fn sync_page() {
     demo(&h).await;
     // a priced and an unpriced listing waiting to be published
     let sol = item(&h, "mtg:mh2:32").await;
-    listing(&h, sol, "cm", "to_publish", Some(100), 1, "");
+    let ragavan = item(&h, "mtg:mh2:138").await;
+    listing(&h, ragavan, "ct", "to_publish", Some(100), 1, "");
     listing(&h, sol, "ct", "to_publish", None, 1, "");
     let (status, data) = h.get_raw("/api/sync/", true).await;
     assert_eq!(status, StatusCode::OK, "{data}");
@@ -236,8 +237,6 @@ async fn sync_page() {
         "set_code",
         "condition",
         "language",
-        "service",
-        "market",
         "local_value",
         "remote_value",
     ]
@@ -248,24 +247,12 @@ async fn sync_page() {
     assert_eq!(data["conflicts"][0]["set_code"], "DMU");
     assert_eq!(data["pending_changes"], 1);
     assert_eq!(data["unpriced"], 1);
-    let conns = data["connections"].as_array().unwrap();
-    let (cm, ct) = (&conns[0], &conns[1]);
-    assert_eq!(
-        (
-            ct["code"].as_str(),
-            ct["name"].as_str(),
-            ct["open_conflicts"].as_i64()
-        ),
-        (Some("ct"), Some("CardTrader"), Some(3))
-    );
-    assert_eq!(
-        (cm["code"].as_str(), cm["open_conflicts"].as_i64()),
-        (Some("cm"), Some(0))
-    );
+    assert!(data.get("connections").is_none());
+    let ct = &data["connection"];
+    assert_eq!(ct["open_conflicts"].as_i64(), Some(3));
+    assert!(ct.get("code").is_none() && ct.get("name").is_none());
     let keys: std::collections::BTreeSet<_> = ct.as_object().unwrap().keys().cloned().collect();
     let want: std::collections::BTreeSet<_> = [
-        "code",
-        "name",
         "connected",
         "status",
         "last_sync",
@@ -311,8 +298,8 @@ async fn conflicts_filter_and_order() {
     assert_eq!(names(&d), ["Fable of the Mirror-Breaker"]);
     let (_, d) = h.get_raw("/api/sync/?ordering=ledger", true).await;
     assert_eq!(names(&d)[0], "Sheoldred, the Apocalypse"); // not sortable: default order
-    let (_, d) = h.get_raw("/api/sync/?service=cm", true).await;
-    assert!(names(&d).is_empty());
+    let (_, d) = h.get_raw("/api/sync/?service=cm&market=cm", true).await;
+    assert_eq!(names(&d).len(), 3, "a market filter is ignored");
     // the log shows the last 20 entries, newest first
     h.db.with(|c| {
         for i in 0..25 {
@@ -337,28 +324,26 @@ async fn conflicts_filter_and_order() {
 async fn mark_synced_records_status_and_handle() {
     let h = harness().await;
     h.db.with(|c| {
-        ledger::sync::mark_synced(c, ledger::domain::Market::CardTrader, None, Some("seller1"))?;
-        ledger::sync::mark_synced(
-            c,
-            ledger::domain::Market::Cardmarket,
-            Some(&"x".repeat(400)),
-            None,
-        )?;
+        ledger::sync::mark_synced(c, None, Some("seller1"))?;
         Ok(())
     })
     .unwrap();
     let (_, d) = h.get_raw("/api/sync/", true).await;
-    let c = d["connections"].as_array().unwrap();
+    let c = &d["connection"];
     assert_eq!(
-        (c[1]["status"].as_str(), c[1]["handle"].as_str()),
+        (c["status"].as_str(), c["handle"].as_str()),
         (Some("ok"), Some("seller1"))
     );
-    assert!(c[1]["last_sync"].is_string());
-    assert_eq!(c[0]["status"], "error");
+    assert!(c["last_sync"].is_string());
+    h.db.with(|c| ledger::sync::mark_synced(c, Some(&"x".repeat(400)), None))
+        .unwrap();
+    let (_, d) = h.get_raw("/api/sync/", true).await;
+    assert_eq!(d["connection"]["status"], "error");
+    assert_eq!(d["connection"]["handle"], "seller1");
     let err: String =
         h.db.with(|c| {
             Ok(c.query_row(
-                "SELECT last_error FROM market_connection WHERE market='cm'",
+                "SELECT last_error FROM market_connection WHERE market='ct'",
                 [],
                 |r| r.get(0),
             )?)

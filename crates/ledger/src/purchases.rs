@@ -7,7 +7,7 @@
 //! - progress: sorted = copies of its items (sorted into the collection); graded = the same copies; priced = copies
 //!   of items with an active listing or a cost; listed = copies of items with a published listing; total = the
 //!   larger of sorted and `cards_estimate`.
-//! - unlisted: copies of items in stock without an active listing (any market).
+//! - unlisted: copies of items in stock without an active listing.
 
 use std::collections::HashMap;
 
@@ -16,14 +16,11 @@ use rusqlite::types::Value as Sql;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 
-use crate::collection::items::{
-    fail, field, integer, keep, stringify, text, FieldErrors, REQUIRED,
-};
+use crate::collection::items::{field, integer, keep, stringify, text, FieldErrors, REQUIRED};
 use crate::collection::query::{
     add_range, day, enum_values, like_contains, marks, param, range, Where,
 };
 use crate::collection::timestamp;
-use crate::domain::Market;
 use crate::money;
 use crate::orders::shipments::today;
 use crate::sale::listings;
@@ -675,10 +672,9 @@ pub fn remove_attachment(conn: &Connection, id: i64) -> Result<()> {
 
 // ---- listing ----
 
-/// Lists the lot's unlisted items (copies in stock, no active listing on any market) on `markets` as listings to
-/// publish, at the price the repricing rules quote or unpriced when none does (priced at the next sync).
+/// Lists the lot's unlisted items (copies in stock, no active listing) as listings to publish, at the price the repricing rules quote or unpriced when none does (priced at the next sync).
 /// Returns (items listed, of them listed unpriced).
-pub fn list_unlisted(conn: &mut Connection, lot_id: i64, markets: &[Market]) -> Result<(i64, i64)> {
+pub fn list_unlisted(conn: &mut Connection, lot_id: i64) -> Result<(i64, i64)> {
     let tx = conn.transaction()?;
     let ids = {
         let mut stmt = tx.prepare(
@@ -689,12 +685,7 @@ pub fn list_unlisted(conn: &mut Connection, lot_id: i64, markets: &[Market]) -> 
         let rows = stmt.query_map([lot_id], |r| r.get::<_, i64>(0))?;
         rows.collect::<std::result::Result<Vec<_>, _>>()?
     };
-    let out = listings::list_items(&tx, &ids, markets)?;
+    let out = listings::list_items(&tx, &ids)?;
     tx.commit()?;
     Ok(out)
-}
-
-/// Failure of the "markets" field of the list form.
-pub fn markets_required(errors: &mut FieldErrors) {
-    fail(errors, "markets", REQUIRED);
 }

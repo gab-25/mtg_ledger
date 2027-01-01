@@ -124,13 +124,7 @@ async fn bulk_list_creates_unpriced_listings() {
     let h = harness().await;
     let a = id(&h, SHEOLDRED, json!({"quantity": 3})).await;
     let b = id(&h, THOUGHTSEIZE, json!({})).await;
-    let (status, body) = bulk(
-        &h,
-        json!([a, b, 9999]),
-        "list",
-        json!({"markets": ["cm", "ct"]}),
-    )
-    .await;
+    let (status, body) = bulk(&h, json!([a, b, 9999]), "list", json!({})).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
         body,
@@ -140,14 +134,11 @@ async fn bulk_list_creates_unpriced_listings() {
         ]})
     );
     let t = |i, m: &str, q| (i, m.to_string(), q, None, "to_publish".to_string());
-    assert_eq!(
-        listings(&h),
-        [t(a, "cm", 3), t(a, "ct", 3), t(b, "cm", 1), t(b, "ct", 1)]
-    );
+    assert_eq!(listings(&h), [t(a, "ct", 3), t(b, "ct", 1)]);
 }
 
 #[tokio::test]
-async fn bulk_list_defaults_to_cardtrader_and_skips_listed_and_empty_items() {
+async fn bulk_list_skips_listed_and_empty_items() {
     let h = harness().await;
     let a = id(&h, SHEOLDRED, json!({})).await;
     let b = id(&h, THOUGHTSEIZE, json!({})).await;
@@ -187,16 +178,13 @@ async fn bulk_list_defaults_to_cardtrader_and_skips_listed_and_empty_items() {
 }
 
 #[tokio::test]
-async fn bulk_list_validates_markets() {
+async fn bulk_list_ignores_a_markets_parameter() {
     let h = harness().await;
     let a = id(&h, SHEOLDRED, json!({})).await;
     let (status, body) = bulk(&h, json!([a]), "list", json!({"markets": ["xx"]})).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(
-        body,
-        json!({"markets": ["Select a valid choice. xx is not one of the available choices."]})
-    );
-    assert!(listings(&h).is_empty());
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["count"], 1);
+    assert_eq!(listings(&h).len(), 1);
 }
 
 #[tokio::test]
@@ -264,9 +252,9 @@ async fn bulk_delete_keeps_items_still_on_sale() {
     let live = id(&h, SHEOLDRED, json!({})).await;
     let draft = id(&h, THOUGHTSEIZE, json!({})).await;
     let sold = id(&h, PLAYMAT, json!({})).await;
-    add_listing(&h, live, "cm", "published", "555", 0);
-    add_listing(&h, draft, "cm", "to_publish", "", 0);
-    add_listing(&h, sold, "cm", "sold", "777", 0);
+    add_listing(&h, live, "ct", "published", "555", 0);
+    add_listing(&h, draft, "ct", "to_publish", "", 0);
+    add_listing(&h, sold, "ct", "sold", "777", 0);
     let (status, body) = bulk(&h, json!([live, draft, sold]), "delete", json!({})).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["count"], 2);
@@ -301,7 +289,7 @@ async fn bulk_delete_of_only_items_on_sale_removes_nothing() {
 async fn bulk_delete_allows_a_listing_waiting_for_removal() {
     let h = harness().await;
     let a = id(&h, SHEOLDRED, json!({})).await;
-    add_listing(&h, a, "cm", "published", "555", 1);
+    add_listing(&h, a, "ct", "published", "555", 1);
     let (_, body) = bulk(&h, json!([a]), "delete", json!({})).await;
     assert_eq!(body["count"], 1);
     assert!(!exists(&h, a));

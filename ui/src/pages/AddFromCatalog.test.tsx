@@ -32,16 +32,13 @@ beforeEach(() => {
   vi.mocked(locations.getLocations).mockResolvedValue({ results: [] });
   vi.mocked(locations.suggestLocation).mockResolvedValue({ code: null });
   vi.mocked(repricing.getQuote).mockResolvedValue({
-    markets: [
-      { market: "cm", price: "19.60", rule: "Market −2%", floor_rule: null, note: "" },
-      { market: "ct", price: "1.20", rule: "Bulk", floor_rule: "Min 1", note: "Raised to the floor of Min 1." },
-    ],
+    quote: { price: "1.20", rule: "Bulk", floor_rule: "Min 1", note: "Raised to the floor of Min 1." },
   });
 });
 
-/** The text of a market's "List for sale" choice. */
-const listChoice = (dialog: HTMLElement, market: string) =>
-  within(dialog).getByRole("checkbox", { name: `List on ${market}` }).closest("label")!;
+/** The text of the "List for sale" choice. */
+const listChoice = (dialog: HTMLElement) =>
+  within(dialog).getByRole("checkbox", { name: "List for sale" }).closest("label")!;
 
 async function open(printing: Printing = UGIN, onAdded = vi.fn()) {
   render(<Providers path="/catalog"><AddFromCatalog printing={printing} onAdded={onAdded} /></Providers>);
@@ -116,13 +113,13 @@ describe("AddFromCatalog", () => {
     expect(locations.suggestLocation).toHaveBeenLastCalledWith(8);
   });
 
-  it("List for sale shows the price the rules quote on each market and lists the copies there", async () => {
+  it("List for sale shows the price the rules quote and lists the copies", async () => {
     const dialog = await open();
-    await waitFor(() => expect(listChoice(dialog, "Cardmarket")).toHaveTextContent(/Price €19\.60 · Market −2%$/));
-    expect(listChoice(dialog, "CardTrader"))
-      .toHaveTextContent("Price €1.20 · Bulk · floor: Min 1 · Raised to the floor of Min 1.");
+    await waitFor(() => expect(listChoice(dialog))
+      .toHaveTextContent("Price €1.20 · Bulk · floor: Min 1 · Raised to the floor of Min 1."));
+    expect(within(dialog).queryByText(/Cardmarket|CardTrader/)).toBeNull();
     expect(repricing.getQuote).toHaveBeenCalledWith({ printing: "mtg:m21:1", condition: "NM", language: "EN", foil: false });
-    expect(within(dialog).getByRole("checkbox", { name: "List on Cardmarket" })).not.toBeChecked();
+    expect(within(dialog).getByRole("checkbox", { name: "List for sale" })).not.toBeChecked();
     expect(dialog).toHaveTextContent("Copies matching a stack you have join it.");
 
     // The quote follows the form (debounced), cost included.
@@ -132,27 +129,22 @@ describe("AddFromCatalog", () => {
       printing: "mtg:m21:1", condition: "NM", language: "EN", foil: true, cost: "18",
     }));
 
-    await userEvent.click(within(dialog).getByRole("checkbox", { name: "List on Cardmarket" }));
-    expect(dialog).toHaveTextContent("Saved to stock and listed on 1 market at the next sync.");
-    await userEvent.click(within(dialog).getByRole("checkbox", { name: "List on CardTrader" }));
-    expect(dialog).toHaveTextContent("Saved to stock and listed on 2 markets at the next sync.");
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: "List for sale" }));
+    expect(dialog).toHaveTextContent("Saved to stock and listed at the next sync.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Add 1 copy" }));
     expect(api.addToCollection).toHaveBeenCalledWith({
-      printing: "mtg:m21:1", condition: "NM", language: "EN", foil: true, quantity: "1", cost: "18", list_on: ["cm", "ct"],
+      printing: "mtg:m21:1", condition: "NM", language: "EN", foil: true, quantity: "1", cost: "18", list: true,
     });
   });
 
   it("a quote without a price says the listing is priced at the next sync", async () => {
-    vi.mocked(repricing.getQuote).mockResolvedValue({ markets: [
-      { market: "cm", price: null, rule: null, floor_rule: null,
-        note: "No rule sets a price: it will be priced at the next sync from the market." },
-      { market: "ct", price: "1.20", rule: "Bulk", floor_rule: null, note: "" },
-    ] });
+    vi.mocked(repricing.getQuote).mockResolvedValue({ quote: {
+      price: null, rule: null, floor_rule: null,
+      note: "No rule sets a price: it will be priced at the next sync from the market.",
+    } });
     const dialog = await open();
-    await waitFor(() => expect(listChoice(dialog, "Cardmarket")).toHaveTextContent("priced at the next sync"));
-    expect(listChoice(dialog, "Cardmarket")).not.toHaveTextContent(/Price —|€/);
-    expect(listChoice(dialog, "CardTrader")).toHaveTextContent(/Price €1\.20 · Bulk$/);
-    expect(listChoice(dialog, "CardTrader")).not.toHaveTextContent("next sync");
+    await waitFor(() => expect(listChoice(dialog)).toHaveTextContent("priced at the next sync"));
+    expect(listChoice(dialog)).not.toHaveTextContent(/Price —|€/);
   });
 
   it("estimates no stock value: only the cost of the copies", async () => {

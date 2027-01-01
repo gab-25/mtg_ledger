@@ -19,7 +19,7 @@ vi.mock("../api/ship");
 
 export function orderRow(over: Partial<OrderRow> = {}): OrderRow {
   return {
-    id: 5, code: "c5", market: "ct", market_order_id: "5", packing_number: 3, can_ship: true, buyer_username: "ada", buyer_name: "", via_cardtrader_zero: false,
+    id: 5, code: "c5", market_order_id: "5", packing_number: 3, can_ship: true, buyer_username: "ada", buyer_name: "", via_cardtrader_zero: false,
     ship_city: "Torino", ship_country_code: "IT", shipping_method: "Letter", tracked: false, size: 2, sent_at: null,
     paid_at: new Date().toISOString(), total: "12.34", items_total: null, shipping_cost: null, market_fee: null, net: null, badge: { label: "To ship", tone: "pending" },
     stage: "to_pack", due: "ok", due_by: null, picked_count: 0, items_count: 2, packed_at: null, issue_note: "",
@@ -34,7 +34,7 @@ const TABS = [
 
 function orders(over: Partial<Orders> = {}): Orders {
   return {
-    tab: "to_pack", market: "", stats: { to_ship: 1, items_to_ship: 2, shipped_month: 3, revenue_month: "40.00", shipped_today: 0 }, tabs: TABS,
+    tab: "to_pack", stats: { to_ship: 1, items_to_ship: 2, shipped_month: 3, revenue_month: "40.00", shipped_today: 0 }, tabs: TABS,
     orders_synced_at: new Date(Date.now() - 2 * 3600 * 1000).toISOString(), results: [orderRow()], ...over,
   };
 }
@@ -69,7 +69,7 @@ describe("OrdersPage", () => {
     }));
     renderPage("/orders");
     expect(await screen.findByRole("heading", { name: "Orders" })).toBeInTheDocument();
-    expect(screen.getByText("Paid orders from Cardmarket and CardTrader, ready to pick by storage location.")).toBeInTheDocument();
+    expect(screen.getByText("Paid orders from CardTrader, ready to pick by storage location.")).toBeInTheDocument();
     expect(screen.getByText("Synced 2 hours ago")).toBeInTheDocument();
     expect(api.getOrders).toHaveBeenCalledWith(new URLSearchParams("tab=to_pack"));
     const tabs = screen.getByRole("navigation", { name: "Order status" });
@@ -80,19 +80,19 @@ describe("OrdersPage", () => {
     expect(within(within(tabs).getByRole("link", { name: "Shipped 4" })).getByText("4")).not.toHaveAttribute("data-variant");
     const table = within(screen.getByRole("region", { name: "Orders" })).getByRole("table");
     expect(within(table).getAllByRole("columnheader").map((th) => th.textContent)).toEqual(
-      ["", "Order", "Market", "Buyer", "Items", "Value", "Shipping", "Paid", "Status"]);
+      ["", "Order", "Buyer", "Items", "Value", "Shipping", "Paid", "Status"]);
     const [, first, second, third, ...rest] = within(table).getAllByRole("row");
     expect(within(first).getByRole("link", { name: "#c5" })).toHaveAttribute("href", "/orders/5");
     expect(within(first).getAllByRole("cell").map((td) => td.textContent)).toEqual(
-      ["", "#c5Pack 3", "CT", "adaIT", "2", "€12.34", "Letter", "3 hours ago", "Overdue"]);
+      ["", "#c5Pack 3", "adaIT", "2", "€12.34", "Letter", "3 hours ago", "Overdue"]);
     expect(within(first).getByText("Overdue")).toHaveAttribute("data-tone", "bad");
-    expect(within(first).getAllByRole("cell")[7].firstElementChild).toHaveAttribute("data-tone", "bad");
+    expect(within(first).getAllByRole("cell")[6].firstElementChild).toHaveAttribute("data-tone", "bad");
     expect(within(second).getAllByRole("cell").map((td) => td.textContent)).toEqual(
-      ["", "#c6", "CT", "adaIT", "2", "—", "Letter · tracked", "Sent today", "Shipped"]);
-    expect(within(second).getAllByRole("cell")[7].firstElementChild).not.toHaveAttribute("data-tone");
-    expect(within(third).getAllByRole("cell")[6]).toHaveTextContent("CT Zero · to hub");
+      ["", "#c6", "adaIT", "2", "—", "Letter · tracked", "Sent today", "Shipped"]);
+    expect(within(second).getAllByRole("cell")[6].firstElementChild).not.toHaveAttribute("data-tone");
+    expect(within(third).getAllByRole("cell")[5]).toHaveTextContent("CT Zero · to hub");
     expect(within(third).getByText("Due today")).toHaveAttribute("data-tone", "warn");
-    const statuses = rest.map((tr) => within(tr).getAllByRole("cell")[8].firstElementChild!);
+    const statuses = rest.map((tr) => within(tr).getAllByRole("cell")[7].firstElementChild!);
     expect(statuses.map((s) => [s.textContent, s.getAttribute("data-tone")])).toEqual(
       [["Picking 1/3", "info"], ["Packed", "ok"], ["Issue", "bad"], ["To pack", "off"]]);
     expect(screen.getByRole("complementary", { name: "Order detail" })).toHaveTextContent("Select an order to see its pick list.");
@@ -131,7 +131,7 @@ describe("OrdersPage", () => {
   it("shipping the selection clears it", async () => {
     vi.mocked(api.getOrders).mockResolvedValue(orders());
     vi.mocked(shipApi.startShip).mockResolvedValue({
-      state: "done", done: 1, total: 1, results: [{ id: 5, market: "ct", ok: true, error: null }], needs_user: false,
+      state: "done", done: 1, total: 1, results: [{ id: 5, ok: true, error: null }], needs_user: false,
       started_at: null, finished_at: null, error: null,
     });
     renderPage("/orders");
@@ -206,29 +206,24 @@ describe("OrdersPage", () => {
     vi.mocked(api.getOrders).mockResolvedValue(orders({ results: [], stats: { ...orders().stats, shipped_today: 41 } }));
     renderPage("/orders");
     const empty = await screen.findByRole("region", { name: "All packed" });
-    expect(empty).toHaveTextContent("No paid orders waiting on either market.");
+    expect(empty).toHaveTextContent("No paid orders waiting.");
     expect(within(empty).getByRole("link", { name: "See today’s 41 shipped" })).toHaveAttribute("href", "/orders?tab=shipped");
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.queryByRole("complementary", { name: "Order detail" })).not.toBeInTheDocument();
   });
 
-  it("the Market column filters by market and keeps the tab", async () => {
+  it("has no Market column or filter, and a leftover market param is ignored", async () => {
     vi.mocked(api.getOrders).mockResolvedValue(orders({
-      results: [orderRow({ id: 8, code: "cm8", market: "cm", buyer_username: "jweber", buyer_name: "Jonas Weber", ship_country_code: "DE" })],
+      results: [orderRow({ id: 8, code: "c8", buyer_username: "jweber", buyer_name: "Jonas Weber", ship_country_code: "DE" })],
     }));
-    const user = userEvent.setup();
-    renderPage("/orders?tab=to_pack");
+    renderPage("/orders?tab=to_pack&market=cm", <Probe />);
     await screen.findByRole("table");
-    expect(screen.queryByRole("radiogroup", { name: "Market" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Market, / })).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: /Market/ })).not.toBeInTheDocument();
     const [, row] = within(screen.getByRole("table")).getAllByRole("row");
-    expect(within(row).getByText("CM")).toHaveAttribute("data-market", "cm");
-    expect(within(row).getAllByRole("cell")[3]).toHaveTextContent("Jonas WeberDE");
-    await user.click(screen.getByRole("button", { name: /^Market, / }));
-    await user.click(await screen.findByRole("checkbox", { name: "Cardmarket" }));
-    await user.click(screen.getByRole("button", { name: "Apply" }));
-    await vi.waitFor(() => expect(api.getOrders).toHaveBeenLastCalledWith(new URLSearchParams("market=cm&tab=to_pack")));
-    const tabs = screen.getByRole("navigation", { name: "Order status" });
-    expect(within(tabs).getByRole("link", { name: "Issues 1" })).toHaveAttribute("href", "/orders?tab=issues&market=cm");
+    expect(within(row).getAllByRole("cell")[2]).toHaveTextContent("Jonas WeberDE");
+    expect(api.getOrders).toHaveBeenLastCalledWith(new URLSearchParams("tab=to_pack"));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/orders$/));
   });
 
   it("sorts by Value from its header", async () => {
@@ -274,22 +269,21 @@ describe("OrdersPage", () => {
     confirm.mockRestore();
   });
 
-  it("the aside shows articles, shipping, fee and net when the market gives them", async () => {
+  it("the aside shows articles, shipping, fee and net when CardTrader gives them", async () => {
     vi.mocked(api.getOrders).mockResolvedValue(orders());
     vi.mocked(api.getOrder).mockResolvedValue(detail({
-      market: "cm", buyer_name: "Jonas Weber", items_total: "194.40", shipping_cost: "4.95", market_fee: "9.72", net: "189.63",
+      buyer_name: "Jonas Weber", items_total: "194.40", shipping_cost: "4.95", market_fee: "9.72", net: "189.63",
     }));
     renderPage("/orders?order=5");
     const aside = await screen.findByRole("complementary", { name: "Order detail" });
     expect(await within(aside).findByText("Net to you")).toBeInTheDocument();
     expect(aside).toHaveTextContent("Jonas Weber · Torino, IT");
-    expect(within(aside).getByText("CM")).toHaveAttribute("data-market", "cm");
     expect(within(aside).getByText("Articles").parentElement).toHaveTextContent("€194.40");
-    expect(within(aside).getByText("Cardmarket fee").parentElement).toHaveTextContent("−€9.72");
+    expect(within(aside).getByText("CardTrader fee").parentElement).toHaveTextContent("−€9.72");
     expect(within(aside).getByText("Net to you").parentElement).toHaveTextContent("€189.63");
   });
 
-  it("no Sync orders: the Sync page syncs the markets", async () => {
+  it("no Sync orders: the Sync page syncs CardTrader", async () => {
     vi.mocked(api.getOrders).mockResolvedValue(orders());
     renderPage("/orders");
     expect(await screen.findByRole("heading", { level: 1, name: "Orders" })).toBeInTheDocument();
@@ -300,9 +294,9 @@ describe("OrdersPage", () => {
 describe("URL", () => {
   beforeEach(() => mockMe());
 
-  it("an unknown tab, market or order and an unknown param are ignored, as in the API call and the URL", async () => {
+  it("an unknown tab, order and an unknown param are ignored, as in the API call and the URL", async () => {
     vi.mocked(api.getOrders).mockResolvedValue(orders());
-    renderPage("/orders?tab=boh&market=zz&order=abc&zzz=1", <Probe />);
+    renderPage("/orders?tab=boh&order=abc&zzz=1", <Probe />);
     await screen.findByRole("heading", { name: "Orders" });
     expect(api.getOrders).toHaveBeenLastCalledWith(new URLSearchParams("tab=to_pack"));
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/orders$/));
@@ -310,11 +304,11 @@ describe("URL", () => {
 
   it("the default tab is not written to the URL, the others are", async () => {
     vi.mocked(api.getOrders).mockResolvedValue(orders());
-    renderPage("/orders?tab=to_pack&market=cm", <Probe />);
+    renderPage("/orders?tab=to_pack&buyer=ada", <Probe />);
     await screen.findByRole("heading", { name: "Orders" });
-    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/orders\?market=cm$/));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/orders\?buyer=ada$/));
     const tabs = screen.getByRole("navigation", { name: "Order status" });
-    expect(within(tabs).getByRole("link", { name: "To pack 1" })).toHaveAttribute("href", "/orders?market=cm");
+    expect(within(tabs).getByRole("link", { name: "To pack 1" })).toHaveAttribute("href", "/orders?buyer=ada");
   });
 
   it("an order that is not a number is Not found, inside the layout", async () => {

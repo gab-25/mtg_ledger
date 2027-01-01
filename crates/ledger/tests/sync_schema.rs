@@ -27,7 +27,7 @@ fn migration_creates_sync_tables() {
 }
 
 #[test]
-fn connections_exist_for_both_markets() {
+fn only_the_cardtrader_connection_exists() {
     let db = Db::open_in_memory().unwrap();
     let rows: Vec<(String, String)> = db
         .with(|c| {
@@ -39,16 +39,10 @@ fn connections_exist_for_both_markets() {
             Ok(v)
         })
         .unwrap();
-    assert_eq!(
-        rows,
-        vec![
-            ("cm".to_string(), "never".to_string()),
-            ("ct".to_string(), "never".to_string())
-        ]
-    );
+    assert_eq!(rows, vec![("ct".to_string(), "never".to_string())]);
     let dup = db.with(|c| {
         Ok(c.execute(
-            "INSERT INTO market_connection(market, created_at) VALUES ('cm','x')",
+            "INSERT INTO market_connection(market, created_at) VALUES ('ct','x')",
             [],
         )?)
     });

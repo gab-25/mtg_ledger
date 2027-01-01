@@ -84,19 +84,16 @@ fn lower(s: &str) -> String {
 pub fn same_card(row: &CtStockRow, change: &PlanChange) -> bool {
     let item = &change.item;
     let nonzero = |v: Option<i64>| v.filter(|v| *v != 0);
-    let card = if let (Some(a), Some(b)) =
-        (nonzero(item.ct_blueprint_id), nonzero(row.ct_blueprint_id))
-    {
-        a == b
-    } else if let (Some(a), Some(b)) = (nonzero(item.cm_product_id), nonzero(row.cm_product_id)) {
-        a == b
-    } else if row.set_code != item.set_code.to_uppercase() {
-        false
-    } else if !item.collector_number.is_empty() && !row.collector_number.is_empty() {
-        row.collector_number == normalize_number(&item.collector_number)
-    } else {
-        lower(&row.name) == lower(&item.name)
-    };
+    let card =
+        if let (Some(a), Some(b)) = (nonzero(item.ct_blueprint_id), nonzero(row.ct_blueprint_id)) {
+            a == b
+        } else if row.set_code != item.set_code.to_uppercase() {
+            false
+        } else if !item.collector_number.is_empty() && !row.collector_number.is_empty() {
+            row.collector_number == normalize_number(&item.collector_number)
+        } else {
+            lower(&row.name) == lower(&item.name)
+        };
     if !card {
         return false;
     }
@@ -108,7 +105,6 @@ pub fn same_card(row: &CtStockRow, change: &PlanChange) -> bool {
 
 fn same_copy(a: &PlanChange, b: &PlanChange) -> bool {
     a.item.ct_blueprint_id == b.item.ct_blueprint_id
-        && a.item.cm_product_id == b.item.cm_product_id
         && a.item.set_code == b.item.set_code
         && a.item.collector_number == b.item.collector_number
         && a.item.name == b.item.name

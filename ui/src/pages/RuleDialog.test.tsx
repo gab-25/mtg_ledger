@@ -12,7 +12,7 @@ vi.mock("../api/repricing");
 vi.mock("../api/collection");
 
 const rule = (over: Partial<Rule> = {}): Rule => ({
-  id: 1, name: "High value: match trend", kind: "price", markets: "all",
+  id: 1, name: "High value: match trend", kind: "price",
   conditions: [{ field: "condition", op: "in", value: ["NM", "EX"] }, { field: "market", op: "gte", value: "20.00" }],
   reference: "market", adjust_pct: "-2.00", adjust_abs: "0.00", round_to: "", interval_days: null, enabled: true, draft: false,
   position: 1, created_at: "2026-11-01T10:00:00Z", updated_at: "2026-11-01T10:00:00Z",
@@ -21,7 +21,7 @@ const rule = (over: Partial<Rule> = {}): Rule => ({
 
 const RULES: Rule[] = [
   rule(),
-  rule({ id: 2, name: "Same net as Cardmarket", markets: "ct", position: 2, conditions: [{ field: "both_markets", op: "eq", value: true }] }),
+  rule({ id: 2, name: "Cost plus", position: 2, conditions: [{ field: "cost_known", op: "eq", value: true }] }),
   rule({ id: 3, name: "Stale stock discount", kind: "over_time", position: 3, enabled: false,
     conditions: [{ field: "listed_days", op: "gte", value: "90" }, { field: "set", op: "in", value: ["MH2", "LTR"] }],
     reference: "current", adjust_pct: "-10.00", round_to: "0.10", interval_days: 30 }),
@@ -90,12 +90,12 @@ describe("RuleDialog", () => {
     await userEvent.type(within(dlg).getByLabelText("Adjust (%)"), "-3");
     await userEvent.type(within(dlg).getByLabelText("Adjust (€)"), "0.10");
     await chooseOption(within(dlg).getByLabelText("Round to"), "€0.50");
-    await chooseOption(within(dlg).getByLabelText("Markets"), "CardTrader");
+    expect(within(dlg).queryByLabelText("Markets")).toBeNull();
     await chooseOption(within(dlg).getByLabelText("Position in the list"), "2 · after High value: match trend");
     await userEvent.click(within(dlg).getByRole("button", { name: "Save and turn on" }));
 
     await waitFor(() => expect(api.createRule).toHaveBeenCalledWith({
-      name: "Chase cards", kind: "price", markets: "ct",
+      name: "Chase cards", kind: "price",
       conditions: [
         { field: "condition", op: "in", value: ["NM", "EX"] },
         { field: "is_product", op: "eq", value: true },
@@ -120,7 +120,7 @@ describe("RuleDialog", () => {
     await userEvent.type(within(dlg).getByLabelText("Adjust (%)"), "15");
     await userEvent.click(within(dlg).getByRole("button", { name: "Save as draft" }));
     await waitFor(() => expect(api.createRule).toHaveBeenCalledWith({
-      name: "Never below cost", kind: "floor", markets: "all", conditions: [], reference: "cost", adjust_pct: "15",
+      name: "Never below cost", kind: "floor", conditions: [], reference: "cost", adjust_pct: "15",
       adjust_abs: "0", round_to: "", interval_days: null, position: 4, enabled: false, draft: true,
     }));
   });
@@ -139,7 +139,7 @@ describe("RuleDialog", () => {
     expect(within(dlg).getByLabelText("Condition 1 operator")).toHaveTextContent("at least");
     expect(within(dlg).getByLabelText("Condition 1 value")).toHaveValue(90);
     expect(within(dlg).getByLabelText("Condition 2 value")).toHaveValue("MH2, LTR");
-    expect(within(dlg).getByLabelText("Position in the list")).toHaveTextContent("3 · after Same net as Cardmarket");
+    expect(within(dlg).getByLabelText("Position in the list")).toHaveTextContent("3 · after Cost plus");
 
     const days = within(dlg).getByLabelText("Every (days)");
     await userEvent.clear(days);
@@ -147,7 +147,7 @@ describe("RuleDialog", () => {
     await userEvent.type(within(dlg).getByLabelText("Condition 2 value"), ", DMU");
     await userEvent.click(within(dlg).getByRole("button", { name: "Save and turn on" }));
     await waitFor(() => expect(api.updateRule).toHaveBeenCalledWith(3, {
-      name: "Stale stock discount", kind: "over_time", markets: "all",
+      name: "Stale stock discount", kind: "over_time",
       conditions: [{ field: "listed_days", op: "gte", value: "90" }, { field: "set", op: "in", value: ["MH2", "LTR", "DMU"] }],
       reference: "current", adjust_pct: "-10", adjust_abs: "0", round_to: "0.10", interval_days: 14, position: 3,
       enabled: true, draft: false,

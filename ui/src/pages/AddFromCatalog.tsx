@@ -6,10 +6,8 @@ import { ApiError } from "../api/client";
 import { addToCollection, getChoices, type CatalogItemFields, type Choices } from "../api/collection";
 import { getLocations, suggestLocation } from "../api/locations";
 import { getQuote, type Quote } from "../api/repricing";
-import type { Market } from "../api/sale";
 import Field, { ChoiceSelect, Errors } from "../components/Field";
 import { PlusIcon } from "../components/icons";
-import MarketBadge, { marketName } from "../components/MarketBadge";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -17,7 +15,6 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { euro, pluralize } from "../format";
-import { MARKETS } from "./MarketFilter";
 import { freeText, LOCATIONS_KEY, LocationOptions } from "./ItemDialog";
 import { DIALOG_FOOT } from "./RepriceDialog";
 
@@ -80,7 +77,7 @@ function PrintingCard({ printing: p }: { printing: Printing }) {
 /** `location` null: not typed yet, the suggested location (most free slots for the copies) fills it. */
 const INITIAL = {
   condition: "NM", language: "EN", foil: false, quantity: "1", cost: "", location: null as string | null, lot: "",
-  list_on: [] as Market[],
+  list: false,
 };
 
 /** Wait after the last change before asking the server for a new quote. */
@@ -112,7 +109,7 @@ function AddForm({ printing, onAdded, onDone }: FormProps) {
   const chosen = locations.data?.results.find((l) => l.code === locationValue.trim());
   const free = chosen ? freeText(chosen) : "";
 
-  // What the repricing rules would ask for these copies on each market (refetched as the form changes).
+  // What the repricing rules would ask for these copies (refetched as the form changes).
   const quoteFor = JSON.stringify({
     printing: printing.id,
     ...(card && { condition: fields.condition, foil: fields.foil }),
@@ -139,7 +136,7 @@ function AddForm({ printing, onAdded, onDone }: FormProps) {
       ...(cost && { cost }),
       ...(location && { location }),
       ...(lot && { lot }),
-      ...(fields.list_on.length > 0 && { list_on: fields.list_on }),
+      ...(fields.list && { list: true }),
     };
     save.mutate(body, {
       onSuccess: () => {
@@ -160,7 +157,6 @@ function AddForm({ printing, onAdded, onDone }: FormProps) {
   const cost = fields.cost.trim() === "" ? null : Number(fields.cost);
   const costTotal = cost === null ? null : cost * qty;
   const copies = `${qty || 1} ${pluralize(qty || 1, "copy", "copies")}`;
-  const listed = fields.list_on.length;
 
   return (
     <form method="post" className="flex flex-col gap-4" onSubmit={(e: FormEvent) => { e.preventDefault(); send(false); }}>
@@ -209,8 +205,8 @@ function AddForm({ printing, onAdded, onDone }: FormProps) {
         </Field>
       </div>
 
-      <ListOn value={fields.list_on} onChange={(list_on) => set({ list_on })} quote={quote.data}
-        failed={quote.isError} errors={errors("list_on")} />
+      <ListOn value={fields.list} onChange={(list) => set({ list })} quote={quote.data}
+        failed={quote.isError} errors={errors("list")} />
 
       {/* No stock value: the catalog holds no prices. */}
       {costTotal !== null && (
@@ -221,8 +217,8 @@ function AddForm({ printing, onAdded, onDone }: FormProps) {
 
       <div className={DIALOG_FOOT}>
         <span className="flex-1 text-[12.5px] text-muted-foreground">
-          {listed
-            ? `Saved to stock and listed on ${listed} ${pluralize(listed, "market", "markets")} at the next sync.`
+          {fields.list
+            ? "Saved to stock and listed at the next sync."
             : "Copies matching a stack you have join it."}
         </span>
         <Button type="button" disabled={save.isPending}
@@ -235,41 +231,33 @@ function AddForm({ printing, onAdded, onDone }: FormProps) {
 
 /**
  * "Price €1.20 · Bulk": the quoted price and the rule that sets it (floor and note after). Without a price (no rule
- * sets one) the listing is priced at the next sync from its market; the server's note says the same, so it is left out.
+ * sets one) the listing is priced at the next sync from the market; the server's note says the same, so it is left out.
  */
-function quoteText(q: Quote["markets"][number] | undefined, failed: boolean) {
+function quoteText(q: Quote["quote"] | undefined, failed: boolean) {
   if (!q) return failed ? "Price not available" : "Price …";
   if (q.price === null) return "No rule sets a price: priced at the next sync";
   return [`Price ${euro(q.price, 2)}`, q.rule, q.floor_rule && `floor: ${q.floor_rule}`, q.note]
     .filter(Boolean).join(" · ");
 }
 
-/** "List for sale": a checkbox per market with the price the rules would set there. */
+/** "List for sale": a checkbox with the price the rules would set. */
 function ListOn({ value, onChange, quote, failed, errors }: {
-  value: Market[]; onChange: (markets: Market[]) => void; quote: Quote | undefined; failed: boolean; errors?: string[];
+  value: boolean; onChange: (list: boolean) => void; quote: Quote | undefined; failed: boolean; errors?: string[];
 }) {
   return (
     <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
       <legend className="mb-1.5 p-0 text-sm font-medium">List for sale</legend>
-      <div className="grid grid-cols-1 gap-3 min-[560px]:grid-cols-2">
-        {MARKETS.map((m) => {
-          const id = `add_list_${m}`;
-          const on = value.includes(m);
-          return (
-            <label key={m} htmlFor={id}
-              className={cn("flex cursor-pointer items-start gap-2.5 rounded-lg border border-line px-3 py-2.5", on && "border-primary bg-brand-bg")}>
-              <Checkbox id={id} aria-label={`List on ${marketName(m)}`} checked={on} className="mt-0.5"
-                onCheckedChange={(c) => onChange(MARKETS.filter((x) => (x === m ? c === true : value.includes(x))))} />
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="flex items-center gap-1.5 text-sm font-medium"><MarketBadge market={m} />{marketName(m)}</span>
-                <span className="text-[12.5px] text-muted-foreground">
-                  {quoteText(quote?.markets.find((q) => q.market === m), failed)}
-                </span>
-              </span>
-            </label>
-          );
-        })}
-      </div>
+      <label htmlFor="add_list"
+        className={cn("flex cursor-pointer items-start gap-2.5 rounded-lg border border-line px-3 py-2.5", value && "border-primary bg-brand-bg")}>
+        <Checkbox id="add_list" aria-label="List for sale" checked={value} className="mt-0.5"
+          onCheckedChange={(c) => onChange(c === true)} />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="text-sm font-medium">List these copies</span>
+          <span className="text-[12.5px] text-muted-foreground">
+            {quoteText(quote?.quote, failed)}
+          </span>
+        </span>
+      </label>
       <Errors errors={errors} />
     </fieldset>
   );

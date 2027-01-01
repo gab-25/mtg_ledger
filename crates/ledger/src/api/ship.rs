@@ -1,4 +1,4 @@
-//! `POST /api/orders/ship/` marks orders shipped on their markets (a backend job); `GET /api/orders/ship/` is its
+//! `POST /api/orders/ship/` marks orders shipped on the market (a backend job); `GET /api/orders/ship/` is its
 //! status.
 
 use std::collections::HashMap;
@@ -53,12 +53,12 @@ fn parse(bytes: &[u8]) -> Result<Vec<ShipRequest>, ApiError> {
         .collect()
 }
 
-/// 202 with the job status, or 409 `busy` (a sync or a ship of a market of the orders is running) carrying the ship
+/// 202 with the job status, or 409 `busy` (a sync is running or a ship is) carrying the ship
 /// status.
 pub async fn start(State(state): State<AppState>, bytes: Bytes) -> Result<Response, ApiError> {
     let requests = parse(&bytes)?;
     let jobs = state.sync_jobs.clone();
-    // the order lookup is a database call: off the async threads. `start` takes the markets' locks itself, inside
+    // the order lookup is a database call: off the async threads. `start` takes the lock itself, inside
     // the blocking task, so no other request can slip between the check and the lock.
     let started = {
         let jobs = jobs.clone();
@@ -73,7 +73,7 @@ pub async fn start(State(state): State<AppState>, bytes: Bytes) -> Result<Respon
             let detail = if matches!(e, ShipStartError::Running) {
                 "A shipment is already running."
             } else {
-                "A sync or shipment is running for this market."
+                "A sync or shipment is already running."
             };
             Ok((
                 StatusCode::CONFLICT,

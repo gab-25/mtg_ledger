@@ -36,7 +36,7 @@ async fn harness() -> Harness {
     let app = router(AppState {
         db: db.clone(),
         catalog_job: job,
-        sync_jobs: ledger::sync::fake::idle_jobs(db.clone()),
+        sync_jobs: ledger::sync::job::SyncJobs::new(db.clone()),
         launch,
         images: ImageCache::new(
             dir.path().join("images"),

@@ -16,7 +16,7 @@ use super::collection::blocking;
 use super::{ApiError, AppState};
 use crate::collection::items::{fail, FieldErrors};
 use crate::domain::RunTrigger;
-use crate::domain::{Condition, Language, Market};
+use crate::domain::{Condition, Language};
 use crate::repricing::forms::{adhoc_form, invalid as field_errors, rule_form};
 use crate::repricing::repricer::{self, AdhocBasis, AdhocMode, AdhocUnit};
 use crate::repricing::{store, views};
@@ -47,7 +47,7 @@ fn cost(value: &str) -> Result<Option<i64>, ApiError> {
     }
 }
 
-/// `GET /api/repricing/quote/`: what the rules would set for a new listing of a printing on each market.
+/// `GET /api/repricing/quote/`: what the rules would set for a new listing of a printing.
 pub async fn quote(
     State(state): State<AppState>,
     Query(params): Query<HashMap<String, String>>,
@@ -100,7 +100,7 @@ pub async fn quote(
         language
     };
     let foil = matches!(get("foil").as_str(), "1" | "true");
-    let quotes = blocking(&state, move |conn| {
+    let quoted = blocking(&state, move |conn| {
         let sealed: bool = conn
             .query_row(
                 "SELECT kind = 'sealed' FROM printing WHERE id = ?1",
@@ -112,19 +112,11 @@ pub async fn quote(
             condition = "NM".into();
         }
         Ok(listings::quote(
-            conn,
-            &printing,
-            &condition,
-            &language,
-            foil,
-            cost,
-            Market::ALL,
+            conn, &printing, &condition, &language, foil, cost,
         )?)
     })
     .await?;
-    Ok(Json(
-        json!({"markets": quotes.iter().map(|q| q.to_json()).collect::<Vec<_>>()}),
-    ))
+    Ok(Json(json!({"quote": quoted.to_json()})))
 }
 
 fn body_of(bytes: &Bytes) -> Value {
@@ -280,21 +272,8 @@ pub async fn preview(
     State(state): State<AppState>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
-    let wanted: Vec<&str> = params
-        .get("market")
-        .map_or("", String::as_str)
-        .split(',')
-        .map(str::trim)
-        .filter(|v| !v.is_empty())
-        .collect();
-    if !wanted.is_empty() && !wanted.iter().any(|m| Market::from_code(m).is_some()) {
-        return Err(ApiError::Invalid(field_errors(
-            "market",
-            &format!("Unknown market '{}'.", wanted[0]),
-        )));
-    }
     let out = blocking(&state, move |conn| {
-        let proposals = repricer::propose(conn, None, None)?;
+        let proposals = repricer::propose(conn, None)?;
         let rows = views::arrange(views::moved(&proposals), &params, false);
         let mut out = views::paged(&rows, params.get("page").map(String::as_str));
         out["totals"] = views::totals(&proposals);
@@ -307,10 +286,7 @@ pub async fn preview(
 
 /// `POST /api/repricing/run/`: runs the rules now.
 pub async fn run(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
-    let done = blocking(&state, |conn| {
-        Ok(repricer::run(conn, RunTrigger::Manual, None)?)
-    })
-    .await?;
+    let done = blocking(&state, |conn| Ok(repricer::run(conn, RunTrigger::Manual)?)).await?;
     let text = if done.changes > 0 {
         format!(
             "Repriced {}: {} up, {} down. The next sync pushes them.",
@@ -379,7 +355,7 @@ pub async fn adhoc(State(state): State<AppState>, bytes: Bytes) -> Result<Json<V
         ) else {
             return Err(ApiError::Internal("an ad-hoc form the form let through".into()));
         };
-        let lines = repricer::adhoc(conn, &ids, mode, form.value, unit, basis, &form.markets)?;
+        let lines = repricer::adhoc(conn, &ids, mode, form.value, unit, basis)?;
         if form.dry_run {
             return Ok(json!({"results": lines.iter().map(views::adhoc_row).collect::<Vec<_>>()}));
         }
@@ -394,7 +370,7 @@ pub async fn adhoc(State(state): State<AppState>, bytes: Bytes) -> Result<Json<V
             "success",
             format!("Repriced {}. The next sync pushes the prices.", plural(count, "item")),
         )];
-        let skipped = lines.iter().filter(|l| l.outcomes.is_empty()).count() as i64;
+        let skipped = lines.iter().filter(|l| l.outcome.is_none()).count() as i64;
         if skipped > 0 {
             messages.push(message("warning", format!("Skipped {} without a price to set.", plural(skipped, "item"))));
         }

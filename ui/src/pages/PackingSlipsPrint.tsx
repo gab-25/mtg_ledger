@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import { getRouteApi } from "@tanstack/react-router";
 import { getSlips, type OrderDetail, type OrderItem, type Slips } from "../api/orders";
 import FoilTag from "../components/FoilTag";
-import MarketBadge, { marketName } from "../components/MarketBadge";
 import PageState from "../components/PageState";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -73,9 +72,8 @@ function Slip({ business, order }: { business: Slips["business"]; order: OrderDe
         </div>
         <div className="flex flex-col items-end gap-1 text-right">
           <h2 className="m-0 text-xl font-semibold">Packing slip</h2>
-          <span className="flex items-center gap-1.5">
-            <MarketBadge market={order.market} className="print:border print:border-black print:bg-white print:text-black" />
-            {marketName(order.market)} order <span className="font-mono">#{order.code}</span>
+          <span>
+            Order <span className="font-mono">#{order.code}</span>
           </span>
           {order.paid_at && <span className="text-muted-foreground">Paid {dateLong(order.paid_at)}</span>}
         </div>
@@ -129,7 +127,7 @@ function Slip({ business, order }: { business: Slips["business"]; order: OrderDe
   );
 }
 
-/** Items count, then the money the market gives: articles, shipping, fee and net (or just the total). */
+/** Items count, then the money CardTrader gives: articles, shipping, fee and net (or just the total). */
 function SlipTotals({ order, copies }: { order: OrderDetail; copies: number }) {
   const rows: [string, string, boolean?][] = [];
   if (order.items_total !== null) rows.push(["Articles", euro(order.items_total, 2)]);
@@ -137,7 +135,7 @@ function SlipTotals({ order, copies }: { order: OrderDetail; copies: number }) {
   if (order.net !== null || order.items_total !== null) {
     if (order.total !== null) rows.push(["Total paid", euro(order.total, 2), true]);
   } else if (order.total !== null) rows.push(["Total", euro(order.total, 2), true]);
-  if (order.market_fee !== null) rows.push([`${marketName(order.market)} fee`, `−${euro(order.market_fee, 2)}`]);
+  if (order.market_fee !== null) rows.push(["CardTrader fee", `−${euro(order.market_fee, 2)}`]);
   if (order.net !== null) rows.push(["Net", euro(order.net, 2), true]);
   return (
     <dl aria-label="Totals" className="m-0 ml-auto flex w-full max-w-[300px] flex-col gap-1">

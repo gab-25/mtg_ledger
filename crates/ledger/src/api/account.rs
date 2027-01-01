@@ -46,9 +46,9 @@ fn account(conn: &Connection) -> rusqlite::Result<Account> {
     )
 }
 
-/// `GET /api/me/`: the single local user, the sidebar counters and the markets' connections.
+/// `GET /api/me/`: the single local user, the sidebar counters and the connection.
 pub async fn me(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
-    let (joined, user, counts, markets, last_seen) = blocking(&state, |conn| {
+    let (joined, user, counts, connection, last_seen) = blocking(&state, |conn| {
         let imported_at: Option<String> =
             conn.query_row("SELECT imported_at FROM catalog_state", [], |r| r.get(0))?;
         let n = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0));
@@ -64,7 +64,7 @@ pub async fn me(State(state): State<AppState>) -> Result<Json<Value>, ApiError> 
             "rules_total": n("SELECT COUNT(*) FROM repricing_rule")?,
             "lots_to_process": n("SELECT COUNT(*) FROM purchase_lot WHERE status IN ('in_post', 'received', 'grading')")?,
         });
-        Ok((imported_at, account(conn)?, counts, crate::sync::market_states(conn)?, crate::sync::last_sync(conn)?))
+        Ok((imported_at, account(conn)?, counts, crate::sync::connection_state(conn)?, crate::sync::last_sync(conn)?))
     })
     .await?;
     let joined = joined.unwrap_or_else(|| Utc::now().to_rfc3339());
@@ -78,7 +78,7 @@ pub async fn me(State(state): State<AppState>) -> Result<Json<Value>, ApiError> 
             "is_staff": false, "date_joined": joined, "last_login": null, "shop_name": user.shop_name,
         },
         "counts": counts,
-        "markets": markets,
+        "connection": connection,
         "extension": {"paired": true, "last_seen_at": last_seen},
     })))
 }
@@ -311,7 +311,7 @@ pub async fn set_cardtrader(
     };
     let s = state.clone();
     let out = blocking(&state, move |conn| {
-        crate::sync::connection(conn, crate::domain::Market::CardTrader)?;
+        crate::sync::connection(conn)?;
         crate::cardtrader::token::save(&s.data_dir, &token)?;
         conn.execute(
             "UPDATE market_connection SET handle = ?1 WHERE market = 'ct'",

@@ -1,5 +1,5 @@
-//! The listings: the sale page's list and stats, an item's listings and their form, bulk pause/resume/delete,
-//! listing copies on the markets (from the collection) and clearing market prices.
+//! The listings: the sale page's list and stats, an item's listing and its form, bulk pause/resume/delete,
+//! listing copies (from the collection) and clearing market prices. An item has at most one listing.
 //!
 //! Rules of `ledger/api/sale.py`, `services.remove_listing`, `market_prices.clear` and `repricer.list_new_copies`
 //! of CardLedger. A listing created here is priced by the repricing rules' quote, or has none (the sync then
@@ -22,62 +22,12 @@ use crate::collection::query::{
     text, Where,
 };
 use crate::collection::timestamp;
-use crate::domain::{Condition, Language, ListingStatus, Market};
+use crate::domain::{Condition, Language, ListingStatus};
 use crate::money;
 use crate::Result;
 
 /// Statuses of a listing that is not sold nor removed yet and is priced by the rules: to publish, published, paused.
 const PRICED: &str = "('to_publish','published','paused')";
-
-// ---- markets ----
-
-/// A market code, CardTrader when absent or blank; an unknown one is a field error of `market`.
-pub fn parse_market(value: Option<&Value>) -> std::result::Result<Market, FieldErrors> {
-    let raw = match value {
-        None | Some(Value::Null) => String::new(),
-        Some(v) => stringify(v),
-    };
-    let raw = raw.trim();
-    if raw.is_empty() {
-        return Ok(Market::CardTrader);
-    }
-    Market::from_code(raw).ok_or_else(|| {
-        let mut errors = FieldErrors::new();
-        fail(&mut errors, "market", format!("Unknown market '{raw}'."));
-        errors
-    })
-}
-
-/// The markets of a multiple choice field (`list_on`, `markets`): absent, null, blank or empty is none; each one
-/// must be a market; repeated ones count once.
-pub fn markets_field(body: &Value, key: &str, errors: &mut FieldErrors) -> Vec<Market> {
-    let mut out = Vec::new();
-    match body.get(key) {
-        None | Some(Value::Null) => {}
-        Some(Value::String(s)) if s.is_empty() => {}
-        Some(Value::Array(a)) => {
-            for v in a {
-                let code = stringify(v);
-                match Market::from_code(&code) {
-                    Some(m) => {
-                        if !out.contains(&m) {
-                            out.push(m);
-                        }
-                    }
-                    None => fail(
-                        errors,
-                        key,
-                        format!(
-                            "Select a valid choice. {code} is not one of the available choices."
-                        ),
-                    ),
-                }
-            }
-        }
-        Some(_) => fail(errors, key, "Enter a list of values."),
-    }
-    out
-}
 
 // ---- removing, listing copies ----
 
@@ -118,30 +68,29 @@ pub fn clear_market_prices(conn: &Connection, item_id: i64) -> Result<()> {
 
 pub use crate::repricing::repricer::{quote, Quoted};
 
-/// Creates or reopens the listing of an item on a market (to publish) at `price` (None: unpriced) for `quantity`
+/// Creates or reopens the listing of an item (to publish) at `price` (None: unpriced) for `quantity`
 /// copies, or adds `quantity` to an active one (back to "to publish" unless paused; its price stays). Returns the
 /// listing id and its old price (`None`: new, or not active).
 pub fn put_on_sale(
     conn: &Connection,
     item_id: i64,
     item_quantity: i64,
-    market: Market,
     price: Option<i64>,
     quantity: i64,
 ) -> Result<(i64, Option<i64>)> {
     let now = timestamp();
     let existing: Option<(i64, String, i64, Option<i64>, bool)> = conn
         .query_row(
-            "SELECT id, status, quantity, price_cents, pending_delete FROM listing WHERE item_id = ?1 AND market = ?2",
-            params![item_id, market.code()],
+            "SELECT id, status, quantity, price_cents, pending_delete FROM listing WHERE item_id = ?1",
+            [item_id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )
         .optional()?;
     let Some((id, status, have, old_price, removed)) = existing else {
         conn.execute(
-            "INSERT INTO listing(item_id, market, quantity, price_cents, status, updated_at) \
-             VALUES (?1, ?2, ?3, ?4, 'to_publish', ?5)",
-            params![item_id, market.code(), quantity, price, now],
+            "INSERT INTO listing(item_id, quantity, price_cents, status, updated_at) \
+             VALUES (?1, ?2, ?3, 'to_publish', ?4)",
+            params![item_id, quantity, price, now],
         )?;
         return Ok((conn.last_insert_rowid(), None));
     };
@@ -149,7 +98,7 @@ pub fn put_on_sale(
         .then_some(old_price)
         .flatten();
     let (price, quantity) = if status == "sold" {
-        // sold out on the market: a new listing there
+        // sold out: a new listing
         conn.execute(
             "UPDATE listing SET market_listing_id = '', sold_at = NULL, listed_at = NULL, last_step_at = NULL \
              WHERE id = ?1",
@@ -157,7 +106,7 @@ pub fn put_on_sale(
         )?;
         (price, quantity)
     } else if removed {
-        // removed but still on the market: updated there instead (its price stays if none)
+        // removed but still on CardTrader: updated there instead (its price stays if none)
         (price.or(old_price), quantity)
     } else {
         let quantity = (have + quantity).min(item_quantity);
@@ -178,14 +127,9 @@ pub fn put_on_sale(
     Ok((id, old))
 }
 
-/// Lists the copies just added to an item on `markets` at the quoted price, or unpriced when no rule sets one.
-/// Returns the markets listed at a price ("Cardmarket at €4.50") and the names of those listed without one.
-pub fn list_new_copies(
-    conn: &Connection,
-    item_id: i64,
-    markets: &[Market],
-    copies: i64,
-) -> Result<(Vec<String>, Vec<String>)> {
+/// Lists the copies just added to an item at the quoted price, or unpriced when no rule sets one. Returns the
+/// price it was listed at (`None`: unpriced, the sync prices it).
+pub fn list_new_copies(conn: &Connection, item_id: i64, copies: i64) -> Result<Option<i64>> {
     let (item_quantity, printing, condition, language, foil, cost): (
         i64,
         String,
@@ -198,24 +142,14 @@ pub fn list_new_copies(
         [item_id],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
     )?;
-    let (mut listed, mut waiting) = (Vec::new(), Vec::new());
-    for q in quote(conn, &printing, &condition, &language, foil, cost, markets)? {
-        put_on_sale(conn, item_id, item_quantity, q.market, q.price, copies)?;
-        match q.price {
-            None => waiting.push(q.market.label().to_owned()),
-            Some(cents) => listed.push(format!(
-                "{} at €{}",
-                q.market.label(),
-                money::to_api(Some(cents)).unwrap_or_default()
-            )),
-        }
-    }
-    Ok((listed, waiting))
+    let price = quote(conn, &printing, &condition, &language, foil, cost)?.price;
+    put_on_sale(conn, item_id, item_quantity, price, copies)?;
+    Ok(price)
 }
 
-/// Puts items with copies in stock on `markets` as listings to publish, at the quoted price or unpriced; a market
-/// where the item already has an active listing is left alone. Returns (items listed, of them with an unpriced one).
-pub fn list_items(conn: &Connection, item_ids: &[i64], markets: &[Market]) -> Result<(i64, i64)> {
+/// Puts items with copies in stock on sale as listings to publish, at the quoted price or unpriced; an item that
+/// already has an active listing is left alone. Returns (items listed, of them with an unpriced one).
+pub fn list_items(conn: &Connection, item_ids: &[i64]) -> Result<(i64, i64)> {
     let (mut listed, mut waiting) = (0, 0);
     let rules = crate::repricing::repricer::engine_rules(conn)?;
     let settings = crate::repricing::repricer::settings_of(conn)?;
@@ -236,29 +170,21 @@ pub fn list_items(conn: &Connection, item_ids: &[i64], markets: &[Market]) -> Re
         if quantity < 1 {
             continue;
         }
-        let mut free = Vec::new();
-        for &m in markets {
-            let active: bool = conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM listing WHERE item_id = ?1 AND market = ?2 AND status != 'sold' \
-                 AND pending_delete = 0)",
-                params![item_id, m.code()],
-                |r| r.get(0),
-            )?;
-            if !active {
-                free.push(m);
-            }
-        }
-        if free.is_empty() {
+        let active: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM listing WHERE item_id = ?1 AND status != 'sold' AND pending_delete = 0)",
+            [item_id],
+            |r| r.get(0),
+        )?;
+        if active {
             continue;
         }
-        let quotes = crate::repricing::repricer::quote_with(
-            conn, &rules, &settings, &printing, &condition, &language, foil, cost, &free,
-        )?;
-        for q in &quotes {
-            put_on_sale(conn, item_id, quantity, q.market, q.price, quantity)?;
-        }
+        let price = crate::repricing::repricer::quote_with(
+            conn, &rules, &settings, &printing, &condition, &language, foil, cost,
+        )?
+        .price;
+        put_on_sale(conn, item_id, quantity, price, quantity)?;
         listed += 1;
-        waiting += i64::from(quotes.iter().any(|q| q.price.is_none()));
+        waiting += i64::from(price.is_none());
     }
     Ok((listed, waiting))
 }
@@ -272,7 +198,7 @@ fn listings_sql() -> String {
         "l.market_price_cents",
     );
     format!(
-        "SELECT l.id AS id, l.item_id AS item_id, l.market AS market, l.quantity AS quantity, \
+        "SELECT l.id AS id, l.item_id AS item_id, l.quantity AS quantity, \
            l.price_cents AS price, l.market_price_cents AS market_price, l.market_offers AS market_offers, \
            l.market_price_at AS market_price_at, l.market_issue AS market_issue, \
            l.market_issue_candidates AS market_issue_candidates, l.market_issue_at AS market_issue_at, \
@@ -316,9 +242,6 @@ fn filters(params: &HashMap<String, String>) -> Where {
     enum_filter(&mut w, "lang", "language", &|v| {
         Language::from_code(v).is_some()
     });
-    enum_filter(&mut w, "market", "market", &|v| {
-        Market::from_code(v).is_some()
-    });
     enum_filter(&mut w, "status", "status", &|v| {
         ListingStatus::from_code(v).is_some()
     });
@@ -342,7 +265,7 @@ fn filters(params: &HashMap<String, String>) -> Where {
     w
 }
 
-/// SQL order of the validated `ordering`; by name, then market when absent or unknown.
+/// SQL order of the validated `ordering`; by name when absent or unknown.
 fn order_sql(params: &HashMap<String, String>) -> String {
     let ordering = param(params, "ordering");
     let (descending, name) = match ordering.strip_prefix('-') {
@@ -351,14 +274,13 @@ fn order_sql(params: &HashMap<String, String>) -> String {
     };
     let expr = match name {
         "name" => "t.name COLLATE NOCASE",
-        "market" => "t.market",
         "qty" => "t.quantity",
         "price" => "t.price",
         "market_price" => "t.market_price",
         "vs_market" => "t.vs_market",
         "listed" => "t.listed_at",
         "status" => "t.status",
-        _ => return "t.name COLLATE NOCASE, t.market, t.id".to_owned(),
+        _ => return "t.name COLLATE NOCASE, t.id".to_owned(),
     };
     format!(
         "{expr} {} NULLS LAST, t.id",
@@ -371,8 +293,8 @@ fn cents(v: Option<f64>) -> i64 {
     v.map_or(0, |f| f.round() as i64)
 }
 
-/// The sale stats of the listings of a market (every market when None).
-fn stats(conn: &Connection, market: Option<Market>) -> Result<Value> {
+/// The sale stats of the listings.
+fn stats(conn: &Connection) -> Result<Value> {
     let month_start = {
         let now = Utc::now().with_timezone(&Rome);
         Rome.with_ymd_and_hms(now.year(), now.month(), 1, 0, 0, 0)
@@ -388,10 +310,9 @@ fn stats(conn: &Connection, market: Option<Market>) -> Result<Value> {
            COALESCE(SUM(t.status = 'to_publish'), 0), COALESCE(SUM(t.status = 'paused'), 0), \
            COALESCE(SUM(t.status = 'error'), 0), \
            COALESCE(SUM(t.status IN {PRICED} AND t.market_price > t.price), 0) \
-         FROM ({}) t WHERE (?2 IS NULL OR t.market = ?2)",
+         FROM ({}) t",
         listings_sql()
     );
-    let m = market.map(|m| m.code());
     let (active, value, sold_month, to_publish, paused, error, below): (
         i64,
         Option<f64>,
@@ -400,7 +321,7 @@ fn stats(conn: &Connection, market: Option<Market>) -> Result<Value> {
         i64,
         i64,
         i64,
-    ) = conn.query_row(&sql, params![month_start, m], |r| {
+    ) = conn.query_row(&sql, params![month_start], |r| {
         Ok((
             r.get(0)?,
             r.get(1)?,
@@ -441,7 +362,7 @@ fn badge(status: &str) -> Value {
     json!({"label": label, "tone": tone})
 }
 
-/// `GET /api/listings/`: the listings with the stats of every market and of each, filtered and ordered by the query.
+/// `GET /api/listings/`: the listings with their stats, filtered and ordered by the query.
 pub fn list(conn: &Connection, params: &HashMap<String, String>) -> Result<Value> {
     let below_market = param(params, "below_market") == "1";
     let mut w = filters(params);
@@ -474,7 +395,6 @@ pub fn list(conn: &Connection, params: &HashMap<String, String>) -> Result<Value
                 "condition": r.get::<_, String>("condition")?,
                 "language": r.get::<_, String>("language")?,
                 "foil": r.get::<_, i64>("foil")? != 0,
-                "market": r.get::<_, String>("market")?,
                 "quantity": r.get::<_, i64>("quantity")?,
                 "price": money::to_api(price),
                 "status": status,
@@ -495,146 +415,78 @@ pub fn list(conn: &Connection, params: &HashMap<String, String>) -> Result<Value
     } else {
         ""
     };
-    let market = param(params, "market");
-    let market = if Market::from_code(market).is_some() {
-        market
-    } else {
-        ""
-    };
-    let mut by_market = serde_json::Map::new();
-    for m in Market::ALL {
-        by_market.insert(m.code().into(), stats(conn, Some(*m))?);
-    }
     Ok(json!({
-        "stats": stats(conn, None)?,
-        "by_market": by_market,
+        "stats": stats(conn)?,
         "status": status,
         "below_market": below_market,
-        "market": market,
         "results": rows,
     }))
 }
 
-// ---- one item's listings ----
+// ---- the listing of one item ----
 
-/// The product of a printing on a market: its id (the catalog's, else the one the sync learned), where it comes
+/// The CardTrader blueprint of a printing: its id (the catalog's, else the one the sync learned), where it comes
 /// from and the link that opens it.
-fn market_link(market: &str, catalog: Option<i64>, learned: Option<i64>) -> Value {
+fn market_link(catalog: Option<i64>, learned: Option<i64>) -> Value {
     let (id, source) = match (catalog, learned) {
         (Some(id), _) => (Some(id), Some("catalog")),
         (None, Some(id)) => (Some(id), Some("learned")),
         _ => (None, None),
     };
-    let url = id.map(|id| {
-        if market == "ct" {
-            format!("https://www.cardtrader.com/en/cards/{id}")
-        } else {
-            format!("https://www.cardmarket.com/en/Magic/Products?idProduct={id}")
-        }
-    });
+    let url = id.map(|id| format!("https://www.cardtrader.com/en/cards/{id}"));
     json!({"product_id": id, "source": source, "url": url})
 }
 
-/// `GET /api/listings/{item_id}/`; None when there is no such item.
+/// `GET /api/listings/{item_id}/`: the item's listing; None when it has none (or there is no such item).
 pub fn detail(conn: &Connection, item_id: i64) -> Result<Option<Value>> {
-    type Item = (
-        String,
-        String,
-        String,
-        String,
-        bool,
-        i64,
-        Option<i64>,
-        Option<i64>,
-    );
-    let item: Option<Item> = conn
+    let ct_catalog: Option<Option<i64>> = conn
         .query_row(
-            "SELECT p.name, p.expansion_code, ci.condition, ci.language, ci.foil, ci.quantity, \
-             p.cm_product_id, p.ct_blueprint_id FROM collection_item ci JOIN printing p ON p.id = ci.printing_id \
+            "SELECT p.ct_blueprint_id FROM collection_item ci JOIN printing p ON p.id = ci.printing_id \
              WHERE ci.id = ?1",
             [item_id],
-            |r| {
-                Ok((
-                    r.get(0)?,
-                    r.get(1)?,
-                    r.get(2)?,
-                    r.get(3)?,
-                    r.get(4)?,
-                    r.get(5)?,
-                    r.get(6)?,
-                    r.get(7)?,
-                ))
-            },
+            |r| r.get(0),
         )
         .optional()?;
-    let Some((name, set_code, condition, language, foil, quantity, cm_catalog, ct_catalog)) = item
-    else {
+    let Some(ct_catalog) = ct_catalog else {
         return Ok(None);
     };
-    let (cm_learned, ct_learned): (Option<i64>, Option<i64>) = conn
+    let ct_learned: Option<i64> = conn
         .query_row(
-            "SELECT ml.cm_product_id, ml.ct_blueprint_id FROM market_link ml \
+            "SELECT ml.ct_blueprint_id FROM market_link ml \
              JOIN collection_item ci ON ci.printing_id = ml.printing_id WHERE ci.id = ?1",
             [item_id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| r.get(0),
         )
         .optional()?
-        .unwrap_or((None, None));
-    let mut stmt = conn.prepare(
-        "SELECT market, quantity, price_cents, status, error_message, listed_at, market_listing_id, \
+        .flatten();
+    conn.query_row(
+        "SELECT quantity, price_cents, status, error_message, listed_at, market_listing_id, \
          market_price_cents, market_offers, market_price_at, market_issue, market_issue_candidates, market_issue_at \
-         FROM listing WHERE item_id = ?1 AND pending_delete = 0 ORDER BY market",
-    )?;
-    let mut ct = None;
-    let rows = stmt
-        .query_map([item_id], |r| {
-            let market: String = r.get(0)?;
-            let (qty, price, status): (i64, Option<i64>, String) =
-                (r.get(1)?, r.get(2)?, r.get(3)?);
-            if market == "ct" {
-                ct = Some((qty, price, status.clone()));
-            }
-            let (catalog, learned) = if market == "ct" {
-                (ct_catalog, ct_learned)
-            } else {
-                (cm_catalog, cm_learned)
-            };
-            let issue_text: String = r.get(10)?;
-            let candidates: String = r.get(11)?;
+         FROM listing WHERE item_id = ?1 AND pending_delete = 0",
+        [item_id],
+        |r| {
+            let issue_text: String = r.get(9)?;
+            let candidates: String = r.get(10)?;
             Ok(json!({
-                "market_link": market_link(&market, catalog, learned),
-                "market": market,
-                "quantity": qty,
-                "price": money::to_api(price),
-                "status": status,
-                "error_message": r.get::<_, String>(4)?,
-                "listed_at": r.get::<_, Option<String>>(5)?,
-                "market_listing_id": r.get::<_, String>(6)?,
-                "market_price": money::to_api(r.get(7)?),
-                "market_offers": r.get::<_, Option<i64>>(8)?,
-                "market_price_at": r.get::<_, Option<String>>(9)?,
-                "market_issue": issue(&candidates, &issue_text, r.get(12)?),
+                "market_link": market_link(ct_catalog, ct_learned),
+                "quantity": r.get::<_, i64>(0)?,
+                "price": money::to_api(r.get(1)?),
+                "status": r.get::<_, String>(2)?,
+                "error_message": r.get::<_, String>(3)?,
+                "listed_at": r.get::<_, Option<String>>(4)?,
+                "market_listing_id": r.get::<_, String>(5)?,
+                "market_price": money::to_api(r.get(6)?),
+                "market_offers": r.get::<_, Option<i64>>(7)?,
+                "market_price_at": r.get::<_, Option<String>>(8)?,
+                "market_issue": issue(&candidates, &issue_text, r.get(11)?),
             }))
-        })?
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    // the CardTrader listing, or a new one's defaults
-    let listing = match ct {
-        Some((qty, price, status)) => {
-            json!({"exists": true, "quantity": qty, "price": money::to_api(price), "status": status})
-        }
-        None => json!({"exists": false, "quantity": 1, "price": null, "status": "to_publish"}),
-    };
-    Ok(Some(json!({
-        "item": {
-            "id": item_id, "name": name, "set_code": set_code.to_uppercase(), "condition": condition,
-            "language": language, "foil": foil, "quantity": quantity,
         },
-        "listing": listing,
-        "listings": rows,
-    })))
+    )
+    .optional()
+    .map_err(Into::into)
 }
 
-/// `PUT /api/listings/{item_id}/`: creates or changes the listing of an item on a market. Returns the item's name.
+/// `PUT /api/listings/{item_id}/`: creates or changes the listing of an item. Returns the item's name.
 pub fn save(
     conn: &mut Connection,
     item_id: i64,
@@ -652,14 +504,13 @@ pub fn save(
     let Some((name, owned)) = item else {
         return Err(ItemError::NotFound);
     };
-    let market = parse_market(body.get("market")).map_err(ItemError::Invalid)?;
     // (id, status, quantity, price, market id, removed)
     type Existing = (i64, String, i64, Option<i64>, String, bool);
     let existing: Option<Existing> = tx
         .query_row(
             "SELECT id, status, quantity, price_cents, market_listing_id, pending_delete FROM listing \
-             WHERE item_id = ?1 AND market = ?2",
-            params![item_id, market.code()],
+             WHERE item_id = ?1",
+            [item_id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
         )
         .optional()?;
@@ -739,7 +590,7 @@ pub fn save(
         && status == ListingStatus::Published
         && ((!changed.contains(&"status") && !changed.is_empty()) || removed)
     {
-        // edited locally (or put back after a removal): the market needs the new values
+        // edited locally (or put back after a removal): CardTrader needs the new values
         new_status = ListingStatus::ToPublish;
     }
     let now = timestamp();
@@ -756,9 +607,9 @@ pub fn save(
         }
         None => {
             tx.execute(
-                "INSERT INTO listing(item_id, market, quantity, price_cents, status, sold_at, updated_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![item_id, market.code(), quantity, price, new_status.code(), sold_at, now],
+                "INSERT INTO listing(item_id, quantity, price_cents, status, sold_at, updated_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![item_id, quantity, price, new_status.code(), sold_at, now],
             )?;
         }
     }
@@ -766,14 +617,13 @@ pub fn save(
     Ok(name)
 }
 
-/// `DELETE /api/listings/{item_id}/?market=`: removes the listing of an item on a market. False: there is none
-/// (or no such item).
-pub fn delete(conn: &mut Connection, item_id: i64, market: Market) -> Result<bool> {
+/// `DELETE /api/listings/{item_id}/`: removes the listing of an item. False: there is none (or no such item).
+pub fn delete(conn: &mut Connection, item_id: i64) -> Result<bool> {
     let tx = conn.transaction()?;
     let id: Option<i64> = tx
         .query_row(
-            "SELECT id FROM listing WHERE item_id = ?1 AND market = ?2 AND pending_delete = 0",
-            params![item_id, market.code()],
+            "SELECT id FROM listing WHERE item_id = ?1 AND pending_delete = 0",
+            [item_id],
             |r| r.get(0),
         )
         .optional()?;
@@ -796,7 +646,6 @@ pub enum BulkAction {
 #[derive(Debug)]
 pub struct BulkForm {
     pub ids: Vec<i64>,
-    pub market: Option<Market>,
     pub action: BulkAction,
 }
 
@@ -821,20 +670,11 @@ impl BulkForm {
                 return Err(errors);
             }
         };
-        let market = match body.get("market") {
-            None | Some(Value::Null) | Some(Value::Bool(false)) => None,
-            Some(Value::String(s)) if s.is_empty() => None,
-            Some(v) => Some(parse_market(Some(v))?),
-        };
-        Ok(BulkForm {
-            ids,
-            market,
-            action,
-        })
+        Ok(BulkForm { ids, action })
     }
 }
 
-/// Pauses, resumes or removes the listings of the items among `ids` (on one market, or every market); how many.
+/// Pauses, resumes or removes the listings of the items among `ids`; how many.
 pub fn bulk(conn: &mut Connection, form: &BulkForm) -> Result<i64> {
     let tx = conn.transaction()?;
     tx.execute_batch(
@@ -846,28 +686,26 @@ pub fn bulk(conn: &mut Connection, form: &BulkForm) -> Result<i64> {
             ins.execute([id])?;
         }
     }
-    let market = form.market.map(|m| m.code());
-    let scope = "item_id IN (SELECT id FROM listing_bulk_ids) AND pending_delete = 0 \
-                 AND (?1 IS NULL OR market = ?1)";
+    let scope = "item_id IN (SELECT id FROM listing_bulk_ids) AND pending_delete = 0";
     let now = timestamp();
     let n = match form.action {
         BulkAction::Pause => tx.execute(
             &format!(
-                "UPDATE listing SET status = 'paused', error_message = '', updated_at = ?2 WHERE {scope} \
+                "UPDATE listing SET status = 'paused', error_message = '', updated_at = ?1 WHERE {scope} \
                  AND status IN ('published','to_publish','error')"
             ),
-            params![market, now],
+            [now],
         )?,
         BulkAction::Resume => tx.execute(
             &format!(
-                "UPDATE listing SET status = 'to_publish', updated_at = ?2 WHERE {scope} AND status = 'paused'"
+                "UPDATE listing SET status = 'to_publish', updated_at = ?1 WHERE {scope} AND status = 'paused'"
             ),
-            params![market, now],
+            [now],
         )?,
         BulkAction::Delete => {
             let ids: Vec<i64> = tx
                 .prepare(&format!("SELECT id FROM listing WHERE {scope}"))?
-                .query_map([market], |r| r.get(0))?
+                .query_map([], |r| r.get(0))?
                 .collect::<std::result::Result<_, _>>()?;
             for id in &ids {
                 remove_listing(&tx, *id)?;

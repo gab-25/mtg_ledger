@@ -172,7 +172,6 @@ async fn resolve_creates(agent: &mut dyn AgentCall, creates: Vec<PlanChange>) ->
                     change.listing_id,
                     Learned {
                         ct_blueprint_id: Some(*blueprint_id),
-                        ..Default::default()
                     },
                 );
                 out.creates.push(change);

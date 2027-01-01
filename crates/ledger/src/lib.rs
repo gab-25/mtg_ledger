@@ -6,6 +6,7 @@ pub mod db;
 pub mod domain;
 pub mod error;
 pub mod images;
+pub mod leftovers;
 pub mod money;
 pub mod orders;
 pub mod purchases;

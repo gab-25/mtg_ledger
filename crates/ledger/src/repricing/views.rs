@@ -13,7 +13,7 @@ use super::repricer::{AdhocLine, Proposal};
 use crate::collection::query::{
     add_range, day, enum_values, param, range, rome_midnight, text, Where,
 };
-use crate::domain::{Condition, Language, Market};
+use crate::domain::{Condition, Language};
 use crate::money;
 use crate::search::{page_of, PAGE_SIZE};
 use crate::Result;
@@ -43,7 +43,6 @@ pub struct ChangeRow {
     pub condition: String,
     pub language: String,
     pub foil: bool,
-    pub market: Market,
     pub from: Option<i64>,
     pub to: Option<i64>,
     pub rule: Option<String>,
@@ -56,7 +55,7 @@ impl ChangeRow {
         json!({
             "listing_id": self.listing_id, "item_id": self.item_id, "name": self.name, "set_code": self.set_code,
             "condition": self.condition, "language": self.language, "foil": self.foil,
-            "market": self.market.code(), "from": cents(self.from), "to": cents(self.to),
+            "from": cents(self.from), "to": cents(self.to),
             "rule": self.rule, "floor_rule": self.floor_rule, "blocked_by_floor": self.blocked,
         })
     }
@@ -71,7 +70,6 @@ impl ChangeRow {
             condition: p.condition.clone(),
             language: p.language.clone(),
             foil: p.foil,
-            market: p.market,
             from: p.old,
             to: Some(p.new_price()?),
             rule: p.outcome.rule.as_ref().map(|r| r.name.clone()),
@@ -103,22 +101,12 @@ pub fn totals(proposals: &[Proposal]) -> Value {
         .iter()
         .map(|&(o, n, q)| (n as i128 - o as i128) * q as i128)
         .sum();
-    let by_market: serde_json::Map<String, Value> = Market::ALL
-        .iter()
-        .map(|m| {
-            (
-                m.code().to_owned(),
-                json!(moved.iter().filter(|p| p.market == *m).count()),
-            )
-        })
-        .collect();
     json!({
         "changes": moved.len(),
         "raised": repriced.iter().filter(|(o, n, _)| n > o).count(),
         "lowered": repriced.iter().filter(|(o, n, _)| n < o).count(),
         "value_delta": money_wide(delta),
         "blocked": proposals.iter().filter(|p| p.outcome.blocked_by_floor).count(),
-        "by_market": by_market,
     })
 }
 
@@ -135,7 +123,7 @@ pub fn biggest(proposals: &[Proposal], n: usize) -> Vec<Value> {
         .map(|(p, o, nw)| {
             json!({
                 "listing_id": p.listing_id, "name": p.name, "set_code": p.set_code.to_uppercase(),
-                "condition": p.condition, "foil": p.foil, "market": p.market.code(),
+                "condition": p.condition, "foil": p.foil,
                 "from": cents(Some(o)), "to": cents(Some(nw)),
             })
         })
@@ -159,14 +147,13 @@ const fn col(name: &'static str, kind: Kind, sort: bool) -> Column {
     Column { name, kind, sort }
 }
 
-const CHANGE_COLUMNS: [Column; 11] = [
+const CHANGE_COLUMNS: [Column; 10] = [
     col("name", Kind::Text, true),
     col("q", Kind::Text, false),
     col("set", Kind::Enum, false),
     col("cond", Kind::Enum, false),
     col("lang", Kind::Enum, false),
     col("foil", Kind::Enum, false),
-    col("market", Kind::Enum, true),
     col("old", Kind::Number, true),
     col("new", Kind::Number, true),
     col("rule", Kind::Text, true),
@@ -191,7 +178,6 @@ fn key(row: &ChangeRow, column: &str) -> Key {
         "cond" => text(&row.condition),
         "lang" => text(&row.language),
         "foil" => flag(row.foil),
-        "market" => text(row.market.code()),
         "old" => row.from.map_or(Key::None, Key::Cents),
         "new" => row.to.map_or(Key::None, Key::Cents),
         "rule" => match row.rule.as_deref() {
@@ -207,7 +193,6 @@ fn allowed(column: &str, value: &str) -> bool {
     match column {
         "cond" => Condition::from_code(value).is_some(),
         "lang" => Language::from_code(value).is_some(),
-        "market" => Market::from_code(value).is_some(),
         "foil" => matches!(value, "1" | "0"),
         "blocked" => value == "1",
         _ => true,
@@ -306,12 +291,7 @@ pub fn arrange(
     match ordering(params, &sortable) {
         None => {
             if by_default {
-                rows.sort_by(|a, b| {
-                    a.name
-                        .to_lowercase()
-                        .cmp(&b.name.to_lowercase())
-                        .then(a.market.code().cmp(b.market.code()))
-                });
+                rows.sort_by_key(|r| r.name.to_lowercase());
             }
             rows
         }
@@ -432,14 +412,13 @@ pub fn run_with_changes(conn: &Connection, id: i64) -> Result<Option<(Value, Vec
         .optional()?;
     let Some(run) = run else { return Ok(None) };
     let mut stmt = conn.prepare(
-        "SELECT c.id, c.listing_id, c.item_pk, c.name, c.set_code, c.condition, c.language, c.foil, c.market, \
+        "SELECT c.id, c.listing_id, c.item_pk, c.name, c.set_code, c.condition, c.language, c.foil, \
          c.old_price_cents, c.new_price_cents, COALESCE(r.name, c.rule_name), COALESCE(f.name, c.floor_rule_name), \
          c.blocked_by_floor FROM repricing_change c LEFT JOIN repricing_rule r ON r.id = c.rule_id \
          LEFT JOIN repricing_rule f ON f.id = c.floor_rule_id WHERE c.run_id = ?1",
     )?;
     let rows = stmt
         .query_map([id], |r| {
-            let market: String = r.get(8)?;
             let some = |s: Option<String>| s.filter(|s| !s.is_empty());
             Ok(ChangeRow {
                 id: r.get(0)?,
@@ -450,12 +429,11 @@ pub fn run_with_changes(conn: &Connection, id: i64) -> Result<Option<(Value, Vec
                 condition: r.get(5)?,
                 language: r.get(6)?,
                 foil: r.get(7)?,
-                market: Market::from_code(&market).unwrap_or(Market::Cardmarket),
-                from: r.get(9)?,
-                to: r.get(10)?,
-                rule: some(r.get(11)?),
-                floor_rule: some(r.get(12)?),
-                blocked: r.get(13)?,
+                from: r.get(8)?,
+                to: r.get(9)?,
+                rule: some(r.get(10)?),
+                floor_rule: some(r.get(11)?),
+                blocked: r.get(12)?,
             })
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -465,16 +443,8 @@ pub fn run_with_changes(conn: &Connection, id: i64) -> Result<Option<(Value, Vec
 // ---- ad-hoc ----
 
 pub fn adhoc_row(line: &AdhocLine) -> Value {
-    let by_market = |prices: &[(Market, Option<i64>)]| -> Value {
-        Value::Object(
-            prices
-                .iter()
-                .map(|(m, p)| (m.code().to_owned(), cents(*p)))
-                .collect(),
-        )
-    };
     json!({
-        "item_id": line.item_id, "name": line.name, "now": by_market(&line.now), "new": by_market(&line.new),
+        "item_id": line.item_id, "name": line.name, "now": cents(line.now), "new": cents(line.new),
         "note": line.note,
     })
 }

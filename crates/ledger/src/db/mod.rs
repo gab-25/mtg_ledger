@@ -16,6 +16,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/0006_scan.sql")),
         M::up(include_str!("migrations/0007_rules_without_game.sql")),
         M::up(include_str!("migrations/0008_printing_prices.sql")),
+        M::up(include_str!("migrations/0009_without_cardmarket.sql")),
     ])
 }
 

@@ -27,7 +27,6 @@ pub const CSV_COLUMNS: [&str; 7] = [
     "margin_pct",
     "days_to_sell",
 ];
-const MARKETS: [&str; 2] = ["cm", "ct"];
 
 // ---- saturating decimal arithmetic ----
 
@@ -128,7 +127,6 @@ impl Line {
 #[derive(Debug, Clone)]
 pub struct Counted {
     pub order_id: i64,
-    pub market: String,
     /// Upper-case country code, "" when unknown.
     pub country: String,
     pub net: Decimal,
@@ -166,7 +164,6 @@ pub fn day_range(start: NaiveDate, to: NaiveDate) -> (String, String) {
 
 struct RawOrder {
     id: i64,
-    market: String,
     country: String,
     total: Option<i64>,
     net: Option<i64>,
@@ -202,7 +199,7 @@ pub(crate) fn counted_with(
     args: Vec<Sql>,
 ) -> Result<Vec<Counted>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT o.id, o.market, o.ship_country_code, o.total_cents, o.net_cents, o.market_fee_cents, \
+        "SELECT o.id, o.ship_country_code, o.total_cents, o.net_cents, o.market_fee_cents, \
                 s.postage_cost_cents, o.paid_at \
          FROM \"order\" o LEFT JOIN shipment s ON s.order_id = o.id \
          WHERE {filter} ORDER BY o.paid_at, o.id"
@@ -212,24 +209,22 @@ pub(crate) fn counted_with(
             Ok((
                 r.get::<_, i64>(0)?,
                 r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
+                r.get(2)?,
                 r.get(3)?,
                 r.get(4)?,
                 r.get(5)?,
-                r.get(6)?,
-                r.get::<_, Option<String>>(7)?,
+                r.get::<_, Option<String>>(6)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut orders = Vec::new();
-    for (id, market, country, total, net, fee, postage, paid) in raw {
+    for (id, country, total, net, fee, postage, paid) in raw {
         let Some(paid) = paid else { continue };
         let paid_at = instant(&paid).ok_or_else(|| {
             crate::Error::Source(format!("order {id}: unreadable paid_at '{paid}'"))
         })?;
         orders.push(RawOrder {
             id,
-            market,
             country,
             total,
             net,
@@ -307,7 +302,6 @@ pub(crate) fn counted_with(
         let share = total(keep.iter().map(|&i| share_of(i)));
         out.push(Counted {
             order_id: o.id,
-            market: o.market,
             country: o.country.to_uppercase(),
             net: mul(net, share),
             fee: mul(Decimal::from(o.fee.unwrap_or(0)), share),
@@ -336,23 +330,12 @@ pub(crate) fn counted_with(
     Ok(out)
 }
 
-/// The orders paid in `[from, to)` (UTC as `day_range` writes it), canceled and merged ones left out; `market`
-/// restricts them to one market.
-pub fn counted_orders(
-    conn: &Connection,
-    from: &str,
-    to: &str,
-    market: Option<&str>,
-) -> Result<Vec<Counted>> {
-    let mut filter =
-        "o.state NOT IN ('canceled','closed') AND datetime(o.paid_at) >= ? AND datetime(o.paid_at) < ?"
-            .to_owned();
-    let mut args = vec![Sql::Text(from.to_owned()), Sql::Text(to.to_owned())];
-    if let Some(m) = market.filter(|m| !m.is_empty()) {
-        filter.push_str(" AND o.market = ?");
-        args.push(Sql::Text(m.to_owned()));
-    }
-    counted_with(conn, &filter, args)
+/// The orders paid in `[from, to)` (UTC as `day_range` writes it), canceled and merged ones left out.
+pub fn counted_orders(conn: &Connection, from: &str, to: &str) -> Result<Vec<Counted>> {
+    let filter =
+        "o.state NOT IN ('canceled','closed') AND datetime(o.paid_at) >= ? AND datetime(o.paid_at) < ?";
+    let args = vec![Sql::Text(from.to_owned()), Sql::Text(to.to_owned())];
+    counted_with(conn, filter, args)
 }
 
 // ---- the sets table ----
@@ -549,20 +532,6 @@ fn weeks(counted: &[Counted], start: NaiveDate, to: NaiveDate) -> Vec<Value> {
         .collect()
 }
 
-fn by_market(counted: &[Counted], whole: Decimal) -> Vec<Value> {
-    MARKETS
-        .iter()
-        .map(|market| {
-            let cs: Vec<&Counted> = counted.iter().filter(|c| c.market == *market).collect();
-            let net = total(cs.iter().map(|c| c.net));
-            let (gross, lines_net) = profit(cs.iter().flat_map(|c| c.lines.iter()));
-            json!({"market": market, "share_pct": pct_json(net, whole), "net_sales": money(net),
-                   "orders": cs.len(), "fees": money(total(cs.iter().map(|c| c.fee))),
-                   "margin_pct": gross.map_or(Value::Null, |g| pct_json(g, lines_net))})
-        })
-        .collect()
-}
-
 fn by_country(counted: &[Counted]) -> Vec<Value> {
     let mut counts: BTreeMap<&str, i64> = BTreeMap::new();
     for c in counted {
@@ -584,18 +553,17 @@ pub fn report(
     conn: &Connection,
     start: NaiveDate,
     to: NaiveDate,
-    market: Option<&str>,
     params: &HashMap<String, String>,
 ) -> Result<Value> {
     let (from_utc, to_utc) = day_range(start, to);
-    let counted = counted_orders(conn, &from_utc, &to_utc, market)?;
+    let counted = counted_orders(conn, &from_utc, &to_utc)?;
     let days = (to - start).num_days() + 1;
     let prev_to = start.pred_opt().unwrap_or(start);
     let prev_from = prev_to
         .checked_sub_signed(Duration::days(days - 1))
         .unwrap_or(NaiveDate::MIN);
     let (prev_start_utc, prev_end_utc) = day_range(prev_from, prev_to);
-    let prev = counted_orders(conn, &prev_start_utc, &prev_end_utc, market)?;
+    let prev = counted_orders(conn, &prev_start_utc, &prev_end_utc)?;
 
     let net = total(counted.iter().map(|c| c.net));
     let lines: Vec<&Line> = counted.iter().flat_map(|c| c.lines.iter()).collect();
@@ -627,7 +595,6 @@ pub fn report(
             "net_profit": money(sub(sub(net, postage), goods)),
         },
         "weeks": weeks(&counted, start, to),
-        "by_market": by_market(&counted, net),
         "by_set": table.iter().map(SetRow::to_json).collect::<Vec<_>>(),
         "by_country": by_country(&counted),
     }))
@@ -638,10 +605,9 @@ pub fn sets_csv_rows(
     conn: &Connection,
     start: NaiveDate,
     to: NaiveDate,
-    market: Option<&str>,
 ) -> Result<Vec<Vec<String>>> {
     let (from_utc, to_utc) = day_range(start, to);
-    let counted = counted_orders(conn, &from_utc, &to_utc, market)?;
+    let counted = counted_orders(conn, &from_utc, &to_utc)?;
     let rows = sets(conn, &counted, &HashMap::new())?;
     Ok(rows
         .iter()

@@ -7,7 +7,6 @@ import { deleteRule, getPreview, getRules, reorderRules, runRepricing, updateRul
 import { TableFoot } from "../components/DataTable";
 import { PageHead } from "../components/Header";
 import { PencilIcon, TrashIcon } from "../components/icons";
-import MarketBadge, { marketName } from "../components/MarketBadge";
 import PageState from "../components/PageState";
 import Pager from "../components/Pager";
 import StatusPill, { type Tone } from "../components/StatusPill";
@@ -16,14 +15,13 @@ import { cn } from "@/lib/utils";
 import { euro, intcomma, pluralize } from "../format";
 import { DIALOG_STATE, useDialogParam } from "../hooks/useDialogParam";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
-import { MARKETS } from "./MarketFilter";
 import { BackToRules, ChangesTable, deltaTone, signedEuro } from "./RepricingHistoryPage";
 import RuleDialog, { conditionText, KIND_LABEL, RULES_KEY, Switch, thenText } from "./RuleDialog";
 
 const KIND_TONE: Record<Rule["kind"], Tone> = { price: "info", floor: "warn", over_time: "off" };
 
 const SUBTITLE =
-  "Automatic prices for your Cardmarket and CardTrader listings, worked out in MTG Ledger and checked against floors. Changed prices go out with the next sync.";
+  "Automatic prices for your CardTrader listings, worked out in MTG Ledger and checked against floors. Changed prices go out with the next sync.";
 
 /** "2,140 listings · last run moved 61 prices · blocked 37 price drops last run". */
 export function statsText(r: Rule): string {
@@ -105,11 +103,6 @@ function RuleCard({ rule: r, index, rules }: { rule: Rule; index: number; rules:
       <div className="flex min-w-0 flex-grow flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold">{r.name}</span>
-          {r.markets === "all" ? (
-            <span className="rounded-sm border border-line-hover px-[7px] py-px text-[11.5px] font-semibold whitespace-nowrap text-text-3">All markets</span>
-          ) : (
-            <MarketBadge market={r.markets} full />
-          )}
           <StatusPill tone={KIND_TONE[r.kind]}>{KIND_LABEL[r.kind]}</StatusPill>
         </div>
         <div className="flex flex-wrap items-center gap-1.5 text-[12.5px]" aria-label="Rule">
@@ -170,7 +163,7 @@ function PreviewAside() {
       <div className="flex flex-col gap-1 border-b border-line p-4">
         <h2 id="preview-title" className="m-0 text-sm font-semibold">Preview</h2>
         <span className="text-[12.5px] text-muted-foreground">
-          Runs when you press Run now, and on each market at every sync, once its prices are read.
+          Runs when you press Run now, and at every sync, once its prices are read.
         </span>
       </div>
       {p ? <PreviewBody p={p} /> : (
@@ -190,7 +183,6 @@ function PreviewAside() {
 
 function PreviewBody({ p }: { p: RepricingPreview }) {
   const t = p.totals;
-  const byMarket = MARKETS.map((m) => `${intcomma(t.by_market[m] ?? 0)} on ${marketName(m)}`).join(", ");
   return (
     <>
       <dl aria-label="Preview totals" className="m-0 grid grid-cols-2 gap-3 border-b border-line px-4 py-3.5">
@@ -199,16 +191,14 @@ function PreviewBody({ p }: { p: RepricingPreview }) {
         <Total label="Lowered" value={intcomma(t.lowered)} tone="bad" />
         <Total label="Stock value" value={signedEuro(t.value_delta)} tone={deltaTone(t.value_delta)} />
         <span className="col-span-full text-xs text-muted-foreground">
-          {byMarket}
-          {t.blocked > 0 && ` · ${intcomma(t.blocked)} price ${pluralize(t.blocked, "drop", "drops")} held by floors`}
+          {t.blocked > 0 ? `${intcomma(t.blocked)} price ${pluralize(t.blocked, "drop", "drops")} held by floors` : "No price drop held by floors"}
         </span>
       </dl>
       <h3 className="mx-4 mt-3 mb-1 text-xs font-semibold tracking-[.05em] text-text-3 uppercase">Biggest changes</h3>
       {p.biggest.length ? (
         <ul aria-label="Biggest changes" className="m-0 flex list-none flex-col px-4 py-0">
           {p.biggest.map((c) => (
-            <li key={`${c.listing_id}-${c.market}`} className="flex items-center gap-2.5 border-b border-line py-2 text-[13px] last:border-b-0">
-              <MarketBadge market={c.market} />
+            <li key={c.listing_id} className="flex items-center gap-2.5 border-b border-line py-2 text-[13px] last:border-b-0">
               <span className="min-w-0 flex-grow truncate">
                 {c.name} · {c.set_code} {c.condition}{c.foil && " foil"}
               </span>
@@ -237,7 +227,7 @@ function Total({ label, value, tone }: { label: string; value: string; tone?: "o
 
 const previewRoute = getRouteApi("/_app/repricing/preview");
 
-/** `/repricing/preview`: the whole dry run, paged, by market. */
+/** `/repricing/preview`: the whole dry run, paged. */
 export function RepricingPreviewPage() {
   useDocumentTitle("Repricing preview");
   const params = toParams(previewRoute.useSearch());

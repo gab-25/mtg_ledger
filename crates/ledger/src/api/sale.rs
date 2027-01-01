@@ -1,4 +1,4 @@
-//! `/api/listings/`: the listings of every market, an item's listings and their form, bulk pause/resume/delete.
+//! `/api/listings/`: the listings, an item's listing and its form, bulk pause/resume/delete.
 
 use std::collections::HashMap;
 
@@ -53,21 +53,13 @@ pub async fn save(
     )
 }
 
-/// `DELETE /api/listings/{item_id}/?market=`.
+/// `DELETE /api/listings/{item_id}/`.
 pub async fn delete(
     State(state): State<AppState>,
     Path(id): Path<String>,
-    Query(params): Query<HashMap<String, String>>,
 ) -> Result<Response, ApiError> {
     let id = item_id(&id)?;
-    let market = listings::parse_market(
-        params
-            .get("market")
-            .map(|m| Value::String(m.clone()))
-            .as_ref(),
-    )
-    .map_err(ApiError::Invalid)?;
-    let found = blocking(&state, move |conn| Ok(listings::delete(conn, id, market)?)).await?;
+    let found = blocking(&state, move |conn| Ok(listings::delete(conn, id)?)).await?;
     if !found {
         return Err(ApiError::NotFound);
     }

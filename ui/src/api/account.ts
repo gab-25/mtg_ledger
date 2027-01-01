@@ -26,7 +26,7 @@ export type Me = {
     copies: number;
     /** Published listings. */
     live_listings: number;
-    /** Orders to pack or being picked, every market. */
+    /** Orders to pack or being picked. */
     orders_to_pack: number;
     /** Late shipments and untracked ones past their expected date. */
     shipment_problems: number;
@@ -36,18 +36,16 @@ export type Me = {
     /** Purchase lots in the post, received or grading. */
     lots_to_process: number;
   };
-  /** The marketplaces (Cardmarket and CardTrader) and their sync state; the Sync page syncs them. */
-  markets: MarketStatus[];
+  /** The CardTrader connection and its sync state; the Sync page syncs it. */
+  connection: ConnectionStatus;
 };
 
-export type MarketStatus = {
-  code: "cm" | "ct";
-  name: string;
+export type ConnectionStatus = {
   connected: boolean;
   /** ok: last sync fine; error: last sync failed; never: connected but never synced; off: not connected. */
   status: "ok" | "error" | "never" | "off";
   last_sync: string | null;
-  /** The seller name on the market ("" or missing when unknown). */
+  /** The seller name on CardTrader ("" or missing when unknown). */
   handle?: string;
 };
 

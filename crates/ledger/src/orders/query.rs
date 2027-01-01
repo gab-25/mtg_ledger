@@ -12,7 +12,7 @@ use super::shipments::{due, due_by, today};
 use crate::collection::query::{
     add_range, day, enum_values, like_contains, marks, param, range, rome_midnight, text, Where,
 };
-use crate::domain::{Market, OrderState};
+use crate::domain::OrderState;
 use crate::money;
 use crate::Result;
 
@@ -106,7 +106,6 @@ pub fn order_badge(state: &str) -> Value {
 /// An order row as the page reads it.
 struct OrderRow {
     id: i64,
-    market: String,
     market_order_id: String,
     code: String,
     state: String,
@@ -147,7 +146,6 @@ struct OrderRow {
 fn load(r: &Row) -> rusqlite::Result<OrderRow> {
     Ok(OrderRow {
         id: r.get("id")?,
-        market: r.get("market")?,
         market_order_id: r.get("market_order_id")?,
         code: r.get("code")?,
         state: r.get("state")?,
@@ -204,7 +202,6 @@ fn row_json(o: &OrderRow, today: NaiveDate) -> Value {
     json!({
         "id": o.id,
         "code": o.code,
-        "market": o.market,
         "market_order_id": o.market_order_id,
         "packing_number": o.packing_number,
         "can_ship": o.state == "paid",
@@ -258,7 +255,7 @@ fn queue_key(today: NaiveDate) -> impl Fn(&QueueRow) -> (bool, DateTime<Utc>, i6
     }
 }
 
-/// The ids of the orders to pack or being picked (every market), in to-pack order.
+/// The ids of the orders to pack or being picked, in to-pack order.
 pub fn to_pack_queue(conn: &Connection, today: NaiveDate) -> Result<Vec<i64>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT t.id, t.state, t.paid_at, t.max_shipping_days FROM ({}) t WHERE {}",
@@ -283,7 +280,7 @@ pub fn next_after(queue: &[i64], id: i64) -> Option<i64> {
     Some(*others.get(position).unwrap_or(&others[0]))
 }
 
-/// Orders to pack or being picked, every market (the sidebar's `orders_to_pack`).
+/// Orders to pack or being picked (the sidebar's `orders_to_pack`).
 pub fn to_pack_count(conn: &Connection) -> Result<i64> {
     Ok(conn.query_row(
         &format!(
@@ -299,27 +296,16 @@ pub fn to_pack_count(conn: &Connection) -> Result<i64> {
 /// `(paid_at, max_shipping_days, state)` of an order.
 pub type PackRow = (Option<String>, Option<i64>, String);
 
-/// `(paid_at, max_shipping_days, state)` of the orders to pack or being picked (of one market when given).
-pub fn to_pack_rows(conn: &Connection, market: Option<&str>) -> Result<Vec<PackRow>> {
+/// `(paid_at, max_shipping_days, state)` of the orders to pack or being picked.
+pub fn to_pack_rows(conn: &Connection) -> Result<Vec<PackRow>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT t.paid_at, t.max_shipping_days, t.state FROM ({}) t WHERE {}{}",
+        "SELECT t.paid_at, t.max_shipping_days, t.state FROM ({}) t WHERE {}",
         base_sql(),
         tab_filter("to_pack"),
-        if market.is_some() {
-            " AND t.market = ?1"
-        } else {
-            ""
-        }
     ))?;
-    let map = |r: &Row| Ok((r.get(0)?, r.get(1)?, r.get(2)?));
-    let rows = match market {
-        Some(m) => stmt
-            .query_map([m], map)?
-            .collect::<std::result::Result<_, _>>()?,
-        None => stmt
-            .query_map([], map)?
-            .collect::<std::result::Result<_, _>>()?,
-    };
+    let rows = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<std::result::Result<_, _>>()?;
     Ok(rows)
 }
 
@@ -337,13 +323,6 @@ fn filters(params: &HashMap<String, String>) -> Where {
     let code = param(params, "code");
     if !code.is_empty() {
         w.add(like("code"), [text(&like_contains(code))]);
-    }
-    let markets = enum_values(params, "market", |v| Market::from_code(v).is_some());
-    if !markets.is_empty() {
-        w.add(
-            format!("t.market IN ({})", marks(markets.len())),
-            markets.iter().map(|v| text(v)),
-        );
     }
     let buyer = param(params, "buyer");
     if !buyer.is_empty() {
@@ -391,7 +370,6 @@ fn order_sql(params: &HashMap<String, String>) -> Option<String> {
     };
     let expr = match name {
         "code" => "t.code",
-        "market" => "t.market",
         "buyer" => "t.buyer_username",
         "items" => "t.items_count",
         "value" => "t.total_cents",
@@ -408,16 +386,9 @@ fn count(conn: &Connection, sql: &str, args: Vec<Sql>) -> Result<i64> {
     Ok(conn.query_row(sql, rusqlite::params_from_iter(args.iter()), |r| r.get(0))?)
 }
 
-fn stats(conn: &Connection, market: Option<&str>, today: NaiveDate) -> Result<Value> {
-    let mut plain = Where::default();
-    if let Some(m) = market {
-        plain.add("market = ?", [text(m)]);
-    }
+fn stats(conn: &Connection, today: NaiveDate) -> Result<Value> {
     let on = |extra: &str, extra_args: Vec<Sql>| {
-        let mut w = Where {
-            clauses: plain.clauses.clone(),
-            params: plain.params.clone(),
-        };
+        let mut w = Where::default();
         w.add(extra, extra_args);
         w
     };
@@ -472,12 +443,11 @@ fn stats(conn: &Connection, market: Option<&str>, today: NaiveDate) -> Result<Va
     }))
 }
 
-fn orders_synced_at(conn: &Connection, market: Option<&str>) -> Result<Option<String>> {
+fn orders_synced_at(conn: &Connection) -> Result<Option<String>> {
     Ok(conn
         .query_row(
-            "SELECT MAX(orders_synced_at) FROM market_connection \
-             WHERE orders_synced_at IS NOT NULL AND (?1 IS NULL OR market = ?1)",
-            [market],
+            "SELECT MAX(orders_synced_at) FROM market_connection WHERE orders_synced_at IS NOT NULL",
+            [],
             |r| r.get(0),
         )
         .optional()?
@@ -493,7 +463,6 @@ pub fn list(conn: &Connection, params: &HashMap<String, String>) -> Result<Value
     if !TABS.iter().any(|(key, _)| *key == tab) {
         tab = "to_pack";
     }
-    let market = Some(param(params, "market")).filter(|m| Market::from_code(m).is_some());
     let today = today();
     let w = filters(params);
     let mut tabs = Vec::new();
@@ -539,10 +508,9 @@ pub fn list(conn: &Connection, params: &HashMap<String, String>) -> Result<Value
         .collect();
     Ok(json!({
         "tab": tab,
-        "market": market.unwrap_or(""),
-        "stats": stats(conn, market, today)?,
+        "stats": stats(conn, today)?,
         "tabs": tabs,
-        "orders_synced_at": orders_synced_at(conn, market)?,
+        "orders_synced_at": orders_synced_at(conn)?,
         "results": results,
     }))
 }
@@ -733,7 +701,7 @@ pub fn pick_list(conn: &Connection, ids: &[i64]) -> Result<Value> {
         let Some(order) = load_order(conn, id)? else {
             continue;
         };
-        orders.push(json!({"id": order.id, "code": order.code, "market": order.market}));
+        orders.push(json!({"id": order.id, "code": order.code}));
         for l in lines(conn, id)? {
             let key = match l.item_id {
                 Some(item) => format!("item:{item}"),

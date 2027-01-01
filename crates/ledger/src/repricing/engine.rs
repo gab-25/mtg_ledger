@@ -1,12 +1,12 @@
 //! The repricing engine: what price the user's rules give one listing. Pure (no database).
 //!
 //! Order of evaluation of one listing ([`evaluate`]):
-//! 1. the first rule of kind price or over_time (in the order given) that applies to it (its markets and every
-//!    condition match, and its reference has a value) sets the candidate price; without one the price stays the
+//! 1. the first rule of kind price or over_time (in the order given) that applies to it (every condition
+//!    matches, and its reference has a value) sets the candidate price; without one the price stays the
 //!    current one (or the fallback when there is none: the listing's market price);
 //! 2. every floor rule that applies raises it to its floor (the highest wins);
 //! 3. hold_below_cost: never below the item's cost;
-//! 4. the market minimum (Cardmarket 0.02, CardTrader 0.01);
+//! 4. the market minimum (CardTrader 0.01);
 //! 5. rounding last, to the winning rule's step (else the seller's): to the nearest step, or up when a floor, the
 //!    cost or the market minimum is binding, so the result never goes back under it.
 //!
@@ -20,21 +20,12 @@ use std::cmp::Ordering;
 use rust_decimal::Decimal;
 use serde_json::Value;
 
-use crate::domain::{Market, RuleKind, RuleMarkets, RuleReference};
+use crate::domain::{RuleKind, RuleReference};
 
 /// The seller's step when nothing else says, in cents.
 pub const DEFAULT_STEP_CENTS: i64 = 5;
-/// The smallest price each market takes, in cents.
-pub const MARKET_MINIMUM_CENTS: [(Market, i64); 2] =
-    [(Market::Cardmarket, 2), (Market::CardTrader, 1)];
-
-/// The smallest price `market` takes, in cents.
-pub fn market_minimum(market: Market) -> i64 {
-    MARKET_MINIMUM_CENTS
-        .iter()
-        .find(|(m, _)| *m == market)
-        .map_or(1, |(_, c)| *c)
-}
+/// The smallest price CardTrader takes, in cents.
+pub const MINIMUM_PRICE_CENTS: i64 = 1;
 
 /// Condition field -> the operators it takes.
 pub const CONDITION_OPS: &[(&str, &[&str])] = &[
@@ -44,7 +35,6 @@ pub const CONDITION_OPS: &[(&str, &[&str])] = &[
     ("set", &["in"]),
     ("foil", &["eq"]),
     ("is_product", &["eq"]),
-    ("both_markets", &["eq"]),
     ("cost_known", &["eq"]),
     ("market", &["gte", "lte", "between"]),
     ("listed_days", &["gte", "lte"]),
@@ -100,7 +90,6 @@ impl Ord for Ratio {
 pub struct Refs {
     pub market: Option<i64>,
     pub cost: Option<i64>,
-    pub other_market: Option<i64>,
     pub current: Option<i64>,
 }
 
@@ -109,7 +98,6 @@ impl Refs {
         match reference {
             RuleReference::Market => self.market,
             RuleReference::Cost => self.cost,
-            RuleReference::OtherMarket => self.other_market,
             RuleReference::Current => self.current,
         }
     }
@@ -121,7 +109,6 @@ pub struct Rule {
     pub id: i64,
     pub name: String,
     pub kind: RuleKind,
-    pub markets: RuleMarkets,
     pub conditions: Vec<Value>,
     pub reference: RuleReference,
     /// Hundredths of a percent: 12.50% is 1250.
@@ -140,7 +127,6 @@ impl Rule {
             id,
             name: name.to_string(),
             kind,
-            markets: RuleMarkets::All,
             conditions: Vec::new(),
             reference: RuleReference::Market,
             adjust_pct_hundredths: 0,
@@ -155,7 +141,6 @@ impl Rule {
 /// What the rules can see of one listing (or of a listing to create, for a quote).
 #[derive(Debug, Clone)]
 pub struct Facts {
-    pub market: Market,
     pub rarity: String,
     pub condition: String,
     pub language: String,
@@ -167,7 +152,6 @@ pub struct Facts {
     pub listed_days: Option<i64>,
     /// Days since the last over-time step, `None` when never stepped.
     pub last_step_days: Option<i64>,
-    pub both_markets: bool,
 }
 
 impl Facts {
@@ -327,7 +311,6 @@ pub fn condition_matches(cond: &Value, facts: &Facts) -> bool {
         let actual = match name {
             "foil" => facts.foil,
             "is_product" => facts.is_product,
-            "both_markets" => facts.both_markets,
             "cost_known" => facts.cost().is_some(),
             _ => return false,
         };
@@ -363,14 +346,9 @@ pub fn condition_matches(cond: &Value, facts: &Facts) -> bool {
     }
 }
 
-/// The rule's markets include the listing's and every condition holds (none: any listing).
+/// Every condition of the rule holds (none: any listing).
 pub fn rule_matches(rule: &Rule, facts: &Facts) -> bool {
-    let market_ok = match rule.markets {
-        RuleMarkets::All => true,
-        RuleMarkets::Cardmarket => facts.market == Market::Cardmarket,
-        RuleMarkets::CardTrader => facts.market == Market::CardTrader,
-    };
-    market_ok && rule.conditions.iter().all(|c| condition_matches(c, facts))
+    rule.conditions.iter().all(|c| condition_matches(c, facts))
 }
 
 /// An over-time rule takes a step once listed for `interval_days`, then every `interval_days` after the last.
@@ -489,7 +467,7 @@ pub fn evaluate(
         }
     }
     outcome.blocked_by_floor = raised > price;
-    let minimum = Ratio::cents(market_minimum(facts.market));
+    let minimum = Ratio::cents(MINIMUM_PRICE_CENTS);
     if raised < minimum {
         raised = minimum;
     }

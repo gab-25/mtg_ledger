@@ -8,7 +8,7 @@ use super::engine::Rule;
 use super::forms::{RuleForm, RuleValues};
 use super::repricer::RuleStats;
 use crate::collection::timestamp;
-use crate::domain::{RuleKind, RuleMarkets, RuleReference};
+use crate::domain::{RuleKind, RuleReference};
 use crate::money;
 use crate::Result;
 
@@ -21,8 +21,7 @@ pub struct StoredRule {
     pub values: RuleValues,
 }
 
-const COLUMNS: &str =
-    "id, name, position, kind, markets, conditions, reference, adjust_pct_hundredths, \
+const COLUMNS: &str = "id, name, position, kind, conditions, reference, adjust_pct_hundredths, \
      adjust_abs_cents, round_to, interval_days, enabled, draft, created_at, updated_at";
 
 fn bad(column: &str, value: &str) -> rusqlite::Error {
@@ -35,7 +34,6 @@ fn bad(column: &str, value: &str) -> rusqlite::Error {
 
 fn stored(r: &rusqlite::Row) -> rusqlite::Result<StoredRule> {
     let kind: String = r.get("kind")?;
-    let markets: String = r.get("markets")?;
     let reference: String = r.get("reference")?;
     let conditions: String = r.get("conditions")?;
     Ok(StoredRule {
@@ -46,7 +44,6 @@ fn stored(r: &rusqlite::Row) -> rusqlite::Result<StoredRule> {
         values: RuleValues {
             name: r.get("name")?,
             kind: RuleKind::from_code(&kind).ok_or_else(|| bad("kind", &kind))?,
-            markets: RuleMarkets::from_code(&markets).ok_or_else(|| bad("markets", &markets))?,
             conditions: match serde_json::from_str(&conditions) {
                 Ok(Value::Array(a)) => a,
                 _ => return Err(bad("conditions", &conditions)),
@@ -90,7 +87,7 @@ impl StoredRule {
         let v = &self.values;
         json!({
             "id": self.id, "name": v.name, "position": self.position, "kind": v.kind.code(),
-            "markets": v.markets.code(), "conditions": v.conditions, "reference": v.reference.code(),
+            "conditions": v.conditions, "reference": v.reference.code(),
             "adjust_pct": money::to_api(Some(v.adjust_pct)), "adjust_abs": money::to_api(Some(v.adjust_abs)),
             "round_to": v.round_to, "interval_days": v.interval_days, "enabled": v.enabled, "draft": v.draft,
             "created_at": self.created_at, "updated_at": self.updated_at,
@@ -103,7 +100,6 @@ impl RuleValues {
     /// The values as an engine rule that applies (enabled, not draft) under `id`.
     pub fn engine_rule(&self, id: i64) -> Rule {
         let mut rule = Rule::new(id, &self.name, self.kind);
-        rule.markets = self.markets;
         rule.conditions = self.conditions.clone();
         rule.reference = self.reference;
         rule.adjust_pct_hundredths = self.adjust_pct;
@@ -185,11 +181,11 @@ pub fn create(conn: &Connection, form: &RuleForm) -> Result<i64> {
         let v = &form.values;
         let now = timestamp();
         conn.execute(
-            "INSERT INTO repricing_rule(name, position, kind, markets, conditions, reference, adjust_pct_hundredths, \
+            "INSERT INTO repricing_rule(name, position, kind, conditions, reference, adjust_pct_hundredths, \
              adjust_abs_cents, round_to, interval_days, enabled, draft, created_at, updated_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13)",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)",
             params![
-                v.name, last + 1, v.kind.code(), v.markets.code(), Value::Array(v.conditions.clone()).to_string(),
+                v.name, last + 1, v.kind.code(), Value::Array(v.conditions.clone()).to_string(),
                 v.reference.code(), v.adjust_pct, v.adjust_abs, v.round_to, v.interval_days, v.enabled, v.draft, now
             ],
         )?;
@@ -206,11 +202,11 @@ pub fn update(conn: &Connection, id: i64, form: &RuleForm) -> Result<()> {
     atomic(conn, || {
         let v = &form.values;
         conn.execute(
-            "UPDATE repricing_rule SET name = ?2, kind = ?3, markets = ?4, conditions = ?5, reference = ?6, \
-             adjust_pct_hundredths = ?7, adjust_abs_cents = ?8, round_to = ?9, interval_days = ?10, enabled = ?11, \
-             draft = ?12, updated_at = ?13 WHERE id = ?1",
+            "UPDATE repricing_rule SET name = ?2, kind = ?3, conditions = ?4, reference = ?5, \
+             adjust_pct_hundredths = ?6, adjust_abs_cents = ?7, round_to = ?8, interval_days = ?9, enabled = ?10, \
+             draft = ?11, updated_at = ?12 WHERE id = ?1",
             params![
-                id, v.name, v.kind.code(), v.markets.code(), Value::Array(v.conditions.clone()).to_string(),
+                id, v.name, v.kind.code(), Value::Array(v.conditions.clone()).to_string(),
                 v.reference.code(), v.adjust_pct, v.adjust_abs, v.round_to, v.interval_days, v.enabled, v.draft,
                 timestamp()
             ],

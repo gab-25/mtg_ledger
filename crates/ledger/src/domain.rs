@@ -57,14 +57,6 @@ code_enum!(Language {
     Ru => ("RU", "Russian"),
 });
 
-code_enum!(
-    /// A marketplace sold on.
-    Market {
-        Cardmarket => ("cm", "Cardmarket"),
-        CardTrader => ("ct", "CardTrader"),
-    }
-);
-
 code_enum!(ListingStatus {
     Published => ("published", "Published"),
     ToPublish => ("to_publish", "To publish"),
@@ -133,20 +125,10 @@ code_enum!(
 );
 
 code_enum!(
-    /// Markets a repricing rule applies to.
-    RuleMarkets {
-        All => ("all", "All markets"),
-        Cardmarket => ("cm", "Cardmarket"),
-        CardTrader => ("ct", "CardTrader"),
-    }
-);
-
-code_enum!(
     /// The price a repricing rule starts from.
     RuleReference {
         Market => ("market", "Market (lowest offer)"),
         Cost => ("cost", "Cost"),
-        OtherMarket => ("other_market", "Price on the other market"),
         Current => ("current", "Current price"),
     }
 );
@@ -183,9 +165,6 @@ mod tests {
         for l in Language::ALL {
             assert_eq!(Language::from_code(l.code()), Some(*l));
         }
-        for m in Market::ALL {
-            assert_eq!(Market::from_code(m.code()), Some(*m));
-        }
         for s in ListingStatus::ALL {
             assert_eq!(ListingStatus::from_code(s.code()), Some(*s));
         }
@@ -195,7 +174,6 @@ mod tests {
         assert_eq!(ScanStatus::Saved.label(), "Saved");
         assert_eq!(Language::ALL.len(), 10);
         assert_eq!(Language::Zhs.label(), "Chinese (S)");
-        assert_eq!(Market::ALL.len(), 2);
         assert_eq!(ListingStatus::ToPublish.label(), "To publish");
     }
 
@@ -218,11 +196,7 @@ mod tests {
     fn repricing_enums_codes_and_labels() {
         assert_eq!(RuleKind::from_code("over_time"), Some(RuleKind::OverTime));
         assert_eq!(RuleKind::OverTime.label(), "Over time");
-        assert_eq!(RuleMarkets::from_code("all"), Some(RuleMarkets::All));
-        assert_eq!(
-            RuleReference::OtherMarket.label(),
-            "Price on the other market"
-        );
+        assert_eq!(RuleReference::from_code("other_market"), None);
         assert_eq!(RunTrigger::from_code("sync"), Some(RunTrigger::Sync));
         assert_eq!(RunTrigger::Adhoc.label(), "Ad-hoc reprice");
         assert_eq!(RuleReference::from_code("nope"), None);

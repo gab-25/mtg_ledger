@@ -14,14 +14,12 @@ import {
   type BulkFields, type Collection, type CollectionRow, type InventoryView, type SavedView,
 } from "../api/collection";
 import { getLocations } from "../api/locations";
-import type { ListingStatus, Market } from "../api/sale";
+import type { ListingStatus } from "../api/sale";
 import DataTable, { TableFoot, type FilterSpec } from "../components/DataTable";
 import type { ExtraChip } from "../components/table/ActiveFilters";
 import { Errors } from "../components/Field";
 import { Filters } from "../components/Filters";
 import FoilTag from "../components/FoilTag";
-import MarketBadge, { marketName } from "../components/MarketBadge";
-import type { MarketReading } from "../components/MarketPrices";
 import { DownloadIcon, PlusIcon, ScanIcon, UploadIcon } from "../components/icons";
 import SearchBox from "../components/SearchBox";
 import StatusPill, { tabClass, type Tone as PillTone } from "../components/StatusPill";
@@ -44,8 +42,6 @@ import { ScanStartDialog } from "../screens/StartScreen";
 import { IMPORT_PARAM, ImportDialog } from "./ImportPage";
 import ItemDialog, { LOCATIONS_KEY } from "./ItemDialog";
 import ListingDialog from "./ListingDialog";
-import { MARKETS } from "./MarketFilter";
-import { listingOn, MarketChecks } from "./RepriceDialog";
 
 /** A euro amount with cents, or a dash for none. */
 const money = (value: string | null) => (value === null ? "—" : euro(value, 2));
@@ -59,32 +55,12 @@ function signed(pct: number, digits: number) {
 
 type Tone = "danger" | "ok" | "warn" | undefined;
 
-/** A listing's price against its market's price: the percentage, and its tone (danger under it, ok above it, as the
+/** A listing's price against its market price: the percentage, and its tone (danger under it, ok above it, as the
  * server's below_market); null when either is missing. */
 export function vsMarket(price: string | null, market: string | null): { text: string; tone: Tone } | null {
   if (price === null || market === null || Number(market) <= 0) return null;
   const pct = ((Number(price) - Number(market)) / Number(market)) * 100;
   return { text: signed(pct, 1), tone: pct < 0 ? "danger" : pct > 0 ? "ok" : undefined };
-}
-
-/** One market of a row: its active listing's price, the market price read there, and the gap between the two. */
-export type MarketLine = {
-  market: Market;
-  price: string | null;
-  reading: MarketReading | null;
-  delta: ReturnType<typeof vsMarket>;
-};
-
-/** The row's markets (listed on, or read on), in the markets' order: each listing is compared with its own market's
- * price, never with another market's. */
-export function marketLines(r: Pick<CollectionRow, "listings" | "market">): MarketLine[] {
-  return MARKETS.flatMap((m) => {
-    const listing = listingOn(r, m);
-    const reading = r.market.find((x) => x.market === m) ?? null;
-    if (!listing && !reading) return [];
-    const price = listing?.price ?? null;
-    return [{ market: m, price, reading, delta: vsMarket(price, reading?.price ?? null) }];
-  });
 }
 
 /** A percentage the server computed ("-10.0", "50"), signed as shown, with its tone (danger under 0, ok over it). */
@@ -108,19 +84,16 @@ const STATUS_STATES: Record<Exclude<ListingStatus, "sold">, { label: string; ton
   error: { label: "Error", tone: "bad" },
 };
 
-/** One market's listing of a row, as the Listing column shows it. */
-export type ListingState = { market: Market; label: string; tone: PillTone };
+/** The row's listing, as the Listing column shows it. */
+export type ListingState = { label: string; tone: PillTone };
 
-/** The row's listings, one per market it is on (in the markets' order): Live, Paused, To publish, Error, or Underpriced
- * when an active listing is priced under its own market's price (the Listings' Underpriced tab, as the server's
- * below_market); none when it is not listed. */
-export function listingStates(r: Pick<CollectionRow, "listings" | "market">): ListingState[] {
-  return marketLines(r).flatMap((line) => {
-    const listing = listingOn(r, line.market);
-    if (!listing || listing.status === "sold") return [];
-    const under = listing.status !== "error" && line.delta?.tone === "danger";
-    return [{ market: line.market, ...(under ? { label: "Underpriced", tone: "warn" as const } : STATUS_STATES[listing.status]) }];
-  });
+/** The row's listing: Live, Paused, To publish, Error, or Underpriced when it is priced under its market price (the
+ * Listings' Underpriced tab, as the server's below_market); null when it is not listed. */
+export function listingState(r: Pick<CollectionRow, "listing" | "market_reading">): ListingState | null {
+  const listing = r.listing;
+  if (!listing || listing.status === "sold") return null;
+  const under = listing.status !== "error" && vsMarket(listing.price, r.market_reading?.price ?? null)?.tone === "danger";
+  return under ? { label: "Underpriced", tone: "warn" } : STATUS_STATES[listing.status];
 }
 
 /** The condition as a small outlined code, its name on hover; a dash for products. */
@@ -387,7 +360,7 @@ function EmptyInventory({ openImport, onScan }: {
       <h2 id="empty-title" className="m-0 text-xl font-semibold">No stock yet</h2>
       <p className="m-0 max-w-[460px] text-sm leading-normal text-muted-foreground">
         Bring in what you already sell. MTG Ledger matches every copy to the catalog, prices it against the market
-        and keeps quantities in sync with Cardmarket and CardTrader.
+        and keeps quantities in sync with CardTrader.
       </p>
       <div className="mt-2.5 grid w-full max-w-[840px] gap-3 grid-cols-3">
         <PlainLink from={FROM} to="." search={openImport} state={DIALOG_STATE} resetScroll={false}
@@ -405,7 +378,7 @@ function EmptyInventory({ openImport, onScan }: {
   );
 }
 
-/** The KPI strip: one bordered box split in cells. The stock as a warehouse: the prices on the markets are the Listings'. */
+/** The KPI strip: one bordered box split in cells. The stock as a warehouse: the prices on CardTrader are the Listings'. */
 function Kpis({ stats }: { stats: Collection["stats"] }) {
   const listed = stats.total ? `${((stats.for_sale / stats.total) * 100).toFixed(1)}%` : "—";
   return (
@@ -538,20 +511,15 @@ function ViewDialog({ query, view, close }: { query: string; view: "new" | Saved
   );
 }
 
-/** The Listing cell: a market tag and the state of each listing (Not listed when none); a link to the listing dialog
+/** The Listing cell: the state of the listing (Not listed when none); a link to the listing dialog
  * (`?sell=`). The prices against the market are the Listings' page. */
 function ListingLink({ row: r }: { row: CollectionRow }) {
   const sell = useDialogParam("sell");
-  const states = listingStates(r);
+  const state = listingState(r);
   return (
     <PlainLink from={FROM} to="." search={sell.open(r.id)} state={DIALOG_STATE} resetScroll={false} title={`Listing of ${r.name}`}
       className="inline-flex items-center gap-2.5 text-xs whitespace-nowrap text-foreground no-underline hover:text-brand">
-      {states.length === 0 ? <StatusPill tone="off">Not listed</StatusPill> : states.map((s) => (
-        <span key={s.market} data-market={s.market} className="inline-flex items-center gap-1">
-          <MarketBadge market={s.market} />
-          <StatusPill tone={s.tone}><span className="sr-only">{marketName(s.market)}: </span>{s.label}</StatusPill>
-        </span>
-      ))}
+      {state ? <StatusPill tone={state.tone}>{state.label}</StatusPill> : <StatusPill tone="off">Not listed</StatusPill>}
     </PlainLink>
   );
 }
@@ -719,33 +687,31 @@ function BulkBar({ rows, onDone }: { rows: CollectionRow[]; onDone: () => void }
       </span>
       <div className="ml-auto flex flex-wrap gap-1.5">
         <Button variant="primary" size="sm" className="min-h-8 rounded-[5px] px-3 text-[12.5px]" disabled={run.isPending}
-          onClick={() => setDialog("list")}>List on…</Button>
+          onClick={() => setDialog("list")}>List for sale</Button>
         <Button size="sm" className={btn} disabled={run.isPending} onClick={() => setDialog("move")}>Move location</Button>
         <Button size="sm" className={btn} disabled={run.isPending} onClick={confirmDelete}>Delete</Button>
       </div>
       <ListPrompt key={`list-${dialog}`} open={dialog === "list"} count={ids.length} pending={run.isPending} close={() => setDialog(null)}
-        submit={(markets) => act({ action: "list", markets })} />
+        submit={() => act({ action: "list" })} />
       <MovePrompt key={dialog ?? ""} open={dialog === "move"} count={ids.length} pending={run.isPending} close={() => setDialog(null)}
         submit={(value) => act({ action: "set_location", location: value.trim() })} />
     </div>
   );
 }
 
-/** "List on…": the markets to list the selected items on, at the price the repricing rules quote (unpriced when none
+/** "List for sale": puts the selected items on sale at the price the repricing rules quote (unpriced when none
  * does: the next sync prices them from the market). */
 function ListPrompt({ open, count, pending, close, submit }: {
-  open: boolean; count: number; pending: boolean; close: () => void; submit: (markets: Market[]) => void;
+  open: boolean; count: number; pending: boolean; close: () => void; submit: () => void;
 }) {
-  const [markets, setMarkets] = useState<Market[]>(["ct"]);
   return (
     <Dialog open={open} onOpenChange={(o) => !o && close()}>
       {open && (
-        <DialogContent title="List on…"
-          description={`List ${count} ${pluralize(count, "item", "items")} on the markets you choose, at the price your rules set, or priced at the next sync from the market.`}>
-          <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); submit(markets); }}>
-            <MarketChecks value={markets} onChange={setMarkets} />
+        <DialogContent title="List for sale"
+          description={`List ${count} ${pluralize(count, "item", "items")} for sale, at the price your rules set, or priced at the next sync from the market.`}>
+          <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); submit(); }}>
             <div className={BUTTON_GROUP}>
-              <Button type="submit" variant="primary" disabled={pending || markets.length === 0}>List</Button>
+              <Button type="submit" variant="primary" disabled={pending}>List</Button>
               <Button type="button" variant="ghost" onClick={close}>Cancel</Button>
             </div>
           </form>

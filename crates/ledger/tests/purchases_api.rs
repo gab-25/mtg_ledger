@@ -314,14 +314,14 @@ async fn filters_and_ordering() {
 }
 
 #[tokio::test]
-async fn list_unlisted() {
+async fn purchase_list_without_markets() {
     let f = figures().await;
     cost_rule(&f.h).await;
     let (status, body) =
         f.h.send(
             "POST",
             &format!("/api/purchases/{}/list/", f.id),
-            Some(json!({"markets": ["cm", "ct"]})),
+            Some(json!({})),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -333,6 +333,10 @@ async fn list_unlisted() {
         .map(|m| m["level"].as_str().unwrap())
         .collect();
     assert_eq!(levels, ["success", "warning"]);
+    assert_eq!(
+        body["messages"][0]["text"],
+        format!("Listed 2 items of {}.", f.code)
+    );
     let rows: Vec<(String, Option<i64>, i64, String)> = f.h.db.with(|c| {
         let mut s = c.prepare(
             "SELECT market, price_cents, quantity, status FROM listing WHERE item_id = ?1 ORDER BY market",
@@ -345,20 +349,19 @@ async fn list_unlisted() {
     .unwrap();
     assert_eq!(
         rows,
-        [
-            ("cm".to_owned(), Some(100), 3, "to_publish".to_owned()),
-            ("ct".to_owned(), Some(100), 3, "to_publish".to_owned())
-        ]
+        [("ct".to_owned(), Some(100), 3, "to_publish".to_owned())]
     );
-    let (status, _) =
+    // a markets field from an old client is ignored; everything is listed now
+    let (status, body) =
         f.h.send(
             "POST",
             &format!("/api/purchases/{}/list/", f.id),
-            Some(json!({})),
+            Some(json!({"markets": ["cm"]})),
         )
         .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    let _ = (&f.code, f.ragavan);
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["count"], 0);
+    let _ = f.ragavan;
 }
 
 #[tokio::test]
@@ -369,7 +372,7 @@ async fn nothing_to_list_warns() {
         .send(
             "POST",
             &format!("/api/purchases/{id}/list/"),
-            Some(json!({"markets": ["cm"]})),
+            Some(json!({})),
         )
         .await;
     assert_eq!(status, StatusCode::OK);
@@ -392,7 +395,7 @@ async fn lot_list_waits_for_price() {
         .send(
             "POST",
             &format!("/api/purchases/{id}/list/"),
-            Some(json!({"markets": ["cm"]})),
+            Some(json!({})),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -404,7 +407,7 @@ async fn lot_list_waits_for_price() {
     let price = |item: i64| -> (Option<i64>, String) {
         h.db.with(|c| {
             Ok(c.query_row(
-                "SELECT price_cents, status FROM listing WHERE item_id = ?1 AND market = 'cm'",
+                "SELECT price_cents, status FROM listing WHERE item_id = ?1 AND market = 'ct'",
                 [item],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )?)

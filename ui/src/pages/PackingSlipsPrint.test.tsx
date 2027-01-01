@@ -13,7 +13,7 @@ const BUSINESS = { shop_name: "Northgate Cards" };
 
 function order(over: Partial<OrderDetail> = {}): OrderDetail {
   return {
-    id: 5, code: "1184 2207", market: "cm", market_order_id: "5", packing_number: null, can_ship: true, buyer_username: "jweber", buyer_name: "Jonas Weber",
+    id: 5, code: "1184 2207", market_order_id: "5", packing_number: null, can_ship: true, buyer_username: "jweber", buyer_name: "Jonas Weber",
     via_cardtrader_zero: false, ship_city: "Berlin", ship_country_code: "DE", shipping_method: "Tracked letter", tracked: true, size: 3, sent_at: null,
     paid_at: "2026-11-20T10:00:00Z", total: "199.35", items_total: "194.40", shipping_cost: "4.95", market_fee: "9.72", net: "189.63",
     badge: { label: "Paid", tone: "pending" }, stage: "packed", due: "ok", due_by: null, picked_count: 3, items_count: 3, packed_at: null,
@@ -32,7 +32,7 @@ describe("PackingSlipsPrint", () => {
   it("prints one slip per order: shop name, buyer, items by location, totals (no invoice)", async () => {
     vi.mocked(api.getSlips).mockResolvedValue({
       business: BUSINESS,
-      orders: [order(), order({ id: 6, code: "88410", market: "ct", net: null, items_total: null, shipping_cost: null, market_fee: null, total: "12.00", address_lines: [] })],
+      orders: [order(), order({ id: 6, code: "88410", net: null, items_total: null, shipping_cost: null, market_fee: null, total: "12.00", address_lines: [] })],
     });
     renderPage("/orders/print?ids=5,6,x");
     const [first, second] = await screen.findAllByRole("article");
@@ -40,7 +40,7 @@ describe("PackingSlipsPrint", () => {
     expect(screen.queryByRole("navigation", { name: "Main navigation" })).not.toBeInTheDocument(); // no layout
     expect(screen.getByRole("heading", { level: 1, name: "Packing slips" })).toBeInTheDocument();
     expect(first).toHaveAccessibleName("Packing slip #1184 2207");
-    for (const text of ["Northgate Cards", "Cardmarket order #1184 2207", "Paid 20 Nov 2026", "Hauptstr. 5", "Tracked letter · tracked"])
+    for (const text of ["Northgate Cards", "Order #1184 2207", "Paid 20 Nov 2026", "Hauptstr. 5", "Tracked letter · tracked"])
       expect(first).toHaveTextContent(text);
     expect(first).not.toHaveTextContent("Invoice");
     const rows = within(within(first).getByRole("table")).getAllByRole("row").slice(1);
@@ -50,7 +50,7 @@ describe("PackingSlipsPrint", () => {
       ["—", "1", "Lightning BoltM10 · EX · EN", "€1.10"],
     ]);
     expect(within(first).getAllByRole("definition").map((d) => d.parentElement!.textContent)).toEqual(
-      ["Items4 copies", "Articles€194.40", "Shipping€4.95", "Total paid€199.35", "Cardmarket fee−€9.72", "Net€189.63"]);
+      ["Items4 copies", "Articles€194.40", "Shipping€4.95", "Total paid€199.35", "CardTrader fee−€9.72", "Net€189.63"]);
     expect(second).toHaveTextContent("Jonas Weber"); // no address: the buyer
     expect(within(second).getAllByRole("definition").map((d) => d.parentElement!.textContent)).toEqual(["Items4 copies", "Total€12.00"]);
 

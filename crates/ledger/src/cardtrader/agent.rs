@@ -776,7 +776,6 @@ fn to_stock_row(p: &Value) -> Option<CtStockRow> {
     Some(CtStockRow {
         row: StockRow {
             market_listing_id: id.to_string(),
-            cm_product_id: None,
             ct_blueprint_id: (blueprint_id != 0).then_some(blueprint_id),
             name: text(p.get("name_en")).trim().to_string(),
             // The export does not carry the expansion code.

@@ -18,7 +18,7 @@ function status(over: Partial<ShipStatus> = {}): ShipStatus {
 
 function orderRow(over: Partial<OrderRow>): OrderRow {
   return {
-    id: 5, code: "c5", market: "ct", market_order_id: "5", packing_number: 3, can_ship: true, buyer_username: "ada", buyer_name: "", via_cardtrader_zero: false,
+    id: 5, code: "c5", market_order_id: "5", packing_number: 3, can_ship: true, buyer_username: "ada", buyer_name: "", via_cardtrader_zero: false,
     ship_city: "Torino", ship_country_code: "IT", shipping_method: "Letter", tracked: false, size: 2, sent_at: null,
     paid_at: null, total: "12.34", items_total: null, shipping_cost: null, market_fee: null, net: null, badge: { label: "To ship", tone: "pending" },
     stage: "to_pack", due: "ok", due_by: null, picked_count: 0, items_count: 2, packed_at: null, issue_note: "",
@@ -27,8 +27,8 @@ function orderRow(over: Partial<OrderRow>): OrderRow {
 }
 
 const ORDERS = [
-  orderRow({ id: 1, code: "1960", market: "cm", market_order_id: "m1", buyer_name: "Lucie Martin", ship_country_code: "FR", shipping_method: "Tracked letter", tracked: true }),
-  orderRow({ id: 2, code: "88410", market: "ct", market_order_id: "m2", buyer_username: "sofia", ship_country_code: "SE", shipping_method: "Standard letter" }),
+  orderRow({ id: 1, code: "1960", market_order_id: "m1", buyer_name: "Lucie Martin", ship_country_code: "FR", shipping_method: "Tracked letter", tracked: true }),
+  orderRow({ id: 2, code: "88410", market_order_id: "m2", buyer_username: "sofia", ship_country_code: "SE", shipping_method: "Standard letter" }),
 ];
 
 function Harness({ onShipped = vi.fn() }: { onShipped?: () => void }) {
@@ -52,7 +52,7 @@ describe("ShipDialog", () => {
     expect(first).toHaveTextContent("#1960");
     expect(first).toHaveTextContent("Lucie Martin · FR");
     expect(first).toHaveTextContent("Tracked letter · tracked");
-    expect(within(first).getByLabelText("Cardmarket")).toHaveAttribute("data-market", "cm");
+    expect(within(first).queryByLabelText("Cardmarket")).not.toBeInTheDocument();
     expect(within(first).getByRole("textbox", { name: "Tracking number for #1960" })).toHaveAttribute("placeholder", "Scan or type tracking");
     expect(within(first).getByRole("textbox")).toBeRequired();
     expect(second).toHaveTextContent("sofia · SE");
@@ -68,7 +68,7 @@ describe("ShipDialog", () => {
     const onShipped = vi.fn();
     vi.mocked(shipApi.startShip).mockResolvedValueOnce(status({
       done: 2, total: 2,
-      results: [{ id: 1, market: "cm", ok: true, error: null }, { id: 2, market: "ct", ok: false, error: "Not signed in" }],
+      results: [{ id: 1, ok: true, error: null }, { id: 2, ok: false, error: "Not signed in" }],
     }));
     const dialog = renderDialog(onShipped);
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Tracking number for #1960" }), " RR 4471 ");
@@ -82,7 +82,7 @@ describe("ShipDialog", () => {
     expect(within(first).getByRole("textbox")).toBeDisabled();
 
     // Try again sends only the failed one.
-    vi.mocked(shipApi.startShip).mockResolvedValueOnce(status({ done: 1, total: 1, results: [{ id: 2, market: "ct", ok: true, error: null }] }));
+    vi.mocked(shipApi.startShip).mockResolvedValueOnce(status({ done: 1, total: 1, results: [{ id: 2, ok: true, error: null }] }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
     expect(await within(dialog).findByText("2 orders marked as shipped.")).toBeInTheDocument();
     expect(shipApi.startShip).toHaveBeenLastCalledWith([{ id: 2, tracking_code: "" }]);
@@ -93,9 +93,9 @@ describe("ShipDialog", () => {
 
   it("follows the job every second while it runs", async () => {
     vi.mocked(shipApi.startShip).mockResolvedValueOnce(status({ state: "running", done: 0, total: 2 }));
-    vi.mocked(shipApi.getShip).mockResolvedValueOnce(status({ state: "running", done: 1, total: 2, results: [{ id: 1, market: "cm", ok: true, error: null }] }))
+    vi.mocked(shipApi.getShip).mockResolvedValueOnce(status({ state: "running", done: 1, total: 2, results: [{ id: 1, ok: true, error: null }] }))
       .mockResolvedValueOnce(status({
-        done: 2, total: 2, results: [{ id: 1, market: "cm", ok: true, error: null }, { id: 2, market: "ct", ok: true, error: null }],
+        done: 2, total: 2, results: [{ id: 1, ok: true, error: null }, { id: 2, ok: true, error: null }],
       }));
     const dialog = renderDialog();
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Tracking number for #1960" }), "RR1");
@@ -127,11 +127,11 @@ describe("ShipDialog", () => {
   });
 
   it("busy explains a sync is running", async () => {
-    vi.mocked(shipApi.startShip).mockRejectedValueOnce(new ApiError("A sync or shipment is running for this market.", 409, "busy"));
+    vi.mocked(shipApi.startShip).mockRejectedValueOnce(new ApiError("A sync or shipment is running.", 409, "busy"));
     const dialog = renderDialog();
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Tracking number for #1960" }), "RR1");
     await userEvent.click(within(dialog).getByRole("button", { name: "Confirm shipment" }));
-    expect(await within(dialog).findByText("A sync of Cardmarket and CardTrader is running: try again when it ends.")).toBeInTheDocument();
+    expect(await within(dialog).findByText("A sync is running: try again when it ends.")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Confirm shipment" })).toBeEnabled();
   });
 
@@ -143,15 +143,15 @@ describe("ShipDialog", () => {
     expect(await within(dialog).findByText("A shipment is already running.")).toBeInTheDocument();
   });
 
-  it("asks to log in when the market window needs the user", async () => {
+  it("asks to fix the token when the sync needs the user", async () => {
     vi.mocked(shipApi.startShip).mockResolvedValueOnce(status({
       done: 2, total: 2, needs_user: true,
-      results: [{ id: 1, market: "cm", ok: false, error: "Not logged in" }, { id: 2, market: "ct", ok: true, error: null }],
+      results: [{ id: 1, ok: false, error: "Not logged in" }, { id: 2, ok: true, error: null }],
     }));
     const dialog = renderDialog();
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Tracking number for #1960" }), "RR1");
     await userEvent.click(within(dialog).getByRole("button", { name: "Confirm shipment" }));
-    expect(await within(dialog).findByText("Log in or confirm you're human in the Cardmarket window, then try again.")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Fix the CardTrader token in Settings, then try again.")).toBeInTheDocument();
     expect(within(dialog).getByText("Failed: Not logged in")).toBeInTheDocument();
   });
 

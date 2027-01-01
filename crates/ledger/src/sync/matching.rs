@@ -1,4 +1,4 @@
-//! Matching helpers shared by both markets' lookups, the offers a price is read from and the lookup counts.
+//! Matching helpers shared by the lookups, the offers a price is read from and the lookup counts.
 //!
 //! The folding is the market agents' (NFKD without marks, apostrophes unified, lower case), not `text::fold`'s: names
 //! must compare as the agents compare them.
@@ -136,9 +136,7 @@ pub fn certain<T: Clone>(tiers: &[Vec<T>], expansion_of: impl Fn(&T) -> String) 
 /// The ids a lookup learned for a listing, reported with its result (`Partial<ChangeResult>` of the extension).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Learned {
-    pub cm_product_id: Option<i64>,
     pub ct_blueprint_id: Option<i64>,
-    pub cm_expansion_name: Option<String>,
 }
 
 /// Adds what was learned to the ok results, never overwriting a field the result has.
@@ -150,14 +148,8 @@ pub fn with_learned(
         .into_iter()
         .map(|mut r| {
             if let (true, Some(extra)) = (r.ok, learned.get(&r.listing_id)) {
-                if r.cm_product_id.is_none() {
-                    r.cm_product_id = extra.cm_product_id;
-                }
                 if r.ct_blueprint_id.is_none() {
                     r.ct_blueprint_id = extra.ct_blueprint_id;
-                }
-                if r.cm_expansion_name.is_none() {
-                    r.cm_expansion_name = extra.cm_expansion_name.clone();
                 }
             }
             r

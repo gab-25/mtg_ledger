@@ -15,9 +15,7 @@ use serde_json::{json, Value};
 use super::collection::blocking;
 use super::{ApiError, AppState};
 use crate::collection::items::FieldErrors;
-use crate::domain::Market;
 use crate::purchases::{self, LotForm};
-use crate::sale::listings;
 
 /// The largest attachment.
 pub const ATTACHMENT_MAX_BYTES: usize = 10 * 1024 * 1024;
@@ -309,26 +307,16 @@ pub async fn delete_attachment(
 
 // ---- listing ----
 
-/// `POST /api/purchases/{id}/list/`: the lot's unlisted items on `markets`.
+/// `POST /api/purchases/{id}/list/`: the lot's unlisted items.
 pub async fn list_lot(
     State(state): State<AppState>,
     Path(id): Path<String>,
-    bytes: Bytes,
 ) -> Result<Response, ApiError> {
     let id = id_of(&id)?;
-    let body = body_of(&bytes);
-    let (code, markets, listed, waiting) = blocking(&state, move |conn| {
+    let (code, listed, waiting) = blocking(&state, move |conn| {
         let lot = purchases::lot(conn, id)?.ok_or(ApiError::NotFound)?;
-        let mut errors = FieldErrors::new();
-        let markets: Vec<Market> = listings::markets_field(&body, "markets", &mut errors);
-        if markets.is_empty() && errors.is_empty() {
-            purchases::markets_required(&mut errors);
-        }
-        if !errors.is_empty() {
-            return Err(ApiError::Invalid(errors));
-        }
-        let (listed, waiting) = purchases::list_unlisted(conn, id, &markets)?;
-        Ok((lot.code, markets, listed, waiting))
+        let (listed, waiting) = purchases::list_unlisted(conn, id)?;
+        Ok((lot.code, listed, waiting))
     })
     .await?;
     if listed == 0 {
@@ -341,14 +329,9 @@ pub async fn list_lot(
             json!({"count": 0}),
         ));
     }
-    let places: Vec<&str> = markets.iter().map(|m| m.label()).collect();
     let mut messages = vec![message(
         "success",
-        format!(
-            "Listed {} of {code} on {}.",
-            plural(listed, "item"),
-            places.join(" and ")
-        ),
+        format!("Listed {} of {code}.", plural(listed, "item")),
     )];
     if waiting > 0 {
         messages.push(message(

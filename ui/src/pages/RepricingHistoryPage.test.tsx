@@ -52,7 +52,7 @@ describe("RepricingHistoryPage", () => {
     vi.mocked(api.getRun).mockResolvedValue({
       ...run({ trigger: "adhoc" }),
       results: [{ listing_id: 9, item_id: 90, name: "Mana Crypt", set_code: "EMA", condition: "NM", language: "EN", foil: false,
-        market: "cm", from: "159.00", to: "164.60", rule: "High value: match trend", floor_rule: null, blocked_by_floor: false }],
+        from: "159.00", to: "164.60", rule: "High value: match trend", floor_rule: null, blocked_by_floor: false }],
       count: 486, page: 1, num_pages: 10,
     });
     renderPage("/repricing/history/7");
@@ -63,7 +63,7 @@ describe("RepricingHistoryPage", () => {
     const figures = screen.getByLabelText("Run figures");
     expect(figures).toHaveTextContent("Changes486Raised173Lowered313Value delta+€1,212.40Blocked by floors37");
     const rows = within(screen.getByRole("region", { name: "Changes" })).getAllByRole("row");
-    expect(rows[1]).toHaveTextContent("Mana CryptEMA · NM · ENCM€159.00€164.60High value: match trend");
+    expect(rows[1]).toHaveTextContent("Mana CryptEMA · NM · EN€159.00€164.60High value: match trend");
     expect(screen.getByText("Showing 1 of 486")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Next" })).toHaveAttribute("href", "/repricing/history/7?page=2");
   });
@@ -96,7 +96,7 @@ describe("URL", () => {
 
 const change = (over: Partial<api.PriceChange> = {}): api.PriceChange => ({
   listing_id: 9, item_id: 90, name: "Mana Crypt", set_code: "EMA", condition: "NM", language: "EN", foil: false,
-  market: "cm", from: "159.00", to: "164.60", rule: "High value: match trend", floor_rule: null, blocked_by_floor: false, ...over,
+  from: "159.00", to: "164.60", rule: "High value: match trend", floor_rule: null, blocked_by_floor: false, ...over,
 });
 
 describe("column sort and filters", () => {

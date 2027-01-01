@@ -146,7 +146,7 @@ async fn fixtures() -> Fx {
         sheoldred,
         counterspell,
     };
-    let a = fx.order("cm", at(2), 5000, Some(500), None, "paid", "IT");
+    let a = fx.order("ct", at(2), 5000, Some(500), None, "paid", "IT");
     fx.line(a, sheoldred, 2000, 2, Some(at(10)));
     fx.line(a, counterspell, 1000, 1, None);
     exec(
@@ -159,7 +159,7 @@ async fn fixtures() -> Fx {
     fx.orphan_line(b, Some(3000), 1);
     let c = fx.order("ct", at(3), 9900, None, None, "canceled", "");
     fx.line(c, counterspell, 9900, 1, None);
-    let d = fx.order("cm", at(40), 2000, None, Some(2000), "paid", "");
+    let d = fx.order("ct", at(40), 2000, None, Some(2000), "paid", "");
     fx.line(d, counterspell, 2000, 1, None);
     fx
 }
@@ -197,15 +197,6 @@ async fn kpis_and_range() {
 async fn breakdowns() {
     let fx = fixtures().await;
     let data = fx.report("").await;
-    assert_eq!(
-        data["by_market"],
-        json!([
-            {"market": "cm", "share_pct": "100.0", "net_sales": "45.00", "orders": 1, "fees": "5.00",
-             "margin_pct": "55.6"},
-            {"market": "ct", "share_pct": "0.0", "net_sales": "0.00", "orders": 0, "fees": "0.00",
-             "margin_pct": null},
-        ])
-    );
     let sets = data["by_set"].as_array().unwrap();
     let head: Vec<_> = sets
         .iter()
@@ -296,12 +287,9 @@ async fn set_table_columns_filter_and_sort() {
 #[tokio::test]
 async fn filters() {
     let mut fx = fixtures().await;
-    // only on cm so far
-    assert_eq!(fx.report("market=ct").await["kpis"]["net_sales"], "0.00");
     let e = fx.order("ct", at(1), 1500, None, Some(1500), "paid", "FR");
     let cs = fx.counterspell;
     fx.line(e, cs, 1500, 1, None);
-    assert_eq!(fx.report("market=ct").await["kpis"]["net_sales"], "15.00");
     let all = fx.report("").await;
     assert_eq!(
         (
@@ -354,9 +342,9 @@ async fn listed_share_of_a_mixed_order() {
 async fn order_line_without_listing_does_not_count() {
     let mut fx = fixtures().await;
     // no price on any line: no listing, nothing counted; an order with no lines at all as well
-    let x = fx.order("cm", at(1), 1000, None, Some(1000), "paid", "");
+    let x = fx.order("ct", at(1), 1000, None, Some(1000), "paid", "");
     fx.orphan_line(x, None, 2);
-    fx.order("cm", at(1), 1000, None, Some(1000), "paid", "");
+    fx.order("ct", at(1), 1000, None, Some(1000), "paid", "");
     let data = fx.report("").await;
     assert_eq!(data["kpis"]["orders"], 1);
     assert_eq!(data["kpis"]["net_sales"], "45.00");
@@ -365,7 +353,7 @@ async fn order_line_without_listing_does_not_count() {
         json!([{"code": "IT", "orders": 1, "share_pct": "100.0"}])
     );
     // a priceless counted line shares the order evenly
-    let y = fx.order("cm", at(1), 1000, None, Some(1000), "paid", "");
+    let y = fx.order("ct", at(1), 1000, None, Some(1000), "paid", "");
     fx.orphan_line(y, None, 1);
     let (sh, cs) = (fx.sheoldred, fx.counterspell);
     fx.line(y, sh, 0, 1, None);
@@ -384,11 +372,11 @@ async fn huge_quantities_do_not_overflow() {
     let mut fx = fixtures().await;
     let (sh, cs) = (fx.sheoldred, fx.counterspell);
     let big = item(&fx.h, COUNTERSPELL, i64::MAX, Some(9_999_999_999));
-    let x = fx.order("cm", at(1), 100, None, Some(100), "paid", "");
+    let x = fx.order("ct", at(1), 100, None, Some(100), "paid", "");
     for it in [sh, cs, big] {
         fx.line(x, it, 9_999_999_999, i64::MAX, None);
     }
-    for market in ["", "cm"] {
+    for market in ["", "cm", "ct"] {
         let data = fx.report(&format!("market={market}")).await;
         let net: f64 = data["kpis"]["net_sales"].as_str().unwrap().parse().unwrap();
         assert!(net >= 45.0, "{net}");
@@ -417,7 +405,8 @@ async fn net_profit_without_costs() {
     let e = fx.order("ct", at(1), 1500, None, Some(1500), "paid", "");
     let cs = fx.counterspell;
     fx.line(e, cs, 1500, 1, None);
-    let kpis = fx.report("market=ct").await["kpis"].clone();
+    let day = (today() - Duration::days(1)).to_string();
+    let kpis = fx.report(&format!("from={day}&to={day}")).await["kpis"].clone();
     assert_eq!(
         (
             &kpis["gross_profit"],
@@ -437,11 +426,7 @@ async fn net_profit_without_costs() {
 #[tokio::test]
 async fn validation() {
     let fx = fixtures().await;
-    for q in [
-        "from=2026-12-01&to=2026-11-01",
-        "from=tomorrow",
-        "market=ebay",
-    ] {
+    for q in ["from=2026-12-01&to=2026-11-01", "from=tomorrow"] {
         let (status, body) = fx.h.get_raw(&format!("/api/reports/?{q}"), true).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{q}: {body}");
         let (status, _) =
@@ -483,4 +468,23 @@ async fn sets_csv() {
     // not signed in
     let (status, _, _) = fx.h.get_bytes("/api/reports/sets.csv", false).await;
     assert_ne!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn reports_have_no_market_breakdown() {
+    let fx = fixtures().await;
+    assert!(fx.report("").await.get("by_market").is_none());
+}
+
+#[tokio::test]
+async fn reports_ignore_market_param() {
+    let fx = fixtures().await;
+    let plain = fx.report("").await;
+    for q in ["market=xx", "market=cm", "market=ct"] {
+        assert_eq!(fx.report(q).await, plain, "{q}");
+    }
+    let (status, _, _) =
+        fx.h.get_bytes("/api/reports/sets.csv?market=xx", true)
+            .await;
+    assert_eq!(status, StatusCode::OK);
 }

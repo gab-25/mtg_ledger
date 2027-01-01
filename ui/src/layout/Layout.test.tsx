@@ -99,13 +99,10 @@ describe("Layout", () => {
     }
   });
 
-  it("the footer shows Settings (no user), the marketplaces' sync and the UI version (not the API's), no price guide date", async () => {
+  it("the footer shows Settings (no user), CardTrader's sync and the UI version (not the API's), no price guide date", async () => {
     mockMe({
       ...me({}, { username: "gab" }),
-      markets: [
-        { code: "ct", name: "CardTrader", connected: true, status: "ok", last_sync: "2026-11-23T08:00:00Z", handle: "" },
-        { code: "cm", name: "Cardmarket", connected: true, status: "error", last_sync: null, handle: "" },
-      ],
+      connection: { connected: true, status: "ok", last_sync: "2026-11-23T08:00:00Z", handle: "" },
     });
     renderPage("/catalog");
     const nav = await screen.findByRole("navigation", { name: "Main navigation" });
@@ -113,32 +110,30 @@ describe("Layout", () => {
     expect(within(nav).queryByText(/@gab/)).toBeNull();
     const ct = within(nav).getByText("CardTrader synced").parentElement!;
     expect(ct).toHaveAttribute("data-status", "ok");
-    expect(within(ct).getByLabelText("CardTrader")).toHaveTextContent("CT");
-    expect(within(nav).getByText("Cardmarket sync error").parentElement).toHaveAttribute("data-status", "error");
+    expect(nav).not.toHaveTextContent(/Cardmarket/);
     expect(within(nav).queryByText(/Price guide/)).toBeNull();
     expect(within(nav).getByText(`MTG Ledger · v${__UI_VERSION__}`)).toBeInTheDocument();
     expect(__UI_VERSION__).toMatch(/^\d+\.\d+\.\d+$/);
     expect(within(nav).queryByText(/API/)).toBeNull();
   });
 
-  it("a marketplace not connected or never synced says so", async () => {
+  it("CardTrader not connected or never synced says so", async () => {
     mockMe(me());
     const { unmount } = renderPage("/catalog");
     let nav = await screen.findByRole("navigation", { name: "Main navigation" });
     expect(within(nav).getByText("CardTrader not connected")).toBeInTheDocument();
-    expect(within(nav).getByText("Cardmarket not connected")).toBeInTheDocument();
     unmount();
-    mockMe({ ...me(), markets: [{ code: "ct", name: "CardTrader", connected: true, status: "never", last_sync: null, handle: "" }] });
+    mockMe({ ...me(), connection: { connected: true, status: "never", last_sync: null, handle: "" } });
     renderPage("/catalog");
     nav = await screen.findByRole("navigation", { name: "Main navigation" });
     expect(within(nav).getByText("CardTrader never synced")).toBeInTheDocument();
   });
 
-  it("the market rows have no Sync: the markets are synced from the Sync page", async () => {
+  it("the CardTrader row has no Sync: it is synced from the Sync page", async () => {
     mockMe(me());
     renderPage("/catalog");
     const nav = await screen.findByRole("navigation", { name: "Main navigation" });
-    expect(within(nav).getByText(/^Cardmarket /)).toBeInTheDocument();
+    expect(within(nav).getByText(/^CardTrader /)).toBeInTheDocument();
     expect(within(nav).queryByRole("button", { name: /^Sync / })).toBeNull();
     expect(within(nav).queryByRole("link", { name: /^Sync / })).toBeNull();
   });

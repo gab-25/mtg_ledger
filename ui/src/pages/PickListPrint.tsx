@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { getPickList } from "../api/orders";
 import FoilTag from "../components/FoilTag";
-import MarketBadge from "../components/MarketBadge";
 import PageState from "../components/PageState";
 import { cn } from "@/lib/utils";
 import { dateTime, pluralize } from "../format";
@@ -33,8 +32,7 @@ export default function PickListPrint() {
           </div>
           <ul aria-label="Orders" className="m-0 flex max-w-[420px] list-none flex-wrap justify-end gap-x-3 gap-y-1 p-0">
             {orders.map((o) => (
-              <li key={o.id} className="flex items-center gap-1">
-                <MarketBadge market={o.market} className="print:border print:border-black print:bg-white print:text-black" />
+              <li key={o.id}>
                 <span className="font-mono">#{o.code}</span>
               </li>
             ))}

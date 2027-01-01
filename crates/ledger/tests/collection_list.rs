@@ -344,9 +344,9 @@ async fn rows_carry_the_printing_and_image_urls() {
             "in_catalog": true, "set_code": "DMU",
             "foil": true, "condition": "NM", "condition_label": "Near Mint", "language": "EN", "quantity": 2,
             "market_price": null,
-            "badge": {"label": "In collection", "tone": "neutral"}, "market": [],
+            "badge": {"label": "In collection", "tone": "neutral"}, "market_reading": null,
             "cost": "12.50", "location": "A3·12", "listing_price": null, "vs_market": null, "margin": null,
-            "listings": [], "added_at": "2026-12-20T10:00:00.000000+00:00", "lot": "PL-0412",
+            "listing": null, "added_at": "2026-12-20T10:00:00.000000+00:00", "lot": "PL-0412",
         })
     );
     for gone in [
@@ -410,11 +410,11 @@ async fn row_price_is_the_lowest_market_price() {
     let h = harness().await;
     let id = item(&h, SHEOLDRED);
     live(&h, id, "ct", 1300, Some(1275));
-    live(&h, id, "cm", 1300, Some(1400));
     // a sold and a removed listing do not count, nor does an unpriced one
     let other = item(&h, COUNTERSPELL);
     listing(&h, other, "ct", Some(100), Some(5), "sold");
-    let removed = live(&h, other, "cm", 100, Some(7));
+    let gone = item(&h, SOLITUDE);
+    let removed = live(&h, gone, "ct", 100, Some(7));
     h.db.with(|c| {
         c.execute(
             "UPDATE listing SET pending_delete = 1 WHERE id = ?1",
@@ -428,29 +428,26 @@ async fn row_price_is_the_lowest_market_price() {
     assert_eq!(r["market_price"], "12.75");
     assert!(r.get("price").is_none());
     assert_eq!(
-        r["market"],
-        json!([
-            {"market": "cm", "price": "14.00", "offers": 3, "at": "2026-12-24T08:00:00+00:00"},
-            {"market": "ct", "price": "12.75", "offers": 3, "at": "2026-12-24T08:00:00+00:00"},
-        ])
+        r["market_reading"],
+        json!({"price": "12.75", "offers": 3, "at": "2026-12-24T08:00:00+00:00"})
     );
     assert_eq!(
-        r["listings"],
-        json!([{"market": "cm", "status": "published", "price": "13.00"},
-               {"market": "ct", "status": "published", "price": "13.00"}])
+        r["listing"],
+        json!({"status": "published", "price": "13.00"})
     );
+    assert!(r.get("market").is_none() && r.get("listings").is_none());
+    assert!(row(&data, "Solitude")["listing"].is_null());
     let c = row(&data, "Counterspell");
     assert!(c["market_price"].is_null());
-    assert_eq!(c["market"], json!([]));
-    assert_eq!(c["listings"], json!([]));
+    assert!(c["market_reading"].is_null());
+    assert!(c["listing"].is_null());
     assert_eq!(c["badge"]["label"], "In collection");
 }
 
 #[tokio::test]
-async fn order_market_min_across_markets() {
+async fn order_and_range_by_market_price() {
     let h = harness().await;
     let a = item(&h, SHEOLDRED);
-    live(&h, a, "cm", 600, Some(500));
     live(&h, a, "ct", 600, Some(200));
     let b = item(&h, COUNTERSPELL);
     live(&h, b, "ct", 600, Some(300));
@@ -468,10 +465,9 @@ async fn order_market_min_across_markets() {
 }
 
 #[tokio::test]
-async fn price_range_on_lowest_listing() {
+async fn price_range_on_the_listing() {
     let h = harness().await;
     let a = item(&h, SHEOLDRED);
-    live(&h, a, "cm", 1000, None);
     live(&h, a, "ct", 400, None);
     item(&h, COUNTERSPELL); // not listed: out of any price range
     assert_eq!(h.names("price_max=4").await, ["Sheoldred, the Apocalypse"]);
@@ -484,11 +480,10 @@ async fn price_range_on_lowest_listing() {
 }
 
 #[tokio::test]
-async fn vs_market_worst_gap() {
+async fn vs_market_gap() {
     let h = harness().await;
     let a = item(&h, SHEOLDRED);
-    live(&h, a, "cm", 900, Some(1000));
-    live(&h, a, "ct", 1200, Some(1000));
+    live(&h, a, "ct", 900, Some(1000));
     let b = item(&h, COUNTERSPELL);
     live(&h, b, "ct", 1200, Some(0)); // a market price of 0: no gap
     let data = h.collection("").await;

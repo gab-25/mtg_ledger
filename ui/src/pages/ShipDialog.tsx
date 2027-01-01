@@ -1,6 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { OrderRow } from "../api/orders";
-import MarketBadge from "../components/MarketBadge";
 import StatusPill from "../components/StatusPill";
 import { useShipJob } from "../components/useShipJob";
 import { Button } from "@/components/ui/button";
@@ -17,8 +16,8 @@ type RowState = { status: "idle" | "working" | "ok" | "error"; error?: string };
 const needsTracking = (o: OrderRow) => o.tracked || o.via_cardtrader_zero;
 
 /**
- * ModalShip: marks the selected orders shipped, one after the other, from the app (a backend job drives the market
- * windows), each with its tracking code. Rows show their progress and result; the failed ones can be tried again. `onShipped` runs once a run is over (the caller clears its selection).
+ * ModalShip: marks the selected orders shipped, one after the other, from the app (a backend job calls the CardTrader
+ * API), each with its tracking code. Rows show their progress and result; the failed ones can be tried again. `onShipped` runs once a run is over (the caller clears its selection).
  */
 export default function ShipDialog({ orders, open, onOpenChange, onShipped }: {
   orders: OrderRow[]; open: boolean; onOpenChange: (open: boolean) => void; onShipped?: () => void;
@@ -28,7 +27,7 @@ export default function ShipDialog({ orders, open, onOpenChange, onShipped }: {
       {open && (
         <DialogContent
           title={`Mark ${orders.length} order${pluralize(orders.length)} as shipped`}
-          description="Add tracking where there is one. Buyers get it on Cardmarket or CardTrader as soon as you confirm."
+          description="Add tracking where there is one. Buyers get it on CardTrader as soon as you confirm."
           className="w-[min(760px,calc(100vw-48px))]"
         >
           <ShipForm orders={orders} onShipped={onShipped} />
@@ -64,10 +63,7 @@ function ShipForm({ orders, onShipped }: { orders: OrderRow[]; onShipped?: () =>
     e.preventDefault();
     if (running || missing.length || !pending.length) return;
     setInRun(new Set(pending.map((o) => o.id)));
-    const outcome = await job.run(
-      pending.map((o) => ({ id: o.id, tracking_code: (tracking[o.id] ?? "").trim() })),
-      pending.map((o) => o.market),
-    );
+    const outcome = await job.run(pending.map((o) => ({ id: o.id, tracking_code: (tracking[o.id] ?? "").trim() })));
     if (outcome.status && !outcome.aborted) onShipped?.();
   }
 
@@ -78,7 +74,7 @@ function ShipForm({ orders, onShipped }: { orders: OrderRow[]; onShipped?: () =>
       ? `${missing.length} tracking number${pluralize(missing.length)} missing (${[...new Set(missing.map((o) => o.shipping_method || "tracked"))].join(", ")}).`
       : failed && !running
         ? `${failed} order${pluralize(failed)} could not be marked as shipped: fix the problem and try again.`
-        : "Each order is marked shipped on its market from the app.";
+        : "Each order is marked shipped on CardTrader from the app.";
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-5" aria-label="Ship orders">
@@ -89,8 +85,7 @@ function ShipForm({ orders, onShipped }: { orders: OrderRow[]; onShipped?: () =>
           const id = `ship-tracking-${o.id}`;
           return (
             <li key={o.id} aria-label={`Order #${o.code}`}
-              className="grid items-center gap-x-3 gap-y-2 border-b border-line px-3.5 py-3 last:border-b-0 grid-cols-[auto_minmax(0,1fr)_140px_220px]">
-              <MarketBadge market={o.market} />
+              className="grid items-center gap-x-3 gap-y-2 border-b border-line px-3.5 py-3 last:border-b-0 grid-cols-[minmax(0,1fr)_140px_220px]">
               <span className="flex min-w-0 flex-col">
                 <span className="font-mono text-[13px] font-medium">#{o.code}</span>
                 <span className="truncate text-xs text-muted-foreground">

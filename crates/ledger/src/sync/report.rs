@@ -18,7 +18,6 @@ use super::types::{
 };
 use super::{log, mark_synced, Level};
 use crate::collection::timestamp;
-use crate::domain::Market;
 use crate::money;
 use crate::orders::{self, OrderFields, OrderLine};
 use crate::Result;
@@ -33,12 +32,12 @@ struct Listing {
     pending_delete: bool,
 }
 
-fn load_listing(conn: &Connection, market: Market, id: i64) -> Result<Option<Listing>> {
+fn load_listing(conn: &Connection, id: i64) -> Result<Option<Listing>> {
     Ok(conn
         .query_row(
             "SELECT l.id, ci.printing_id, l.status, l.quantity, l.market_listing_id, l.pending_delete \
-             FROM listing l JOIN collection_item ci ON ci.id = l.item_id WHERE l.id = ?1 AND l.market = ?2",
-            params![id, market.code()],
+             FROM listing l JOIN collection_item ci ON ci.id = l.item_id WHERE l.id = ?1 AND l.market = 'ct'",
+            [id],
             |r| {
                 Ok(Listing {
                     id: r.get(0)?,
@@ -143,25 +142,16 @@ fn preference(finishes: &str, number: &str, id: i64, foil: bool) -> (bool, bool,
 /// else the learned one; same copies), or None. An id several printings share picks by foil, then the English
 /// printing.
 fn suggest_item(conn: &Connection, row: &StockRow) -> Result<Option<i64>> {
-    let (market, id) = if let Some(id) = row.cm_product_id.filter(|i| *i != 0) {
-        (Market::Cardmarket, id)
-    } else if let Some(id) = row.ct_blueprint_id.filter(|i| *i != 0) {
-        (Market::CardTrader, id)
-    } else {
+    let Some(id) = row.ct_blueprint_id.filter(|i| *i != 0) else {
         return Ok(None);
     };
-    let column = match market {
-        Market::Cardmarket => "cm_product_id",
-        Market::CardTrader => "ct_blueprint_id",
-    };
-    let sql = format!(
+    let mut stmt = conn.prepare(
         "SELECT ci.id, p.finishes, p.number FROM collection_item ci JOIN printing p ON p.id = ci.printing_id \
-         WHERE (p.{column} = ?1 OR (p.{column} IS NULL AND EXISTS( \
-             SELECT 1 FROM market_link ml WHERE ml.printing_id = p.id AND ml.{column} = ?1))) \
+         WHERE (p.ct_blueprint_id = ?1 OR (p.ct_blueprint_id IS NULL AND EXISTS( \
+             SELECT 1 FROM market_link ml WHERE ml.printing_id = p.id AND ml.ct_blueprint_id = ?1))) \
            AND (?2 = '' OR ci.condition = ?2) AND (?3 = '' OR ci.language = ?3) AND ci.foil = ?4 \
-         ORDER BY ci.id LIMIT 50"
-    );
-    let mut stmt = conn.prepare(&sql)?;
+         ORDER BY ci.id LIMIT 50",
+    )?;
     let items = stmt
         .query_map(params![id, row.condition, row.language, row.foil], |r| {
             Ok((
@@ -178,10 +168,9 @@ fn suggest_item(conn: &Connection, row: &StockRow) -> Result<Option<i64>> {
 }
 
 /// Conflicts for the known listings that differ from the market's stock, and the stock rows not known here. A
-/// known listing's row teaches its printing the market's ids (ids only, no expansion name).
+/// known listing's row teaches its printing the market's id.
 fn reconcile(
     conn: &Connection,
-    market: Market,
     stock: &[StockRow],
     prices: &[Option<i64>],
     unreadable: &[String],
@@ -189,9 +178,9 @@ fn reconcile(
     let mut known: HashMap<String, String> = HashMap::new(); // market listing id -> printing id
     let mut stmt = conn.prepare(
         "SELECT l.market_listing_id, ci.printing_id FROM listing l JOIN collection_item ci ON ci.id = l.item_id \
-         WHERE l.market = ?1 AND l.market_listing_id != '' ORDER BY l.id",
+         WHERE l.market = 'ct' AND l.market_listing_id != '' ORDER BY l.id",
     )?;
-    for row in stmt.query_map([market.code()], |r| Ok((r.get(0)?, r.get(1)?)))? {
+    for row in stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))? {
         let (id, printing) = row?;
         known.insert(id, printing);
     }
@@ -203,11 +192,8 @@ fn reconcile(
             learn(
                 conn,
                 printing,
-                market,
                 Reported {
-                    cm_product_id: row.cm_product_id,
                     ct_blueprint_id: row.ct_blueprint_id,
-                    cm_expansion_name: None,
                 },
             )?;
         } else {
@@ -221,7 +207,7 @@ fn reconcile(
     for id in unreadable {
         remote.entry(id.clone()).or_insert((None, None));
     }
-    let conflicts = diff_listings(conn, market, &remote)?;
+    let conflicts = diff_listings(conn, &remote)?;
     Ok((conflicts, unmatched))
 }
 
@@ -373,8 +359,7 @@ fn valid_stock(stock: &[StockRow]) -> ValidStock {
 /// Returns `{applied, conflicts, orders_new, unmatched}`. The results are always applied: a malformed stock row or
 /// fee is skipped with a warning in the log; the rest happens in one transaction.
 pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
-    let market: Market = report.market.into();
-    let label = market.label();
+    let label = "CardTrader";
     let (stock, stock_prices, mut skipped, unreadable) = match report.stock.as_deref() {
         Some(stock) => {
             let (rows, prices, skipped, unreadable) = valid_stock(stock);
@@ -382,16 +367,6 @@ pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
         }
         None => (None, Vec::new(), Vec::new(), Vec::new()),
     };
-    let mut fees = Vec::new();
-    for fee in report.fees.iter().flatten() {
-        match money::parse(&fee.market_fee) {
-            Ok(cents) => fees.push((fee.market_order_id.clone(), cents)),
-            Err(e) => skipped.push(format!(
-                "fee of order {} skipped (invalid fee {:?}: {e})",
-                fee.market_order_id, fee.market_fee
-            )),
-        }
-    }
     let mut orders_to_save = Vec::new();
     for order in report.orders.iter().flatten() {
         match prepare_order(order) {
@@ -407,8 +382,8 @@ pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
     let mut failed: Vec<(String, String)> = Vec::new();
     let mut warned: Vec<(i64, String, String)> = Vec::new();
     for result in &report.results {
-        // another market's listing, or a gone one: ignored
-        let Some(listing) = load_listing(&tx, market, result.listing_id)? else {
+        // a listing not on CardTrader, or a gone one: ignored
+        let Some(listing) = load_listing(&tx, result.listing_id)? else {
             continue;
         };
         let name = || -> rusqlite::Result<String> {
@@ -433,10 +408,7 @@ pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
         learn(
             &tx,
             &listing.printing_id,
-            market,
             Reported {
-                cm_product_id: result.cm_product_id,
-                cm_expansion_name: result.cm_expansion_name.as_deref(),
                 ct_blueprint_id: result.ct_blueprint_id,
             },
         )?;
@@ -447,13 +419,12 @@ pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
 
     let mut orders_new = 0;
     for (market_order_id, fields, lines) in &orders_to_save {
-        let (_, created) = orders::save_order(&tx, market, market_order_id, fields, lines)?;
+        let (_, created) = orders::save_order(&tx, market_order_id, fields, lines)?;
         orders_new += i64::from(created);
     }
-    orders::save_fees(&tx, market, &fees)?;
 
     let (conflicts, unmatched) = match &stock {
-        Some(stock) => reconcile(&tx, market, stock, &stock_prices, &unreadable)?,
+        Some(stock) => reconcile(&tx, stock, &stock_prices, &unreadable)?,
         None => (0, Vec::new()),
     };
 
@@ -465,14 +436,13 @@ pub fn apply(conn: &Connection, report: &Report) -> Result<ReportResponse> {
         .map(|h| h.chars().take(120).collect());
     mark_synced(
         &tx,
-        market,
         Some(error).filter(|e| !e.is_empty()),
         handle.as_deref(),
     )?;
     if report.orders.is_some() {
         tx.execute(
-            "UPDATE market_connection SET orders_synced_at = ?2 WHERE market = ?1",
-            params![market.code(), timestamp()],
+            "UPDATE market_connection SET orders_synced_at = ?1 WHERE market = 'ct'",
+            [timestamp()],
         )?;
     }
 

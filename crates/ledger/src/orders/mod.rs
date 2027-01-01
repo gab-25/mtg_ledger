@@ -1,23 +1,15 @@
-//! Sale orders read from the markets: saving them with their lines, the commissions, the stock they take out of the
-//! collection and the shipments they create (`services.save_order`, `extension._save_order`/`_save_fees`/`fees_wanted`).
+//! Sale orders read from CardTrader: saving them with their lines, the commissions, the stock they take out of the
+//! collection and the shipments they create (`services.save_order`, `extension._save_order`).
 
 pub mod query;
 pub mod ship;
 pub mod shipments;
 pub mod stock;
 
-use chrono::{Duration, Utc};
 use rusqlite::{named_params, params, Connection, OptionalExtension};
 
 use crate::collection::timestamp;
-use crate::domain::{Market, OrderState};
 use crate::Result;
-
-/// Orders whose commission is read in one sync.
-pub const FEES_CAP: usize = 20;
-/// An order paid longer ago than this (days) is no longer asked for its commission (Cardmarket posts it when the
-/// order is sent).
-pub const FEES_MAX_AGE_DAYS: i64 = 60;
 
 /// The order columns a report sets. `None` in the optional-by-nature fields (email, phone, packing number, CT Zero,
 /// created at, fee, net) leaves what is stored: a market that does not know a commission never clears one learned
@@ -126,11 +118,10 @@ fn atomically<T>(conn: &Connection, f: impl FnOnce() -> Result<T>) -> Result<T> 
     }
 }
 
-/// Creates or updates the order `market_order_id` of `market` with its lines, takes the sold copies out of the
+/// Creates or updates the order `market_order_id` with its lines, takes the sold copies out of the
 /// stock once, and records its shipment once it is shipped. Returns `(order id, created)`.
 pub fn save_order(
     conn: &Connection,
-    market: Market,
     market_order_id: &str,
     fields: &OrderFields,
     lines: &[OrderLine],
@@ -138,19 +129,19 @@ pub fn save_order(
     atomically(conn, || {
         let existing: Option<i64> = conn
             .query_row(
-                "SELECT id FROM \"order\" WHERE market = ?1 AND market_order_id = ?2",
-                params![market.code(), market_order_id],
+                "SELECT id FROM \"order\" WHERE market_order_id = ?1",
+                [market_order_id],
                 |r| r.get(0),
             )
             .optional()?;
         let created = existing.is_none();
         conn.execute(
-            "INSERT INTO \"order\"(market, market_order_id, code, state, via_cardtrader_zero, buyer_username, \
+            "INSERT INTO \"order\"(market_order_id, code, state, via_cardtrader_zero, buyer_username, \
              buyer_name, buyer_email, buyer_phone, ship_name, ship_street, ship_zip, ship_city, ship_province, \
              ship_country, ship_country_code, ship_note, shipping_method, tracked, tracking_code, packing_number, \
              size, items_total_cents, shipping_cost_cents, market_fee_cents, total_cents, net_cents, currency, \
              paid_at, sent_at, created_at, raw, updated_at) \
-             VALUES (:market, :id, :code, :state, COALESCE(:ct0, 0), :buyer_username, :buyer_name, \
+             VALUES (:id, :code, :state, COALESCE(:ct0, 0), :buyer_username, :buyer_name, \
              COALESCE(:email, ''), COALESCE(:phone, ''), :ship_name, :ship_street, :ship_zip, :ship_city, \
              :ship_province, :ship_country, :ship_country_code, :ship_note, :shipping_method, :tracked, \
              :tracking_code, :packing_number, :size, :items_total, :shipping_cost, :fee, :total, :net, \
@@ -168,7 +159,7 @@ pub fn save_order(
              net_cents = COALESCE(:net, net_cents), currency = :currency, paid_at = :paid_at, \
              sent_at = :sent_at, created_at = COALESCE(:created_at, created_at), raw = :raw, updated_at = :now",
             named_params! {
-                ":market": market.code(), ":id": market_order_id, ":code": fields.code, ":state": fields.state,
+                ":id": market_order_id, ":code": fields.code, ":state": fields.state,
                 ":ct0": fields.via_cardtrader_zero, ":buyer_username": fields.buyer_username,
                 ":buyer_name": fields.buyer_name, ":email": fields.buyer_email, ":phone": fields.buyer_phone,
                 ":ship_name": fields.ship_name, ":ship_street": fields.ship_street, ":ship_zip": fields.ship_zip,
@@ -184,11 +175,11 @@ pub fn save_order(
             },
         )?;
         let order_id: i64 = conn.query_row(
-            "SELECT id FROM \"order\" WHERE market = ?1 AND market_order_id = ?2",
-            params![market.code(), market_order_id],
+            "SELECT id FROM \"order\" WHERE market_order_id = ?1",
+            [market_order_id],
             |r| r.get(0),
         )?;
-        save_lines(conn, order_id, market, lines)?;
+        save_lines(conn, order_id, lines)?;
         let (state, via_zero, applied): (String, bool, bool) = conn.query_row(
             "SELECT state, via_cardtrader_zero, stock_applied FROM \"order\" WHERE id = ?1",
             [order_id],
@@ -204,7 +195,7 @@ pub fn save_order(
 
 /// Creates or updates the lines (by market item id); a line is tied to the listing of its market id, none when that
 /// listing is gone.
-fn save_lines(conn: &Connection, order_id: i64, market: Market, lines: &[OrderLine]) -> Result<()> {
+fn save_lines(conn: &Connection, order_id: i64, lines: &[OrderLine]) -> Result<()> {
     for (position, line) in lines.iter().enumerate() {
         let item_id = if line.market_item_id.is_empty() {
             format!("line-{}", position + 1)
@@ -215,8 +206,8 @@ fn save_lines(conn: &Connection, order_id: i64, market: Market, lines: &[OrderLi
             None
         } else {
             conn.query_row(
-                "SELECT id FROM listing WHERE market = ?1 AND market_listing_id = ?2 ORDER BY id LIMIT 1",
-                params![market.code(), line.market_listing_id],
+                "SELECT id FROM listing WHERE market_listing_id = ?1 ORDER BY id LIMIT 1",
+                [&line.market_listing_id],
                 |r| r.get(0),
             )
             .optional()?
@@ -242,54 +233,6 @@ fn save_lines(conn: &Connection, order_id: i64, market: Market, lines: &[OrderLi
                 clip(&line.language, 10),
                 line.foil,
             ],
-        )?;
-    }
-    Ok(())
-}
-
-/// The market order ids of the shipped Cardmarket orders still without a commission (the order page has none: the
-/// agent reads it from Cardmarket's transactions), paid in the last `FEES_MAX_AGE_DAYS`, newest first (an order that
-/// never gets one, e.g. refunded after sending, cannot block the newer ones), at most `FEES_CAP`. Empty on
-/// CardTrader, whose orders carry their fee.
-pub fn fees_wanted(conn: &Connection, market: Market) -> Result<Vec<String>> {
-    if market != Market::Cardmarket {
-        return Ok(Vec::new());
-    }
-    let cutoff = (Utc::now() - Duration::days(FEES_MAX_AGE_DAYS))
-        .to_rfc3339_opts(chrono::SecondsFormat::Micros, false);
-    let shipped: Vec<&str> = OrderState::SHIPPED_STATES
-        .iter()
-        .map(|s| s.code())
-        .collect();
-    let mut stmt = conn.prepare(
-        "SELECT market_order_id FROM \"order\" WHERE market = ?1 AND market_fee_cents IS NULL \
-         AND state IN (?2, ?3, ?4) AND paid_at >= ?5 ORDER BY paid_at DESC, id DESC LIMIT ?6",
-    )?;
-    let ids = stmt
-        .query_map(
-            params![
-                market.code(),
-                shipped[0],
-                shipped[1],
-                shipped[2],
-                cutoff,
-                FEES_CAP
-            ],
-            |r| r.get(0),
-        )?
-        .collect::<std::result::Result<Vec<String>, _>>()?;
-    Ok(ids)
-}
-
-/// Stores the commissions read (`(market order id, cents)`) on the orders of `market`, with net = total - fee when
-/// the total is known; unknown orders are ignored.
-pub fn save_fees(conn: &Connection, market: Market, fees: &[(String, i64)]) -> Result<()> {
-    for (order_id, fee) in fees {
-        conn.execute(
-            "UPDATE \"order\" SET market_fee_cents = ?3, \
-             net_cents = CASE WHEN total_cents IS NOT NULL THEN total_cents - ?3 ELSE net_cents END, \
-             updated_at = ?4 WHERE market = ?1 AND market_order_id = ?2",
-            params![market.code(), order_id, fee, timestamp()],
         )?;
     }
     Ok(())

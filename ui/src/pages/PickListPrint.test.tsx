@@ -9,7 +9,7 @@ beforeEach(() => mockMe());
 describe("PickListPrint", () => {
   it("merges the selected orders' lines by location, with a box to tick and the orders of each line", async () => {
     vi.mocked(api.getPickList).mockResolvedValue({
-      orders: [{ id: 5, code: "1184 2207", market: "cm" }, { id: 6, code: "88410", market: "ct" }],
+      orders: [{ id: 5, code: "1184 2207" }, { id: 6, code: "88410" }],
       lines: [
         { location: "A2·19", name: "Sheoldred", expansion: "DMU", condition: "NM", language: "EN", foil: false, quantity: 3, orders: ["1184 2207", "88410"], picked: false },
         { location: "", name: "Lightning Bolt", expansion: "M10", condition: "EX", language: "EN", foil: true, quantity: 1, orders: ["88410"], picked: true },
@@ -22,7 +22,7 @@ describe("PickListPrint", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Combined pick list" })).toBeInTheDocument();
     expect(screen.getAllByText(/2 orders · 2 lines · 4 copies/).length).toBeGreaterThan(0);
     const orders = screen.getByRole("list", { name: "Orders" });
-    expect(within(orders).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["CM#1184 2207", "CT#88410"]);
+    expect(within(orders).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["#1184 2207", "#88410"]);
     expect(within(table).getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Picked", "Location", "Qty", "Item", "Orders"]);
     const [, first, second] = within(table).getAllByRole("row");
     expect(within(first).getAllByRole("cell").map((c) => c.textContent)).toEqual(["", "A2·19", "3", "SheoldredDMU · NM · EN", "#1184 2207, #88410"]);
@@ -44,7 +44,7 @@ describe("PickListPrint", () => {
   });
 
   it("a bad id among good ones is dropped", async () => {
-    vi.mocked(api.getPickList).mockResolvedValue({ orders: [{ id: 5, code: "1", market: "cm" }], lines: [] });
+    vi.mocked(api.getPickList).mockResolvedValue({ orders: [{ id: 5, code: "1" }], lines: [] });
     renderPage("/orders/pick-list?ids=5,x");
     await screen.findByText("Pick list");
     expect(api.getPickList).toHaveBeenCalledWith([5]);

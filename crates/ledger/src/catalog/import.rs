@@ -135,15 +135,14 @@ fn run(
 
     let mut upsert = conn.prepare(
         "INSERT INTO printing(id, expansion_code, kind, name, search_text, number, number_key, variant, rarity, \
-             finishes, category, image_url, image_large_url, in_catalog, cm_product_id, ct_blueprint_id, \
+             finishes, category, image_url, image_large_url, in_catalog, ct_blueprint_id, \
              price_eur_cents, price_eur_foil_cents) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 1, ?14, ?15, ?16, ?17) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 1, ?14, ?15, ?16) \
          ON CONFLICT(id) DO UPDATE SET expansion_code = excluded.expansion_code, kind = excluded.kind, \
              name = excluded.name, search_text = excluded.search_text, number = excluded.number, \
              number_key = excluded.number_key, variant = excluded.variant, rarity = excluded.rarity, \
              finishes = excluded.finishes, category = excluded.category, image_url = excluded.image_url, \
              image_large_url = excluded.image_large_url, in_catalog = 1, \
-             cm_product_id = COALESCE(excluded.cm_product_id, printing.cm_product_id), \
              ct_blueprint_id = excluded.ct_blueprint_id, price_eur_cents = excluded.price_eur_cents, \
              price_eur_foil_cents = excluded.price_eur_foil_cents",
     )?;
@@ -164,7 +163,6 @@ fn run(
             r.category,
             r.image_url,
             r.image_large_url,
-            r.source_cardmarket_id,
             cardtrader.get(r.id.as_str()),
             r.price_eur_cents,
             r.price_eur_foil_cents,
