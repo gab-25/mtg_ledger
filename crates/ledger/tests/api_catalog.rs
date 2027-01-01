@@ -124,6 +124,7 @@ async fn row_fields() {
             "rarity": "", "finishes": ["nonfoil", "foil"], "category": "",
             "image_url": "/api/images/mtg:dmu:107/normal", "image_large_url": "/api/images/mtg:dmu:107/large",
             "in_catalog": true, "year": 2022, "owned_qty": null, "sold_30d": 0, "owned_locations": [],
+            "price_eur": null, "price_eur_foil": null,
         })
     );
     // a sealed product without a stored image has none
@@ -489,4 +490,84 @@ async fn sold_filter_and_ordering() {
         names(&h.catalog("ordering=-sold").await)[0],
         "Sheoldred, the Apocalypse"
     );
+}
+
+fn price(h: &Harness, printing: &str, eur: Option<i64>, foil: Option<i64>) {
+    h.db.with(|c| {
+        c.execute(
+            "UPDATE printing SET price_eur_cents = ?1, price_eur_foil_cents = ?2 WHERE id = ?3",
+            rusqlite::params![eur, foil, printing],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[tokio::test]
+async fn prices_are_decimal_strings() {
+    let h = harness().await;
+    price(&h, "mtg:dmu:107", Some(4550), Some(12000));
+    let row = &h.catalog("q=sheoldred").await["results"][0];
+    assert_eq!(row["price_eur"], "45.50");
+    assert_eq!(row["price_eur_foil"], "120.00");
+}
+
+#[tokio::test]
+async fn prices_updated_at_is_the_scryfall_date() {
+    let h = harness().await;
+    assert_eq!(h.catalog("").await["prices_updated_at"], Value::Null);
+    h.db.with(|c| {
+        c.execute(
+            "UPDATE catalog_state SET scryfall_updated_at = '2026-12-30T10:00:00+00:00'",
+            [],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        h.catalog("").await["prices_updated_at"],
+        "2026-12-30T10:00:00+00:00"
+    );
+}
+
+#[tokio::test]
+async fn price_ordering_puts_unpriced_last() {
+    let h = harness().await;
+    price(&h, "mtg:dmu:107", Some(4550), None);
+    price(&h, "mtg:mh2:138", Some(3000), None);
+    for (ordering, first_two) in [
+        (
+            "price",
+            ["Ragavan, Nimble Pilferer", "Sheoldred, the Apocalypse"],
+        ),
+        (
+            "-price",
+            ["Sheoldred, the Apocalypse", "Ragavan, Nimble Pilferer"],
+        ),
+    ] {
+        let body = h.catalog(&format!("ordering={ordering}")).await;
+        assert_eq!(names(&body)[..2], first_two, "{ordering}");
+        assert_eq!(body["results"][2]["price_eur"], Value::Null, "{ordering}");
+        assert_eq!(body["filters"]["ordering"], ordering);
+    }
+}
+
+#[tokio::test]
+async fn price_range_is_in_euros_with_decimals() {
+    let h = harness().await;
+    price(&h, "mtg:mh2:138", Some(30), None);
+    price(&h, "mtg:dmu:107", Some(4550), None);
+    assert_eq!(
+        names(&h.catalog("price_min=0.3&price_max=0.3").await),
+        ["Ragavan, Nimble Pilferer"]
+    );
+    assert_eq!(
+        names(&h.catalog("price_min=0.31").await),
+        ["Sheoldred, the Apocalypse"]
+    );
+    assert_eq!(
+        names(&h.catalog("price_max=45.49").await),
+        ["Ragavan, Nimble Pilferer"]
+    );
+    assert_eq!(h.catalog("price_min=0").await["count"], 2);
 }

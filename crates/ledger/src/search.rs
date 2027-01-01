@@ -18,7 +18,7 @@ pub const PAGE_SIZE: usize = 50;
 const MAX_TERMS: usize = 20;
 
 pub const KINDS: [&str; 2] = ["card", "sealed"];
-const ORDERINGS: [&str; 4] = ["name", "year", "stock", "sold"];
+const ORDERINGS: [&str; 5] = ["name", "year", "stock", "sold", "price"];
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct CatalogFilter {
@@ -37,7 +37,9 @@ pub struct CatalogFilter {
     pub year: (Option<i32>, Option<i32>),
     pub stock: (Option<i64>, Option<i64>),
     pub sold: (Option<i64>, Option<i64>),
-    /// `name`, `year`, `stock`, `sold`, optionally with a leading `-`; empty when absent or unknown.
+    /// The EUR price, in cents (`price_min`/`price_max` are euros, decimals allowed).
+    pub price: (Option<i64>, Option<i64>),
+    /// `name`, `year`, `stock`, `sold`, `price`, optionally with a leading `-`; empty when absent or unknown.
     pub ordering: String,
     /// Whether any column filter parameter was given, even an unreadable one.
     pub column_params: bool,
@@ -54,6 +56,21 @@ fn bound(value: Option<&String>, round_up: bool) -> Option<i64> {
         return None;
     }
     Some(if round_up { f.ceil() } else { f.floor() } as i64)
+}
+
+/// A bound in cents from euros ("0.5" -> 50): `round_up` for a lower bound, down for an upper one. Unreadable: None.
+fn cents_bound(value: Option<&String>, round_up: bool) -> Option<i64> {
+    let f: f64 = value?.trim().parse().ok()?;
+    if !f.is_finite() || f.abs() > 1e13 {
+        return None;
+    }
+    // Rounded to a thousandth of a cent first, so "0.29" is 29 cents and not 28.999….
+    let cents = (f * 100_000.0).round() / 1000.0;
+    Some(if round_up {
+        cents.ceil()
+    } else {
+        cents.floor()
+    } as i64)
 }
 
 fn range(params: &HashMap<String, String>, name: &str) -> (Option<i64>, Option<i64>) {
@@ -76,7 +93,7 @@ impl CatalogFilter {
         let ordering = get("ordering");
         let ordering_name = ordering.strip_prefix('-').unwrap_or(ordering);
         let rarity = get("rarity").to_owned();
-        let column_params = ["year", "stock", "sold"]
+        let column_params = ["year", "stock", "sold", "price"]
             .iter()
             .flat_map(|n| [format!("{n}_min"), format!("{n}_max")])
             .chain(["rarity".to_owned()])
@@ -97,6 +114,10 @@ impl CatalogFilter {
             year: narrow(range(params, "year")),
             stock: range(params, "stock"),
             sold: range(params, "sold"),
+            price: (
+                cents_bound(params.get("price_min"), true),
+                cents_bound(params.get("price_max"), false),
+            ),
             ordering: if ORDERINGS.contains(&ordering_name) {
                 ordering.to_owned()
             } else {
@@ -384,6 +405,12 @@ fn filter_clauses(filter: &CatalogFilter) -> Where {
     if let Some(high) = filter.sold.1 {
         w.add(format!("{} <= ?", sold_30d_sql()), [Value::Integer(high)]);
     }
+    if let Some(low) = filter.price.0 {
+        w.add("p.price_eur_cents >= ?", [Value::Integer(low)]);
+    }
+    if let Some(high) = filter.price.1 {
+        w.add("p.price_eur_cents <= ?", [Value::Integer(high)]);
+    }
     w
 }
 
@@ -404,6 +431,10 @@ fn ordering_sql(ordering: &str) -> String {
         ),
         "stock" => format!(
             "{OWNED_QTY} {} NULLS LAST, p.id",
+            if descending { "DESC" } else { "ASC" }
+        ),
+        "price" => format!(
+            "p.price_eur_cents {} NULLS LAST, p.id",
             if descending { "DESC" } else { "ASC" }
         ),
         _ => format!(

@@ -81,6 +81,15 @@ struct Face {
     image_uris: Option<ImageUris>,
 }
 
+/// The card's prices; Scryfall gives each as a decimal string or null.
+#[derive(Deserialize, Default)]
+struct Prices {
+    #[serde(default)]
+    eur: Option<String>,
+    #[serde(default)]
+    eur_foil: Option<String>,
+}
+
 #[derive(Deserialize)]
 struct Card {
     id: String,
@@ -105,6 +114,8 @@ struct Card {
     image_uris: Option<ImageUris>,
     #[serde(default)]
     card_faces: Option<Vec<Face>>,
+    #[serde(default)]
+    prices: Option<Prices>,
 }
 
 async fn api_get<T: for<'de> Deserialize<'de>>(
@@ -241,6 +252,11 @@ fn images(card: &Card) -> (String, String) {
     (String::new(), String::new())
 }
 
+/// A price in cents; an unreadable one is no price, never an error that stops the import.
+fn cents(value: Option<&String>) -> Option<i64> {
+    crate::money::parse(value?).ok()
+}
+
 fn positive_int(value: &Option<serde_json::Value>) -> Option<i64> {
     value.as_ref()?.as_i64().filter(|n| *n > 0)
 }
@@ -275,6 +291,7 @@ fn read_rows(path: &Path, digital_sets: &HashSet<String>) -> Result<Vec<Row>> {
         let mut finishes: Vec<String> = card.finishes.iter().flatten().map(|f| finish(f)).collect();
         finishes.sort();
         let (image_url, image_large_url) = images(&card);
+        let prices = card.prices.as_ref();
         rows.push(Row {
             id: row_id(&card.set, &card.collector_number, ""),
             kind: "card".into(),
@@ -290,6 +307,8 @@ fn read_rows(path: &Path, digital_sets: &HashSet<String>) -> Result<Vec<Row>> {
             image_large_url,
             source_key: card.id.clone(),
             source_cardmarket_id: positive_int(&card.cardmarket_id),
+            price_eur_cents: cents(prices.and_then(|p| p.eur.as_ref())),
+            price_eur_foil_cents: cents(prices.and_then(|p| p.eur_foil.as_ref())),
         });
     }
     Ok(rows)

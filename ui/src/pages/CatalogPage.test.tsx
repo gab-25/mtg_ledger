@@ -36,8 +36,9 @@ const filters = (over: Partial<CatalogFilters> = {}): CatalogFilters => ({
 function results(over: Partial<CatalogSearch> = {}): CatalogSearch {
   return {
     searched: true, filters: filters(),
-    results: [printing(), printing({ id: "mtg:dmr:45", name: "Counterspell", image_url: "", expansion_code: "dmr", expansion_name: "Dominaria Remastered", number: "45", variant: "Showcase", owned_qty: 2, rarity: "", year: null, sold_30d: null, owned_locations: ["B1·09", "BULK·C4"] })],
-    count: 2, page: 1, num_pages: 1, rarities: ["Common", "Mythic"], suggestion: null, ...over,
+    results: [printing(), printing({ id: "mtg:dmr:45", name: "Counterspell", image_url: "", expansion_code: "dmr", expansion_name: "Dominaria Remastered", number: "45", variant: "Showcase", owned_qty: 2, rarity: "", year: null, sold_30d: null, owned_locations: ["B1·09", "BULK·C4"], price_eur: null, price_eur_foil: null })],
+    count: 2, page: 1, num_pages: 1, rarities: ["Common", "Mythic"], suggestion: null,
+    prices_updated_at: "2026-12-30T10:00:00+00:00", ...over,
   };
 }
 
@@ -89,14 +90,13 @@ describe("CatalogPage", () => {
     expect(screen.queryByRole("button", { name: "Clear all" })).not.toBeInTheDocument();
   });
 
-  it("shows the printings without prices", async () => {
+  it("shows the printings with their EUR prices", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(results());
     renderPage("/catalog/?q=ugin");
     const table = await screen.findByRole("table");
     expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(
-      ["Printing", "Year", "Rarity", "In stock", "Sold 30d", "Add"],
+      ["Printing", "Year", "Rarity", "In stock", "Sold 30d", "Price", "Add"],
     );
-    expect(table).not.toHaveTextContent("€");
     expect(table).not.toHaveTextContent(/trend/i);
     const [, ugin, counter] = within(table).getAllByRole("row");
     expect(within(ugin).getByTitle("Core Set 2021")).toHaveTextContent("Core Set 2021 · M21 · #1");
@@ -105,9 +105,12 @@ describe("CatalogPage", () => {
     expect(within(ugin).getByText("3")).toBeInTheDocument(); // sold 30d
     expect(within(ugin).queryByText("FOIL")).not.toBeInTheDocument();
     expect(ugin.querySelector("img")).toHaveAttribute("src", "https://img/ugin.jpg");
+    expect(within(ugin).getByText("€0.35")).toBeInTheDocument();
+    expect(within(ugin).getByText("foil €1.20")).toBeInTheDocument();
     expect(within(counter).getByText("2")).toBeInTheDocument();
     expect(within(counter).getByTitle("Dominaria Remastered")).toHaveTextContent("DMR · #45 · Showcase");
-    expect(within(counter).getAllByText("—")).toHaveLength(3); // year, rarity, sold
+    expect(within(counter).getAllByText("—")).toHaveLength(4); // year, rarity, sold, price
+    expect(counter).not.toHaveTextContent("foil");
     expect(counter.querySelector("img")).toBeNull();
     expect(screen.getByText("2 printings of ugin")).toBeInTheDocument();
     expect(screen.getByText("Showing 2 of 2 printings")).toBeInTheDocument();
@@ -184,6 +187,41 @@ describe("CatalogPage", () => {
     expect(screen.getByText("2 printings of ugin · sorted by stock")).toBeInTheDocument();
   });
 
+  it("sorts and filters by price from the Price header", async () => {
+    vi.mocked(api.searchCatalog).mockResolvedValue(results());
+    renderPage("/catalog/?q=ugin");
+    const table = await screen.findByRole("table");
+    await userEvent.click(within(table).getByRole("button", { name: "Price, sort and filter" }));
+    await userEvent.click(screen.getByRole("button", { name: "Descending" }));
+    await vi.waitFor(() => expect(lastParams()).toBe("q=ugin&ordering=-price"));
+    expect(screen.getByText("2 printings of ugin · sorted by price")).toBeInTheDocument();
+    await userEvent.click(within(table).getByRole("button", { name: /^Price, sorted descending/ }));
+    await userEvent.type(screen.getByLabelText("Min"), "0.5");
+    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await vi.waitFor(() => expect(lastParams()).toBe("q=ugin&price_min=0.5&ordering=-price"));
+  });
+
+  it("the detail shows the prices and their date", async () => {
+    vi.mocked(api.searchCatalog).mockResolvedValue(results());
+    renderPage("/catalog/?q=ugin&p=mtg%3Am21%3A1");
+    let aside = await screen.findByRole("complementary", { name: "Printing detail" });
+    expect(aside).toHaveTextContent("€0.35 · foil €1.20");
+    expect(aside).toHaveTextContent("Scryfall prices of 30 Dec 2026");
+    await userEvent.click(within(screen.getByRole("table")).getByText("DMR · #45 · Showcase", { exact: false }));
+    await vi.waitFor(() => expect(screen.getByRole("complementary", { name: "Printing detail" })).toHaveTextContent("Counterspell"));
+    aside = screen.getByRole("complementary", { name: "Printing detail" });
+    expect(aside).toHaveTextContent("No price");
+    expect(aside).not.toHaveTextContent("€");
+  });
+
+  it("before the first catalog update with prices, the detail has no price date", async () => {
+    vi.mocked(api.searchCatalog).mockResolvedValue(results({ prices_updated_at: null }));
+    renderPage("/catalog/?q=ugin&p=mtg%3Am21%3A1");
+    const aside = await screen.findByRole("complementary", { name: "Printing detail" });
+    expect(aside).toHaveTextContent("€0.35");
+    expect(aside).not.toHaveTextContent("Scryfall prices of");
+  });
+
   it("Year sorts newest first as descending: ordering=year is the legacy newest-first link", async () => {
     vi.mocked(api.searchCatalog).mockResolvedValue(results());
     renderPage("/catalog/?q=ugin&ordering=year");
@@ -235,7 +273,6 @@ describe("CatalogPage", () => {
     // The selected printing is the page's, not the API's: the search is sent without it.
     expect(vi.mocked(api.searchCatalog).mock.calls.map(([params]) => params.toString())).toEqual(["q=ugin"]);
     expect(aside).toHaveTextContent("Core Set 2021 · M21 #1 · Mythic");
-    expect(aside).not.toHaveTextContent("€");
     expect(aside).not.toHaveTextContent(/trend/i);
     expect(within(aside).queryByRole("figure")).not.toBeInTheDocument();
     expect(aside).toHaveTextContent("You hold no copies.");

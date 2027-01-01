@@ -29,6 +29,7 @@ export function catalogPrinting(over: Partial<Printing> = {}): Printing {
     id: "mtg:m21:1", kind: "card", name: "Ugin, the Spirit Dragon", expansion_code: "m21", expansion_name: "Core Set 2021",
     number: "1", variant: "", rarity: "Mythic", finishes: ["nonfoil", "foil"], category: "",
     image_url: "", image_large_url: "", in_catalog: true, year: 2020, owned_qty: null, sold_30d: 3, owned_locations: [],
+    price_eur: "0.35", price_eur_foil: "1.20",
     ...over,
   };
 }

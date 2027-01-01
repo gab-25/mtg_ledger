@@ -38,7 +38,8 @@ pub fn printing_rows(conn: &Connection, ids: &[String]) -> Result<Vec<Value>> {
     let marks = vec!["?"; ids.len()].join(",");
     let mut stmt = conn.prepare(&format!(
         "SELECT p.id, p.kind, p.name, p.expansion_code, e.name, p.number, p.variant, p.rarity, p.finishes, \
-         p.category, p.image_url, p.image_large_url, p.in_catalog, e.released_at \
+         p.category, p.image_url, p.image_large_url, p.in_catalog, e.released_at, p.price_eur_cents, \
+         p.price_eur_foil_cents \
          FROM printing p JOIN expansion e ON e.code = p.expansion_code WHERE p.id IN ({marks})"
     ))?;
     let mut by_id: HashMap<String, Value> = HashMap::new();
@@ -66,6 +67,8 @@ pub fn printing_rows(conn: &Connection, ids: &[String]) -> Result<Vec<Value>> {
             "owned_qty": Value::Null,
             "sold_30d": 0,
             "owned_locations": [],
+            "price_eur": crate::money::to_api(r.get(14)?),
+            "price_eur_foil": crate::money::to_api(r.get(15)?),
         });
         Ok((id, row))
     })?;
@@ -165,6 +168,10 @@ pub async fn catalog(
                 conn,
                 "SELECT DISTINCT rarity FROM printing WHERE rarity != '' ORDER BY rarity",
             )?;
+            let prices_updated_at: Option<String> =
+                conn.query_row("SELECT scryfall_updated_at FROM catalog_state", [], |r| {
+                    r.get(0)
+                })?;
             Ok(json!({
                 "searched": searched,
                 "filters": {
@@ -178,6 +185,7 @@ pub async fn catalog(
                 "num_pages": found.num_pages,
                 "rarities": rarities,
                 "suggestion": suggestion,
+                "prices_updated_at": prices_updated_at,
             }))
         })
     })

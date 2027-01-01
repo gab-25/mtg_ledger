@@ -956,3 +956,13 @@ async fn stats_survive_overflowing_totals() {
     assert_eq!(data["stats"]["unique"], 2);
     assert!(data["stats"]["cost_value"].is_string());
 }
+
+#[tokio::test]
+async fn rows_carry_no_catalog_prices() {
+    let h = harness().await;
+    item(&h, SHEOLDRED);
+    let body = h.collection("").await;
+    let sheoldred = row(&body, "Sheoldred, the Apocalypse");
+    assert!(sheoldred.get("price_eur").is_none());
+    assert!(sheoldred.get("price_eur_foil").is_none());
+}
