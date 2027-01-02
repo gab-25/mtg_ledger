@@ -13,7 +13,8 @@ use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
 use super::engine::{
-    evaluate, insert_rule, rule_matches, Facts, Outcome, Ratio, Refs, Rule, DEFAULT_STEP_CENTS,
+    evaluate, evaluate_toward, insert_rule, rule_matches, Facts, Outcome, Ratio, Refs, Rounding,
+    Rule, DEFAULT_STEP_CENTS,
 };
 use crate::collection::timestamp;
 use crate::domain::{RuleKind, RuleReference, RunTrigger};
@@ -877,7 +878,18 @@ fn adhoc_base(
     ))
 }
 
-/// The prices an ad-hoc reprice gives `item_ids`, floors, the cost and the market minimum applied.
+/// Which way an ad-hoc reprice rounds: toward its change (down when it lowers, up when it raises), so a change
+/// never rounds back to where it started; a set price goes to the nearest step.
+fn adhoc_rounding(mode: AdhocMode, value: i64) -> Rounding {
+    match (mode, value.signum()) {
+        (AdhocMode::Set, _) | (_, 0) => Rounding::Nearest,
+        (_, -1) => Rounding::Down,
+        _ => Rounding::Up,
+    }
+}
+
+/// The prices an ad-hoc reprice gives `item_ids`, floors, the cost and the market minimum applied, rounded toward
+/// the change ([`adhoc_rounding`]).
 /// Nothing is saved. Items that do not exist are left out; lines are by printing name then id.
 pub fn adhoc(
     conn: &Connection,
@@ -920,12 +932,30 @@ pub fn adhoc(
             let facts = loader.facts(&item, listing.as_ref());
             match adhoc_base(mode, value, unit, basis, &facts) {
                 Ok(candidate) => {
-                    let o = run_engine(&facts, &rules, &settings, Some(candidate), None);
+                    let o = evaluate_toward(
+                        &facts,
+                        &rules,
+                        settings.step_cents,
+                        settings.hold_below_cost,
+                        Some(candidate),
+                        None,
+                        adhoc_rounding(mode, value),
+                    );
                     new = o.price;
                     if let Some(f) = &o.floor_rule {
                         notes.push(format!("Raised to the floor of {}.", f.name));
                     } else if o.held_at_cost {
                         notes.push("Held at cost.".to_owned());
+                    } else if let (Some(stays), true) = (now, o.price == now) {
+                        // say why nothing moves, or the preview looks broken
+                        notes.push(if candidate == Ratio::cents(stays) {
+                            "Already at this price.".to_owned()
+                        } else {
+                            format!(
+                                "Rounded to the €{} step, the price stays the same.",
+                                money::to_api(Some(settings.step_cents)).unwrap_or_default()
+                            )
+                        });
                     }
                     outcome = Some(o);
                 }

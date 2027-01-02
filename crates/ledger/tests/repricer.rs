@@ -1157,6 +1157,95 @@ fn adhoc_modes() {
 }
 
 #[test]
+fn adhoc_rounds_toward_the_change() {
+    let db = setup();
+    db.with(|c| {
+        let (sheoldred, ..) = adhoc_world(c); // current 12.00, market 10.00, step 0.05
+        let new = |mode, value, unit, basis| adhoc_new(c, sheoldred, mode, value, unit, basis);
+        // 11.88 is nearer 11.90, above what was asked: a decrease rounds down
+        assert_eq!(
+            new(AdhocMode::Change, -100, AdhocUnit::Pct, AdhocBasis::Current),
+            Some(1185)
+        );
+        // 12.12 is nearer 12.10, below what was asked: an increase rounds up
+        assert_eq!(
+            new(AdhocMode::Change, 100, AdhocUnit::Pct, AdhocBasis::Current),
+            Some(1215)
+        );
+        assert_eq!(
+            new(AdhocMode::Change, -1, AdhocUnit::Eur, AdhocBasis::Current),
+            Some(1195)
+        );
+        assert_eq!(
+            new(
+                AdhocMode::MarketPct,
+                -10,
+                AdhocUnit::Pct,
+                AdhocBasis::Market
+            ),
+            Some(995)
+        );
+        assert_eq!(
+            new(AdhocMode::MarketPct, 10, AdhocUnit::Pct, AdhocBasis::Market),
+            Some(1005)
+        );
+        // a cheap card still moves by a step
+        let counterspell = item(c, COUNTERSPELL, 1, None);
+        listing(c, counterspell, l("ct", Some("0.10"), "published"));
+        let cheap = |value| {
+            adhoc_new(
+                c,
+                counterspell,
+                AdhocMode::Change,
+                value,
+                AdhocUnit::Pct,
+                AdhocBasis::Current,
+            )
+        };
+        assert_eq!(cheap(-200), Some(5));
+        assert_eq!(cheap(200), Some(15));
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn adhoc_notes_a_price_that_stays() {
+    let db = setup();
+    db.with(|c| {
+        let (sheoldred, ..) = adhoc_world(c); // current 12.00, market 10.00, step 0.05
+        let note = |mode, value, basis| {
+            let lines =
+                repricer::adhoc(c, &[sheoldred], mode, value, AdhocUnit::Pct, basis).unwrap();
+            (lines[0].new, lines[0].note.clone())
+        };
+        // market +20.1% = 12.01, rounded up to 12.05: moves
+        assert_eq!(
+            note(AdhocMode::MarketPct, 2010, AdhocBasis::Market).0,
+            Some(1205)
+        );
+        // market +19.9% = 11.99, rounded up to the current 12.00
+        assert_eq!(
+            note(AdhocMode::MarketPct, 1990, AdhocBasis::Market),
+            (
+                Some(1200),
+                "Rounded to the €0.05 step, the price stays the same.".to_owned()
+            )
+        );
+        assert_eq!(
+            note(AdhocMode::MarketPct, 2000, AdhocBasis::Market),
+            (Some(1200), "Already at this price.".to_owned())
+        );
+        assert_eq!(
+            note(AdhocMode::Change, 0, AdhocBasis::Current),
+            (Some(1200), "Already at this price.".to_owned())
+        );
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
 fn adhoc_floors_and_cost() {
     let db = setup();
     db.with(|c| {
