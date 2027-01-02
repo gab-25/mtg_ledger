@@ -8,7 +8,8 @@
 //! 3. hold_below_cost: never below the item's cost;
 //! 4. the market minimum (CardTrader 0.01);
 //! 5. rounding last, to the winning rule's step (else the seller's): to the nearest step, or up when a floor, the
-//!    cost or the market minimum is binding, so the result never goes back under it.
+//!    cost or the market minimum is binding, so the result never goes back under it. An ad-hoc reprice rounds
+//!    toward its change instead ([`evaluate_toward`]).
 //!
 //! A price nothing set nor raised stays exactly the current one (never re-rounded).
 //!
@@ -220,10 +221,35 @@ impl Outcome {
 /// `price` (a [`Ratio`] of cents) rounded to the nearest `step` (cents, half up); up to the step instead when
 /// that falls under `minimum`. Returns cents. For non-negative prices; a `step` of 0 or less means 1 cent.
 pub fn round_price(price: Ratio, step: i64, minimum: Option<Ratio>) -> i64 {
+    round_price_toward(price, step, minimum, Rounding::Nearest)
+}
+
+/// Which way a price goes to its step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rounding {
+    /// To the nearest step, half up.
+    Nearest,
+    /// Down to the step (a price lowered by hand).
+    Down,
+    /// Up to the step (a price raised by hand).
+    Up,
+}
+
+/// [`round_price`] the `rounding` way; the `minimum` still wins.
+pub fn round_price_toward(
+    price: Ratio,
+    step: i64,
+    minimum: Option<Ratio>,
+    rounding: Rounding,
+) -> i64 {
     debug_assert!(price.num >= 0, "round_price takes non-negative prices");
     let step = step.max(1) as i128;
     let den = price.den * step;
-    let mut rounded = (2 * price.num + den).div_euclid(2 * den) * step;
+    let mut rounded = match rounding {
+        Rounding::Nearest => (2 * price.num + den).div_euclid(2 * den),
+        Rounding::Down => price.num.div_euclid(den),
+        Rounding::Up => -(-price.num).div_euclid(den),
+    } * step;
     if let Some(min) = minimum {
         if Ratio::new(rounded, 1) < min {
             rounded = -(-min.num).div_euclid(min.den * step) * step;
@@ -405,6 +431,28 @@ pub fn evaluate(
     candidate: Option<Ratio>,
     fallback: Option<i64>,
 ) -> Outcome {
+    evaluate_toward(
+        facts,
+        rules,
+        default_step_cents,
+        hold_below_cost,
+        candidate,
+        fallback,
+        Rounding::Nearest,
+    )
+}
+
+/// [`evaluate`] rounding the price the `rounding` way (an ad-hoc reprice rounds toward its change, so any change
+/// moves the price by at least a step); a floor, the cost or the market minimum still rounds up.
+pub fn evaluate_toward(
+    facts: &Facts,
+    rules: &[Rule],
+    default_step_cents: i64,
+    hold_below_cost: bool,
+    candidate: Option<Ratio>,
+    fallback: Option<i64>,
+    rounding: Rounding,
+) -> Outcome {
     let rules: Vec<&Rule> = rules.iter().filter(|r| r.active).collect();
     let current = facts.current();
     let (mut winner, mut stepped, mut touched) = (None::<&Rule>, false, false);
@@ -480,10 +528,11 @@ pub fn evaluate(
         .and_then(|w| w.round_to)
         .filter(|s| *s > 0)
         .unwrap_or(default_step_cents);
-    outcome.price = Some(round_price(
+    outcome.price = Some(round_price_toward(
         raised,
         step,
         Some(if constrained { raised } else { minimum }),
+        if constrained { Rounding::Up } else { rounding },
     ));
     outcome
 }
